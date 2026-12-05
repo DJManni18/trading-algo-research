@@ -163,6 +163,47 @@ Testing:
 - Monthly CSV export of the trade journal for my records and Australian tax purposes (realised gains/losses in AUD).
 - README covering strategy logic, assumptions, config, how to run each mode, how the three layers (Python, guardian EA, Pine) relate, and known failure modes.
 
+## Signal decision and execution explainability (added 2026-12-05)
+
+Goal: for every signal, I can see exactly what happened and why, whether it traded, was skipped, was rejected, or closed in profit or loss.
+
+### 1. Decision log (build the structure in Phase 3, live use in Phase 6)
+Every signal gets a decision record, even if no order is sent:
+- Status: EXECUTED, PARTIAL, SKIPPED, REJECTED, CANCELLED/EXPIRED
+- Reason code plus a plain-English explanation and the actual values involved, e.g.
+  - SKIPPED: news blackout (event name, impact, time until/since release)
+  - SKIPPED: spread too wide (current spread vs threshold)
+  - SKIPPED: risk limit hit (which limit, current vs max)
+  - SKIPPED: position size below min lot, or insufficient margin
+  - SKIPPED: guardian locked, bot paused via /pause, Friday cutoff, market closed, duplicate signal
+  - REJECTED: broker return code translated into plain English (e.g. invalid stops, requote, unsupported filling mode, no money)
+- The backtester writes the same decision records using the same reason codes, so we can compare skip and rejection rates between backtest and live. This also covers realistic-mode gold skips.
+
+### 2. Execution quality report (Phase 6)
+For every order sent:
+- Requested price vs fill price, slippage in pips and AUD
+- Spread at signal time and at fill
+- Timing: signal time, order sent, fill confirmed (latency in ms)
+- Full MT5 result (retcode, comment, deal and order tickets) stored raw for debugging
+- Map every MT5 trade retcode to a plain-English explanation and a suggested action, with unit tests for the mapping
+
+### 3. Trade outcome explanation (Phase 6)
+When a trade closes, record and explain:
+- Exit reason (TP, SL, trailing, breakeven, manual, news flatten, kill switch, guardian)
+- Result in AUD and R, holding time
+- Max favourable and max adverse excursion (how far it went for and against me), and whether it reached +1R before reversing
+- Context at entry: regime label, volatility (ATR percentile), session, and any news released during the trade
+- How this trade compares to the backtest's typical trade for this setup
+Keep explanations descriptive (what happened), not causal claims about why the market moved. Individual trades are noise; patterns come from the aggregates.
+
+### 4. Where I see it
+- Telegram trade opened/closed messages include a one-line "why" (reason for entry, exit reason, slippage)
+- Telegram message when a signal is skipped or rejected (rate-limited, with a setting to mute skips)
+- New bot commands: /why <ticket> (full explanation of one trade or signal), /skipped (today's skipped signals grouped by reason), /execution (slippage, rejection rate and latency stats for the week)
+- Daily summary includes counts of executed, skipped and rejected signals by reason
+- Weekly report includes an execution quality section and live vs backtest skip-rate comparison
+- All records stored in the SQLite journal and included in the monthly CSV export
+
 ## Future extensions (don't build yet)
 Once a simple core strategy is validated, we may test FinBERT news sentiment or third-party indicator signals as extra filters. Each gets validated with the same rigour and counted in the multiple-testing log.
 

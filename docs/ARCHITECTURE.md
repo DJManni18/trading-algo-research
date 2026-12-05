@@ -51,6 +51,42 @@ notes)`. Every invocation writes a row *before* it starts and updates it when it
 crashed and abandoned runs are counted too. Dirty-tree runs are allowed but flagged. The DSR trial
 count N comes from this table.
 
+## Decision log (structure in Phase 3, live use in Phase 6)
+
+Every signal produces exactly one **DecisionRecord**, whether or not an order is sent. Both the
+SimBroker path and the future MT5 path write records with the **same schema and the same reason
+codes**, so backtest and live skip and rejection rates can be compared directly.
+
+```
+DecisionRecord
+  decision_id, run_id (backtest) | session_id (live), signal_time_utc, symbol, direction,
+  strategy, setup (e.g. "D1 up + H1 48-bar breakout"),
+  status: EXECUTED | PARTIAL | SKIPPED | REJECTED | CANCELLED | EXPIRED,
+  reason_code: ReasonCode enum,
+  explanation: str            # plain English, rendered from a template per reason code
+  values: dict                # the actual numbers, e.g. {"spread": 2.4, "threshold": 1.5}
+  order_ref, fill_ref         # nullable; links to fills/trades
+```
+
+- `ReasonCode` lives in `core/decisions.py` and is a single source for every component. The
+  initial codes are: `OK`, `NEWS_BLACKOUT`, `SPREAD_TOO_WIDE`, `RISK_LIMIT` (with the limit's name,
+  current value and max), `BELOW_MIN_LOT`, `INSUFFICIENT_MARGIN`, `GUARDIAN_LOCKED`, `PAUSED`,
+  `FRIDAY_CUTOFF`, `MARKET_CLOSED`, `DUPLICATE_SIGNAL`, `BROKER_REJECT` (carrying the retcode).
+  Codes that can only happen live (guardian, pause, broker reject) are defined now and used from
+  Phase 6.
+- Each code has an explanation template, and a unit test asserts that every code has one.
+- In the backtest, the realistic-mode gold min-lot skips appear as `BELOW_MIN_LOT` records,
+  carrying the required risk and the account size needed. That gives the gold-viability report
+  for free.
+- **Trade records** in the backtest include exit reason, R, AUD, holding time, **MFE/MAE** and a
+  "reached +1R" flag from day one. Phase 6's trade-outcome explanation compares live trades against
+  these distributions.
+- **Storage:** primary backtest runs write `reports/<run_id>/decisions.parquet` and
+  `trades.parquet`. Bulk runs (random-entry, sweeps) store aggregate counts by reason code only, to
+  keep disk use sane. Phase 6 writes the same schema into the SQLite trade journal.
+- The execution-quality fields (requested vs fill price, latency, raw MT5 result) and the retcode
+  mapping are Phase 6 work, but the schema leaves room for them as nullable columns.
+
 ## Project layout
 
 ```
@@ -65,7 +101,8 @@ trading-algo/
 │   ├── pyproject.toml         # deps, ruff, pytest config; MetaTrader5 as an optional Windows extra
 │   ├── tradealgo/
 │   │   ├── config.py          # YAML → pydantic models
-│   │   ├── core/              # types: Bar, OrderIntent, Fill, Position, Money; time utils
+│   │   ├── core/              # types: Bar, OrderIntent, Fill, Position, Money; time utils;
+│   │   │                      # decisions.py (DecisionRecord, ReasonCode, templates)
 │   │   ├── data/              # mt5_source.py (Windows-only, lazy import), dukascopy.py,
 │   │   │                      # store.py (Parquet), validate.py, align.py, specs.py
 │   │   ├── costs/             # spread_model.py, commission.py, slippage.py, swap.py
@@ -74,7 +111,8 @@ trading-algo/
 │   │   ├── strategy/          # base.py (Protocol), trend_breakout.py, mean_reversion.py, session_breakout.py
 │   │   ├── broker/            # interface.py (Protocol), sim.py   [mt5.py arrives in Phase 6]
 │   │   ├── risk/              # sizing.py (research/realistic), limits.py
-│   │   ├── backtest/          # event.py, vector.py, metrics.py, report.py (single HTML report)
+│   │   ├── backtest/          # event.py, metrics.py, report.py (single HTML report);
+│   │   │                      # vector.py only if profiling demands it
 │   │   ├── news/              # Phase 4
 │   │   ├── validation/        # splits, wfo, montecarlo, sensitivity, dsr, random_entry, regimes
 │   │   ├── experiments/       # log.py (SQLite)
@@ -96,5 +134,11 @@ Research code runs on any OS; only `data/mt5_source.py` needs Windows and the MT
 Phase 2: specs + MT5 fetch → Dukascopy fetch → UTC/DST normalisation → validation report →
 broker-vs-Dukascopy alignment → spread profiles from tick data (both brokers) → broker comparison
 → fix the instrument set and holdout dates.
-Phase 3: types/config → FX conversion → costs → sizing → SimBroker → event engine → strategy H1 →
-vectorised path + agreement test → oracle test → metrics/report → experiment log.
+Phase 3: types/config + decision records → FX conversion → costs → sizing → SimBroker → event
+engine → strategy H1 → backtesting.py oracle test → metrics/report → experiment log (with variant
+budget counter) → **profile** → vectorised path only if needed → independent review subagent
+(lookahead + costs).
+
+Phase 5 parameter sweeps and random-entry runs use in-code `multiprocessing`, not agents.
+
+**Status: approved 2026-12-05.**

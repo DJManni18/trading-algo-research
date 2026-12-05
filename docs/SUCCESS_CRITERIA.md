@@ -15,7 +15,7 @@ A strategy gets a **GO** only if **every** criterion below passes. One failure m
 | Term | Definition |
 |---|---|
 | **Research mode** | Fractional position sizing: risk exactly 0.5% of current equity per trade, no min-lot or lot-step rounding. Every signal is taken (subject to the strategy's own risk limits). All costs included. **All pass/fail criteria are judged in research mode.** |
-| **Realistic mode** | A$5,000 starting equity, 0.5% risk, real lot step, min lot and margin from the broker's symbol specs. Sizes are rounded **down**. If the min lot would risk more than 0.5%, the trade is **skipped**, never rounded up. Reported alongside research mode for every metric, but not used for pass/fail. Its job is to show whether A$5k is a viable account size. |
+| **Realistic mode** | A$5,000 starting equity, 0.5% risk, real lot step, min lot and margin from the broker's symbol specs. Sizes are rounded **down**. If the min lot would risk more than 0.5%, the trade is **skipped**, never rounded up. Reported alongside research mode for every metric, but not used for pass/fail. Its job is to show whether A$5k is a viable account size. For every instrument (especially XAUUSD), it reports the **number and % of trades skipped** for min-lot/margin reasons, and the **account size needed** to take them at 0.5% risk (min-lot risk in AUD ÷ 0.005; median and 90th percentile across signals). |
 | **OOS (out-of-sample)** | The concatenated out-of-sample segments of the walk-forward analysis. Parameters for each segment are chosen only from the data before it. Excludes the final holdout. |
 | **Holdout** | The most recent block of data, with dates fixed in Phase 2 before any backtest. It is used **once**, at the end, after explicit approval (see §4). |
 | **Net of all costs** | Time-varying spread (by session/hour-of-week plus widening around high-impact news), commission (Fusion Zero A$4.50 round turn per standard lot, i.e. A$2.25 per side), slippage, swap including the triple-swap day, and weekend gaps filled at the gap price. Everything converted to AUD at the then-prevailing rate. |
@@ -53,12 +53,18 @@ These are fixed with the thresholds, so the method can't be tuned after the fact
      own full-sample distribution.
   2. *Ranging*: the same ratio is in the bottom third.
   3. *High volatility*: 60-day D1 ATR/price is in the top fifth of its own distribution.
-  4. *COVID shock*: 2020-02-15 to 2020-06-30.
-  5. *2022 rate-hike cycle*: 2022-03-01 to 2022-12-31.
+  4. *COVID shock*: **2020-02-17 00:00 UTC to 2020-06-30 23:59 UTC**. It starts the week before
+     the 24 Feb 2020 cross-asset sell-off and ends once FX volatility had largely normalised at
+     the end of Q2 2020.
+  5. *2022 rate-hike cycle*: **2022-03-01 00:00 UTC to 2022-12-31 23:59 UTC**. It covers the
+     Fed's first hike (16 Mar 2022) through the 75 bp hikes to December 2022, plus the RBA (from
+     May) and the BoE/ECB cycles over the same span.
 
   Regimes may overlap; a trade can count in more than one. Classifying with full-sample
   percentiles is acceptable because it is only a label for reporting and is never used by the
-  strategy. A regime with fewer than 20 OOS trades counts as **not passing**.
+  strategy. Trades are **pooled across all instruments** within each regime. A regime with fewer
+  than 20 pooled OOS trades counts as **not passing**. Per-instrument regime breakdowns are reported
+  for information only.
 - **Cost stress:** spread and slippage are multiplied by 1.5 (and by 2.0 for the reported figure).
   Commission and swap stay at actual rates.
 - **Deflated Sharpe ratio** (Bailey & López de Prado, 2014): computed on daily OOS returns.
@@ -70,11 +76,17 @@ These are fixed with the thresholds, so the method can't be tuned after the fact
 - **Walk-forward efficiency:** annualised net OOS return ÷ annualised net IS return, aggregated
   over all walk-forward windows. If the IS return is ≤ 0, WFE fails.
 
-## 4. Holdout (proposed, needs approval before the holdout is opened)
+## 4. Holdout
 
-The holdout confirms or rejects; it does not tune. Proposed pass condition: holdout profit factor
-> 1.0 **and** holdout max drawdown no worse than the OOS Monte Carlo 95th percentile. A holdout
-failure overrides an OOS pass, and the verdict becomes NO-GO.
+The holdout confirms or rejects; it does not tune. It is opened once, after explicit approval.
+
+- **Minimum sample:** ≥ 40 holdout trades in total (research mode, pooled across instruments).
+  With fewer than 40, the holdout result is **INCONCLUSIVE**. It is not counted as a pass, and it
+  must be flagged prominently in `docs/GO_NO_GO.md`.
+- **Pass:** ≥ 40 trades **and** holdout profit factor > 1.0 **and** holdout max drawdown ≤ the OOS
+  Monte Carlo 95th-percentile max drawdown.
+- **Fail:** ≥ 40 trades and either condition is missed. A holdout failure overrides an OOS pass,
+  and the verdict becomes NO-GO.
 
 ## 5. Sanity tripwire (not a criterion)
 
@@ -86,3 +98,10 @@ implies triggers a lookahead/bug investigation **before** any verdict.
 - 2026-12-05: initial version, agreed before any data or results. The measurement definitions in
   §3 and the holdout condition in §4 were drafted by Claude for the user to confirm. They may only
   be amended before the first backtest result is logged.
+- 2026-12-05 (amendment, still before any data or results; user-approved):
+  - §3: definitions confirmed. Regime minimum is now pooled across instruments; exact
+    COVID-2020 and 2022-hike windows fixed (COVID start moved to Mon 2020-02-17).
+  - §4: the holdout condition is approved and gains a 40-trade minimum, with an INCONCLUSIVE outcome
+    below it.
+  - §1: realistic mode reports min-lot skips and the account size required, per instrument.
+  - From this commit on, the whole file is frozen.

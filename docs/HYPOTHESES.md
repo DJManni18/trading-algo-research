@@ -117,17 +117,36 @@ after filters.
 | Fit to the A$5k realistic mode | Gold is likely to hit the min-lot problem (see below) | Better (tighter stops) | Better |
 | Main failure mode | Chop / no trends | Trend days, costs | Crowding, false breaks |
 
-**Recommendation:** lead with **H1**, tested on both H1 and H4 entries. Run H2 and H3 as
-comparisons with a **small, pre-declared parameter grid** (≤ 27 combinations each).
+## Decision (approved 2026-12-05)
 
-**The multiple-testing trade-off:** every variant counts toward N in the deflated Sharpe
-criterion. With 3 hypotheses × 2 timeframes × 27 grid points, N ≈ 160 before any refinement.
-That is fine, but it means exploring "just one more idea" has a real cost. The bar rises with
-every variant tried. Comparison runs use **in-sample data only**. Only the chosen candidate goes
-through walk-forward, OOS and the holdout.
+- **Selected: H1 trend breakout**, tested on **H1 and H4 entries**.
+- **Parked: H2 and H3.** They are not run unless H1 gets a documented NO-GO. If activated, each
+  draws from the reserve below; no new budget is created after the fact.
+
+## Variant budget (logged against in the experiment log)
+
+A *variant* is a distinct strategy configuration (config hash, excluding cost-model and
+sizing-mode fields). Re-running an identical config, for example after a bug fix, is a new *run*
+but not a new variant. The bug fix itself is recorded in the run notes.
+
+| Allocation | Variants | Detail |
+|---|---|---|
+| H1 core grid | 54 | `trend_lookback` ∈ {50, 100, 200} D1 × `breakout_bars` ∈ {3 values per TF} × `atr_mult` ∈ {2, 3, 4} × 2 entry TFs. Breakout values: H1 {24, 48, 96} bars; H4 {6, 12, 24} bars (≈1, 2, 4 days in both cases). |
+| H1 add-ons | 6 | news filter on/off (Phase 4), Friday cutoff on/off, ±1 refinement on the chosen config |
+| Reserve | 20 | unplanned fixes to strategy logic, or partial use if H2/H3 is activated |
+| **Total budget** | **80** | |
+
+Rules:
+- Walk-forward re-optimisation picks from the same 27-point grid per TF, so it adds no variants.
+- Cost stress, broker comparison and research-vs-realistic runs are not new variants.
+- The experiment log reports `variants_used / 80` on every run. Exceeding the budget requires a
+  written justification in this file *before* the extra runs.
+- The DSR uses the **actual** number of variants logged, not the budget.
+- The grid comparison between H1 and H4 entries uses **in-sample data only**.
 
 **Min-lot warning for realistic mode:** at A$5k and 0.5% risk, the risk budget is **A$25** per
 trade. On XAUUSD, 0.01 lot is 1 oz. An H1 2×ATR stop of roughly US$25 risks about A$38 even at
 the minimum size, so most gold trades would be **skipped** at A$5k, and more on H4. EURUSD and
-USDJPY are fine (0.01 lot ≈ A$0.15 per pip). Phase 2 will confirm this with real specs. Expect
-realistic mode to show it.
+USDJPY are fine (0.01 lot ≈ A$0.15 per pip). Phase 2 will confirm this with real specs.
+**Decision:** XAUUSD stays in research mode. Realistic mode reports the gold trades skipped and the
+account size needed to trade gold at 0.5% risk.

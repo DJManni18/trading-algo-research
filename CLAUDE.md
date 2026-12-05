@@ -71,9 +71,15 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - Never write code that sends live orders, or point any config at a live account, without the
   user's explicit approval in that session.
 - Never hardcode credentials or print them in logs.
+- At these points, propose using subagents and create them if useful, after checking with me:
+  (1) Phase 2 data download and validation, one per instrument; (2) independent code reviews,
+  e.g. a separate agent checking the backtester for lookahead bias and cost-model errors.
+  Phase 5 parameter sweeps should use in-code multiprocessing, not agents.
+- Every signal gets a DecisionRecord (shared reason codes, backtest and live); see
+  `docs/ARCHITECTURE.md` § Decision log. Variant budget: `docs/HYPOTHESES.md` (log against it).
 
 ## Docs index
-- `docs/PROJECT_BRIEF.md` — full original brief
+- `docs/PROJECT_BRIEF.md` — full brief (+ explainability section, added 2026-12-05)
 - `docs/SUCCESS_CRITERIA.md` — go/no-go thresholds (Phase 0, FROZEN)
 - `docs/HYPOTHESES.md`, `docs/BACKTESTER_CHOICE.md`, `docs/ARCHITECTURE.md` — Phase 1 plan
 - `docs/MT5_SETUP.md` — read-only MT5 demo setup

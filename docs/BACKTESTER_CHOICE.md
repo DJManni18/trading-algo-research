@@ -32,10 +32,13 @@ saves more effort than bending it to these requirements costs.
 1. **The event-driven engine is the source of truth.** It is a bar-by-bar loop, using the same
    `Broker` interface that MT5 will implement later. This one design decision is what gives "what
    I test is what runs".
-2. **A thin vectorised research path** (numpy) handles the thousands of runs that Phase 5 needs:
-   1,000 random-entry runs, 10,000 Monte Carlo runs, sensitivity grids and WFO. Indicators are pure
-   functions shared by both paths, so signal logic is not duplicated. A test proves that the
-   vectorised and event engines agree trade-for-trade on a sample, as the brief requires.
+2. **The vectorised fast path is conditional.** First, measure: profile the event engine on a
+   full-history, all-instrument run and estimate Phase 5's total runtime. The main load is about
+   1,000 random-entry runs plus the WFO grid and sensitivity runs, parallelised with
+   multiprocessing. (Monte Carlo resamples trade lists, so it needs no engine runs.) A vectorised
+   path is built only if that estimate is impractical, and if it is built, it must agree
+   trade-for-trade with the event engine. Indicators are pure functions either way, so signal
+   logic is never duplicated. *(Amended 2026-12-05 per user approval.)*
 3. **backtesting.py as an independent test oracle only:** on a deliberately simple case (one
    instrument, fixed spread, no swap) our engine must reproduce its trades and P&L. This is a cheap
    way to catch our own bugs, and the oracle never touches production code. (It is AGPL, which is
@@ -51,4 +54,7 @@ learning curve spend your hours on the framework rather than on the research que
 
 **Honest risk of building:** our engine will have bugs. The mitigations are TDD on fills, costs,
 sizing and FX conversion; the future-data perturbation test (described in ARCHITECTURE.md); the
-backtesting.py oracle; and the vectorised/event agreement test.
+backtesting.py oracle; an independent subagent review for lookahead and cost-model errors; and,
+if the fast path is built, the vectorised/event agreement test.
+
+**Status: approved 2026-12-05.**
