@@ -1,0 +1,72 @@
+# CLAUDE.md — systematic FX/commodities trading system
+
+Role: quantitative researcher + senior engineer. The goal is to find out whether a real,
+robust edge exists — not to produce an impressive backtest. Be sceptical; flag overfitting,
+fragility and too-good-to-be-true results plainly. A documented "this doesn't work" is a success.
+
+Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
+
+## Context (condensed)
+- Markets / timeframe / broker details: TBD in Phase 1 — see `docs/PROJECT_BRIEF.md` § Context
+  (placeholders get filled in once clarifying questions are answered).
+- Platform: MetaTrader 5 via the official `MetaTrader5` Python package (Windows only → Windows VPS for live).
+- Account currency: AUD. All P&L and sizing convert to AUD, including cross rates.
+- User: strong Python and C (MQL5 fine), pandas/numpy. Wants to learn the methodology — explain reasoning.
+- User timezone: Perth, AWST (UTC+8, no DST). Internally everything is UTC.
+
+## System overview
+- Python is the single source of truth for signals, backtesting, validation and order execution.
+- MT5 is the execution venue.
+- A small MQL5 guardian EA runs inside MT5 as an independent safety layer: enforces hard risk
+  limits, never opens trades.
+- TradingView (Pine v6 indicator) is visual verification only: never generates live signals or sends orders.
+- Build order: research first (Phases 0–5). Phases 5b–7 (Pine visuals, execution, notifications,
+  guardian, deployment) start only after Phase 5 gives a documented "go" AND the user approves.
+
+## Phases (detail in docs/PROJECT_BRIEF.md)
+| Phase | Topic | Key output |
+|---|---|---|
+| 0 | Success criteria before any code | `docs/SUCCESS_CRITERIA.md` (fixed once agreed) |
+| 1 | Plan: questions, hypotheses, backtester choice, architecture | approval before code |
+| 2 | Data pipeline (MT5 + longer history, UTC/DST, specs, costs, AUD) | Parquet + validation report |
+| 3 | Backtest engine (no lookahead, worst-case intrabar, gaps, sizing, risk limits) | tested engine |
+| 4 | News filter (ForexFactory live feed + historical dataset) | with/without comparison |
+| 5 | Validation (IS/OOS/holdout, WFO, sensitivity, MC, cost stress, regimes, benchmarks, DSR) | `docs/GO_NO_GO.md` |
+| 5b/6/7 | Pine, execution, Telegram, guardian EA, VPS — only after "go" | — |
+
+## Architecture essentials
+- One strategy code path for backtest, demo and live; strategy talks to a broker interface
+  (backtest simulator / MT5 demo / MT5 live).
+- Research/backtest code is OS-independent and runs from stored Parquet. Only the MT5 adapter
+  and guardian EA need Windows.
+- All parameters in YAML config — no magic numbers in code. Pine and guardian mirror the config.
+- Every backtest run (including failed/abandoned variants) logs config, git hash, data range and
+  results to the SQLite experiment log — feeds the multiple-testing correction.
+- Trade journal (SQLite) is a Phase 6 item — don't build it earlier.
+- Type hints, docstrings, pytest, ruff. Layout: `python/`, `mql5/`, `pinescript/`, `docs/`, `config/`.
+- `.gitignore` covers `.env`, data files and logs.
+
+## Rules for you
+- Work in small, testable steps. Stop at the end of each phase, summarise results, and wait for
+  approval before continuing.
+- Build only the minimum infrastructure needed for Phases 0–5. Do not start Phase 5b, 6 or 7
+  until Phase 5 gives a documented "go" and the user approves.
+- Commit after each meaningful step with clear messages.
+- Never tune parameters on the holdout set, and never change success criteria after seeing results.
+- If a result looks suspiciously good (Sharpe > 2, very smooth equity, very high win rate),
+  assume a bug or lookahead and investigate before celebrating.
+- Keep it simple. Fewer rules and parameters beat clever complexity. The guardian EA especially
+  must stay small and easy to audit.
+- Python is the only component that opens trades. The guardian EA can only close or protect.
+  TradingView never trades.
+- When strategy logic changes, update the Pine script and rerun the signal comparison.
+- Keep CLAUDE.md under about 100 lines. Put detail in docs/ and reference it.
+- Explain your reasoning so the user learns the methodology, not just the code.
+- Never write code that sends live orders, or point any config at a live account, without the
+  user's explicit approval in that session.
+- Never hardcode credentials or print them in logs.
+
+## Docs index
+- `docs/PROJECT_BRIEF.md` — full original brief
+- `docs/SUCCESS_CRITERIA.md` — go/no-go thresholds (Phase 0, to be written)
+- `docs/GO_NO_GO.md` — Phase 5 verdict (later)
