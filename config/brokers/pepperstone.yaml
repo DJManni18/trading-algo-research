@@ -1,0 +1,14 @@
+# Pepperstone — Razor account (demo), comparison broker. Read-only.
+name: pepperstone
+env_prefix: PEPPER
+commission_per_lot_round_turn_aud: 7.00
+server_time: ny_plus_7
+symbols:
+  EURUSD: null
+  GBPUSD: null
+  USDJPY: null
+  XAUUSD: null
+  WTI: null
+  AUDUSD: null
+spread_logger:
+  interval_s: 5

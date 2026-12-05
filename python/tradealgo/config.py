@@ -72,6 +72,23 @@ class Instruments(_Strict):
         return {**self.traded, **self.conversion}
 
 
+class SpreadLoggerCfg(_Strict):
+    interval_s: float
+
+
+class BrokerCfg(_Strict):
+    name: str
+    env_prefix: str
+    commission_per_lot_round_turn_aud: float
+    server_time: Literal["ny_plus_7"] | int  # rule name, or a fixed UTC offset in hours
+    symbols: dict[str, str | None]
+    spread_logger: SpreadLoggerCfg
+
+    def broker_symbol(self, instrument: str) -> str:
+        """Broker symbol for an instrument; falls back to the instrument name if unverified."""
+        return self.symbols.get(instrument) or instrument
+
+
 def _read_yaml(path: Path) -> dict:
     with path.open(encoding="utf-8") as fh:
         return yaml.safe_load(fh)
@@ -85,3 +102,8 @@ def load_base(config_dir: Path = CONFIG_DIR) -> BaseConfig:
 def load_instruments(config_dir: Path = CONFIG_DIR) -> Instruments:
     """Load ``instruments.yaml``."""
     return Instruments.model_validate(_read_yaml(config_dir / "instruments.yaml"))
+
+
+def load_broker(name: str, config_dir: Path = CONFIG_DIR) -> BrokerCfg:
+    """Load ``brokers/<name>.yaml``."""
+    return BrokerCfg.model_validate(_read_yaml(config_dir / "brokers" / f"{name}.yaml"))
