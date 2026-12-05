@@ -7,8 +7,14 @@ fragility and too-good-to-be-true results plainly. A documented "this doesn't wo
 Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 
 ## Context (condensed)
-- Markets / timeframe / broker details: TBD in Phase 1 — see `docs/PROJECT_BRIEF.md` § Context
-  (placeholders get filled in once clarifying questions are answered).
+- Markets: EURUSD, GBPUSD (partly overlapping evidence), USDJPY, XAUUSD, WTI if history is adequate.
+- Timeframe: H1 entries + D1 filter; H4 entries run as a comparison.
+- Broker: Fusion Markets Zero demo (raw + A$4.50 RT commission), MT5, hedging, AUD. Pepperstone
+  Razor demo (A$7.00 RT) for comparison in Phase 2. Demo only.
+- Sizing: A$5,000 at 0.5% risk. Research mode (fractional, judges criteria) + realistic mode
+  (lot steps/min lot, skipped trades; reported). Overnight/weekend holds allowed; Friday cutoff = config flag.
+- Costs: time-varying spreads (session + news widening), measured from demo/Dukascopy ticks.
+- Long history: Dukascopy, checked against broker data. User time budget: 10–20 h/week.
 - Platform: MetaTrader 5 via the official `MetaTrader5` Python package (Windows only → Windows VPS for live).
 - Account currency: AUD. All P&L and sizing convert to AUD, including cross rates.
 - User: strong Python and C (MQL5 fine), pandas/numpy. Wants to learn the methodology — explain reasoning.
@@ -68,5 +74,7 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 
 ## Docs index
 - `docs/PROJECT_BRIEF.md` — full original brief
-- `docs/SUCCESS_CRITERIA.md` — go/no-go thresholds (Phase 0, to be written)
+- `docs/SUCCESS_CRITERIA.md` — go/no-go thresholds (Phase 0, FROZEN)
+- `docs/HYPOTHESES.md`, `docs/BACKTESTER_CHOICE.md`, `docs/ARCHITECTURE.md` — Phase 1 plan
+- `docs/MT5_SETUP.md` — read-only MT5 demo setup
 - `docs/GO_NO_GO.md` — Phase 5 verdict (later)

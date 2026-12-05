@@ -1,0 +1,100 @@
+# Phase 1.4 — Architecture and project structure (proposal)
+
+## Core idea
+
+```
+            ┌──────────────┐  intents (enter/modify/close, with SL)  ┌─────────────────────┐
+ closed  →  │  Strategy    │ ──────────────────────────────────────▶ │ Broker (interface)  │
+ bars only  │ (pure logic) │ ◀── positions, equity, specs, spread ── │  ├ SimBroker (Ph 3) │
+            └──────────────┘                                         │  ├ MT5 demo  (Ph 6) │
+                   ▲                                                 │  └ MT5 live  (Ph 6+)│
+            MarketView: exposes only data with close time ≤ now      └─────────────────────┘
+```
+
+- **Strategy** is deterministic and has no I/O. It gets a `MarketView` and returns order intents.
+- **MarketView** is the anti-lookahead gate. It exposes only bars whose *close* time is ≤ the
+  current time, and that includes higher-timeframe (D1) bars. A D1 bar is invisible until it has
+  closed.
+- **Broker** is a Protocol. `SimBroker` fills at the next bar's open + spread + slippage, assumes the
+  worst case when SL and TP fall in the same bar, and fills gapped stops at the gap price. The MT5
+  implementations come in Phase 6, and nothing in the strategy changes.
+- **Risk** (sizing and limits) sits between the strategy and the broker, and is shared across all
+  modes.
+
+## Key conventions
+
+- **Time:** UTC everywhere. Bars are indexed by *open* time and also carry their *close* time.
+  The broker's server time (GMT+2/+3 shifting with US DST) is converted at ingestion, and the
+  conversion is tested on DST-transition weeks.
+- **D1 bar boundary:** 17:00 New York (the FX convention), giving 5 D1 bars per week with no
+  Sunday stub. This is in config, not hard-coded.
+- **Money:** every amount carries its currency until it is converted to AUD at the rate valid at
+  that timestamp (e.g. USDJPY P&L: JPY → USD → AUD via USDJPY and AUDUSD).
+- **Config:** YAML, validated by pydantic at load time. Unknown keys are an error, so typos fail
+  loudly.
+- **Holdout guard:** the data loader refuses timestamps ≥ `holdout_start` unless it is called with
+  an explicit `--holdout` flag. Every holdout run is logged, and a second one prints a loud warning.
+
+## Lookahead tests (methodology worth knowing)
+
+1. **Future-perturbation test:** compute signals on data up to bar *t*. Then randomly scramble
+   every bar after *t* and recompute. The signals up to *t* must be identical. Any difference
+   proves lookahead, and the test catches bugs no code review would.
+2. **Timestamp-shift test:** feed D1 data with close times shifted one bar earlier. The signals must
+   change; if they don't, the HTF alignment isn't doing what we think.
+
+## Experiment log (SQLite)
+
+`runs(id, started_utc, git_hash, git_dirty, hypothesis, timeframe, config_json, config_hash,
+data_start, data_end, sample[IS|OOS|WFO|HOLDOUT], cost_model, sizing_mode, metrics_json, status,
+notes)`. Every invocation writes a row *before* it starts and updates it when it finishes, so
+crashed and abandoned runs are counted too. Dirty-tree runs are allowed but flagged. The DSR trial
+count N comes from this table.
+
+## Project layout
+
+```
+trading-algo/
+├── config/
+│   ├── base.yaml              # risk %, modes, sessions, D1 boundary, holdout_start, paths
+│   ├── instruments.yaml       # instrument set + conversion pairs
+│   ├── brokers/fusion.yaml    # commission, symbol name map, server-time rules
+│   ├── brokers/pepperstone.yaml
+│   └── strategies/{trend_breakout,mean_reversion,session_breakout}.yaml
+├── python/
+│   ├── pyproject.toml         # deps, ruff, pytest config; MetaTrader5 as an optional Windows extra
+│   ├── tradealgo/
+│   │   ├── config.py          # YAML → pydantic models
+│   │   ├── core/              # types: Bar, OrderIntent, Fill, Position, Money; time utils
+│   │   ├── data/              # mt5_source.py (Windows-only, lazy import), dukascopy.py,
+│   │   │                      # store.py (Parquet), validate.py, align.py, specs.py
+│   │   ├── costs/             # spread_model.py, commission.py, slippage.py, swap.py
+│   │   ├── fx/                # conversion to AUD
+│   │   ├── indicators.py      # pure, causal array functions shared by both engines
+│   │   ├── strategy/          # base.py (Protocol), trend_breakout.py, mean_reversion.py, session_breakout.py
+│   │   ├── broker/            # interface.py (Protocol), sim.py   [mt5.py arrives in Phase 6]
+│   │   ├── risk/              # sizing.py (research/realistic), limits.py
+│   │   ├── backtest/          # event.py, vector.py, metrics.py, report.py (single HTML report)
+│   │   ├── news/              # Phase 4
+│   │   ├── validation/        # splits, wfo, montecarlo, sensitivity, dsr, random_entry, regimes
+│   │   ├── experiments/       # log.py (SQLite)
+│   │   └── cli.py             # fetch-data, validate-data, backtest, wfo, report
+│   └── tests/                 # mirrors the package; fixtures with hand-computed expected values
+├── mql5/                      # Phase 7 only
+├── pinescript/                # Phase 5b only
+├── docs/
+├── data/                      # gitignored: raw/, parquet/, specs/, ticks/
+└── reports/                   # gitignored
+```
+
+**Tooling:** Python 3.12, `uv` for env and lockfile, pandas, numpy, pyarrow, pydantic, pyyaml,
+matplotlib + jinja2 for reports, pytest, ruff. backtesting.py is a dev-only test oracle.
+Research code runs on any OS; only `data/mt5_source.py` needs Windows and the MT5 terminal.
+
+## Build order after approval
+
+Phase 2: specs + MT5 fetch → Dukascopy fetch → UTC/DST normalisation → validation report →
+broker-vs-Dukascopy alignment → spread profiles from tick data (both brokers) → broker comparison
+→ fix the instrument set and holdout dates.
+Phase 3: types/config → FX conversion → costs → sizing → SimBroker → event engine → strategy H1 →
+vectorised path + agreement test → oracle test → metrics/report → experiment log.
