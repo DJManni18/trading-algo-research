@@ -22,7 +22,12 @@ def _cmd_fetch_histdata(args: argparse.Namespace) -> int:
         if args.year:
             zips = [client.download(hd_sym, Period(args.year))]
         else:
-            zips = client.download_all(hd_sym, base.history.start.year)
+            zips, failed = client.download_all(hd_sym, base.history.start.year)
+            if failed:
+                logging.error("%s: %d period(s) failed (%s); NOT building Parquet - rerun to "
+                              "resume from cache", name, len(failed),
+                              ", ".join(p.file_stem for p in failed))
+                continue
         if args.no_build:
             continue
         df = build_symbol_frame(zips, base.histdata.source_utc_offset_hours)

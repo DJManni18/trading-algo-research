@@ -144,11 +144,31 @@ def test_download_retries_then_succeeds(tmp_path: Path) -> None:
     assert len(sess.calls) == 3
 
 
-def test_download_rejects_non_zip(tmp_path: Path) -> None:
+def test_download_gives_up_on_persistent_non_zip(tmp_path: Path) -> None:
     page = '<input type="hidden" name="tk" id="tk" value="abc" />'
-    client, _ = _client(tmp_path, [_Resp(200, text=page), _Resp(200, content=b"<html>")])
-    with pytest.raises(RuntimeError, match="not a zip"):
+    responses = [_Resp(200, text=page), _Resp(200, content=b"<html>")] * 3  # 1 + 2 retries
+    client, sess = _client(tmp_path, responses)
+    with pytest.raises(RuntimeError, match="giving up"):
         client.download("EURUSD", Period(2023))
+    assert len(sess.calls) == 6
+
+
+def test_download_retries_page_without_token(tmp_path: Path) -> None:
+    page = '<input type="hidden" name="tk" id="tk" value="abc" />'
+    client, _ = _client(tmp_path, [_Resp(200, text="<html>incomplete</html>"),
+                                   _Resp(200, text=page), _Resp(200, content=_zip_bytes(CSV))])
+    assert client.download("EURUSD", Period(2023)).exists()
+
+
+def test_download_all_continues_after_failure(tmp_path: Path) -> None:
+    listing = ('<a href="/x/1-minute-bar-quotes/eurusd/2022">'
+               '<a href="/x/1-minute-bar-quotes/eurusd/2023">')
+    page = '<input type="hidden" name="tk" id="tk" value="abc" />'
+    bad = [_Resp(200, text="<html>")] * 3            # 2022: never gets a token
+    good = [_Resp(200, text=page), _Resp(200, content=_zip_bytes(CSV))]
+    client, _ = _client(tmp_path, [_Resp(200, text=listing), *bad, *good])
+    paths, failed = client.download_all("EURUSD", 2010)
+    assert failed == [Period(2022)] and len(paths) == 1
 
 
 def test_read_zip_and_build_frame_dedupes(tmp_path: Path) -> None:
