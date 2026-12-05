@@ -1,0 +1,88 @@
+# Success criteria (Phase 0) — FROZEN
+
+**Status:** agreed 2026-12-05, before any data was loaded or any backtest was run.
+**Rule:** these thresholds do not change after results are seen. Any amendment must be made
+*before* the first backtest result exists, recorded in the changelog at the bottom with a reason,
+and committed. After the first result is logged, this file is read-only.
+
+A strategy gets a **GO** only if **every** criterion below passes. One failure means **NO-GO**.
+"Nearly passed" is a no-go. That is the point of fixing the bar in advance.
+
+---
+
+## 1. What the criteria are measured on
+
+| Term | Definition |
+|---|---|
+| **Research mode** | Fractional position sizing: risk exactly 0.5% of current equity per trade, no min-lot or lot-step rounding. Every signal is taken (subject to the strategy's own risk limits). All costs included. **All pass/fail criteria are judged in research mode.** |
+| **Realistic mode** | A$5,000 starting equity, 0.5% risk, real lot step, min lot and margin from the broker's symbol specs. Sizes are rounded **down**. If the min lot would risk more than 0.5%, the trade is **skipped**, never rounded up. Reported alongside research mode for every metric, but not used for pass/fail. Its job is to show whether A$5k is a viable account size. |
+| **OOS (out-of-sample)** | The concatenated out-of-sample segments of the walk-forward analysis. Parameters for each segment are chosen only from the data before it. Excludes the final holdout. |
+| **Holdout** | The most recent block of data, with dates fixed in Phase 2 before any backtest. It is used **once**, at the end, after explicit approval (see §4). |
+| **Net of all costs** | Time-varying spread (by session/hour-of-week plus widening around high-impact news), commission (Fusion Zero A$4.50 round turn per standard lot, i.e. A$2.25 per side), slippage, swap including the triple-swap day, and weekend gaps filled at the gap price. Everything converted to AUD at the then-prevailing rate. |
+| **Primary cost model** | Fusion Markets Zero. Pepperstone Razor results are reported for comparison. |
+| **Instrument set** | EURUSD, GBPUSD, USDJPY, XAUUSD, plus WTI if Phase 2 finds its history adequate. The set is fixed at the end of Phase 2, **before** any backtest. Dropping an instrument after seeing its results is not allowed. |
+| **R** | The initial risk of a trade (entry to initial stop, in AUD, including entry costs). |
+
+## 2. Criteria (all must pass, research mode, OOS)
+
+| # | Criterion | Threshold |
+|---|---|---|
+| 1 | Trade count | ≥ 200 OOS trades in total **and** ≥ 30 OOS trades on every instrument in the set |
+| 2 | Profit factor | > 1.25, net of all costs |
+| 3 | Drawdown | Max OOS drawdown < 15% **and** Monte Carlo 95th-percentile max drawdown < 25% |
+| 4 | Breadth | Positive net expectancy on ≥ 60% of instruments (rounded up: 3 of 4, or 3 of 5) **and** in ≥ 3 of the 5 regimes in §3 |
+| 5 | Cost robustness | Profit factor > 1.0 with spread and slippage at **+50%**. The +100% result is reported, but not pass/fail. |
+| 6 | Multiple testing | Deflated Sharpe ratio probability ≥ 0.95, where the number of trials is **every variant in the experiment log** (all hypotheses, timeframes and parameter sets, including failed and abandoned ones) |
+| 7 | Beats random | OOS expectancy (R per trade) exceeds the 95th percentile of 1,000 random-entry runs that use the same instruments, the same number of entries per instrument, and the same exit rules, sizing and costs |
+| 8 | Walk-forward efficiency | WFE ≥ 0.5 |
+
+## 3. Measurement definitions
+
+These are fixed with the thresholds, so the method can't be tuned after the fact either.
+
+- **Max drawdown:** the largest peak-to-trough fall of the closed-trade and marked-to-market
+  equity curve, sampled at bar close, as a % of the peak.
+- **Monte Carlo:** 10,000 simulations. Each one randomly permutes the order of the OOS trade
+  R-multiples, independently skips each trade with probability 10%, and recompounds at 0.5% risk.
+  The criterion is the 95th percentile of max drawdown across simulations.
+- **Profit factor:** gross AUD profit of winning trades ÷ gross AUD loss of losing trades,
+  after costs.
+- **Expectancy:** mean net R per trade.
+- **Regimes (5):** each OOS trade is assigned by its entry date.
+  1. *Trending*: the instrument's 60-day D1 Kaufman efficiency ratio is in the top third of its
+     own full-sample distribution.
+  2. *Ranging*: the same ratio is in the bottom third.
+  3. *High volatility*: 60-day D1 ATR/price is in the top fifth of its own distribution.
+  4. *COVID shock*: 2020-02-15 to 2020-06-30.
+  5. *2022 rate-hike cycle*: 2022-03-01 to 2022-12-31.
+
+  Regimes may overlap; a trade can count in more than one. Classifying with full-sample
+  percentiles is acceptable because it is only a label for reporting and is never used by the
+  strategy. A regime with fewer than 20 OOS trades counts as **not passing**.
+- **Cost stress:** spread and slippage are multiplied by 1.5 (and by 2.0 for the reported figure).
+  Commission and swap stay at actual rates.
+- **Deflated Sharpe ratio** (Bailey & López de Prado, 2014): computed on daily OOS returns.
+  It uses the candidate's skewness and kurtosis, the trial count N from the experiment log, and
+  the variance of Sharpe ratios across logged trials.
+- **Random-entry benchmark:** entry times are drawn uniformly at random from bars where the
+  strategy would have been allowed to trade (same session and news filters). Direction is random
+  with 50/50 odds. Exits, sizing and costs are identical to the strategy's.
+- **Walk-forward efficiency:** annualised net OOS return ÷ annualised net IS return, aggregated
+  over all walk-forward windows. If the IS return is ≤ 0, WFE fails.
+
+## 4. Holdout (proposed, needs approval before the holdout is opened)
+
+The holdout confirms or rejects; it does not tune. Proposed pass condition: holdout profit factor
+> 1.0 **and** holdout max drawdown no worse than the OOS Monte Carlo 95th percentile. A holdout
+failure overrides an OOS pass, and the verdict becomes NO-GO.
+
+## 5. Sanity tripwire (not a criterion)
+
+An OOS Sharpe > 2, a very smooth equity curve, or a win rate far above what the strategy type
+implies triggers a lookahead/bug investigation **before** any verdict.
+
+## Changelog
+
+- 2026-12-05: initial version, agreed before any data or results. The measurement definitions in
+  §3 and the holdout condition in §4 were drafted by Claude for the user to confirm. They may only
+  be amended before the first backtest result is logged.
