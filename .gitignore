@@ -34,3 +34,6 @@ build/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Ad-hoc run logs
+/logs_*.txt
