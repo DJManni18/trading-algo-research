@@ -1,0 +1,87 @@
+"""Load and validate YAML configuration.
+
+Every parameter lives in ``config/*.yaml``. The pydantic models here forbid unknown keys, so a
+typo in a config file fails loudly instead of silently falling back to a default.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_DIR = REPO_ROOT / "config"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Paths(_Strict):
+    data_dir: Path
+    reports_dir: Path
+
+    def resolve(self, root: Path = REPO_ROOT) -> Paths:
+        """Return a copy with paths made absolute relative to ``root``."""
+        return Paths(data_dir=root / self.data_dir, reports_dir=root / self.reports_dir)
+
+
+class History(_Strict):
+    start: date
+    holdout_start: date | None = None
+
+
+class Sessions(_Strict):
+    d1_close_tz: str
+    d1_close_hour: int
+
+
+class HistDataCfg(_Strict):
+    base_url: str
+    min_request_interval_s: float
+    max_retries: int
+    backoff_base_s: float
+    timeout_s: float
+    source_utc_offset_hours: int
+
+
+class BaseConfig(_Strict):
+    paths: Paths
+    history: History
+    sessions: Sessions
+    histdata: HistDataCfg
+
+
+class Instrument(_Strict):
+    histdata: str
+    base: str
+    quote: str
+    kind: Literal["fx", "metal", "energy"]
+
+
+class Instruments(_Strict):
+    traded: dict[str, Instrument]
+    conversion: dict[str, Instrument]
+
+    def all(self) -> dict[str, Instrument]:
+        """Traded and conversion symbols together (traded first)."""
+        return {**self.traded, **self.conversion}
+
+
+def _read_yaml(path: Path) -> dict:
+    with path.open(encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def load_base(config_dir: Path = CONFIG_DIR) -> BaseConfig:
+    """Load ``base.yaml``."""
+    return BaseConfig.model_validate(_read_yaml(config_dir / "base.yaml"))
+
+
+def load_instruments(config_dir: Path = CONFIG_DIR) -> Instruments:
+    """Load ``instruments.yaml``."""
+    return Instruments.model_validate(_read_yaml(config_dir / "instruments.yaml"))

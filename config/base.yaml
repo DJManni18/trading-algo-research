@@ -1,0 +1,29 @@
+# Base configuration. All paths are relative to the repo root.
+# Times are UTC unless a field says otherwise.
+
+paths:
+  data_dir: data
+  reports_dir: reports
+
+history:
+  # First date of analysis data (inclusive). WTI and XAUUSD M1 history on HistData starts in
+  # 2010 or earlier, so this gives every instrument the same start.
+  start: "2010-01-01"
+  # Holdout start is fixed at the END of Phase 2, before any backtest. Null until then.
+  holdout_start: null
+
+sessions:
+  # FX trading day boundary: D1 bars close at 17:00 New York time (DST-aware).
+  d1_close_tz: "America/New_York"
+  d1_close_hour: 17
+
+histdata:
+  base_url: "https://www.histdata.com"
+  # Politeness: minimum seconds between HTTP requests, and retry policy.
+  min_request_interval_s: 4.0
+  max_retries: 4
+  backoff_base_s: 10.0
+  timeout_s: 60.0
+  # HistData timestamps are documented as Eastern Standard Time with NO daylight saving, i.e. a
+  # fixed UTC-5. This is verified empirically in Phase 2 (see validation report) before use.
+  source_utc_offset_hours: -5

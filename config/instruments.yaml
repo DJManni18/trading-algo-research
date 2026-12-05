@@ -1,0 +1,14 @@
+# Traded instrument set (fixed at the end of Phase 2) and conversion-only symbols.
+# `histdata` = symbol name on HistData.com; broker symbol names are filled in once the MT5
+# demos are set up (they differ per broker, especially for oil).
+
+traded:
+  EURUSD: {histdata: EURUSD, base: EUR, quote: USD, kind: fx}
+  GBPUSD: {histdata: GBPUSD, base: GBP, quote: USD, kind: fx}
+  USDJPY: {histdata: USDJPY, base: USD, quote: JPY, kind: fx}
+  XAUUSD: {histdata: XAUUSD, base: XAU, quote: USD, kind: metal}
+  WTI:    {histdata: WTIUSD, base: WTI, quote: USD, kind: energy}   # provisional, see Phase 2 report
+
+# Used only to convert P&L and sizing to AUD. NOT part of the traded set.
+conversion:
+  AUDUSD: {histdata: AUDUSD, base: AUD, quote: USD, kind: fx}

@@ -125,7 +125,7 @@ trading-algo/
 └── reports/                   # gitignored
 ```
 
-**Tooling:** Python 3.12, `uv` for env and lockfile, pandas, numpy, pyarrow, pydantic, pyyaml,
+**Tooling:** Python 3.11 (installed), venv + pip with `python/pyproject.toml`, pandas, numpy, pyarrow, pydantic, pyyaml,
 matplotlib + jinja2 for reports, pytest, ruff. backtesting.py is a dev-only test oracle.
 Research code runs on any OS; only `data/mt5_source.py` needs Windows and the MT5 terminal.
 

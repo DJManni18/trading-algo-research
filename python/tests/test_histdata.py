@@ -1,0 +1,162 @@
+"""Tests for the HistData downloader and parser (no network)."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from tradealgo.config import HistDataCfg
+from tradealgo.data.histdata import (
+    HistDataClient,
+    Period,
+    RateLimiter,
+    build_symbol_frame,
+    parse_csv,
+    parse_periods,
+    parse_token,
+    read_zip,
+)
+
+CFG = HistDataCfg(
+    base_url="https://example.test",
+    min_request_interval_s=4.0,
+    max_retries=2,
+    backoff_base_s=1.0,
+    timeout_s=5.0,
+    source_utc_offset_hours=-5,
+)
+
+CSV = b"20230102 170000;1.070100;1.070300;1.069900;1.070200;0\n" \
+      b"20230102 170100;1.070200;1.070400;1.070000;1.070300;0\n"
+
+
+def _zip_bytes(csv: bytes, name: str = "DAT_ASCII_EURUSD_M1_2023.csv") -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(name, csv)
+        zf.writestr("DAT_ASCII_EURUSD_M1_2023.txt", "status")
+    return buf.getvalue()
+
+
+def test_parse_csv_converts_fixed_est_to_utc() -> None:
+    df = parse_csv(CSV, utc_offset_hours=-5)
+    # 17:00 EST (fixed, no DST) == 22:00 UTC
+    assert df.index[0] == pd.Timestamp("2023-01-02 22:00", tz="UTC")
+    assert list(df.columns) == ["open", "high", "low", "close"]
+    assert df.iloc[0]["high"] == pytest.approx(1.0703)
+
+
+def test_fixed_offset_ignores_us_dst() -> None:
+    # In July New York is on EDT (UTC-4), but HistData is fixed EST, so +5h still applies.
+    df = parse_csv(b"20230703 120000;1;1;1;1;0\n", utc_offset_hours=-5)
+    assert df.index[0] == pd.Timestamp("2023-07-03 17:00", tz="UTC")
+
+
+def test_parse_periods_years_and_months() -> None:
+    html = (
+        '<a href="/x/1-minute-bar-quotes/wtiusd/2026/11">'
+        '<a href="/x/1-minute-bar-quotes/wtiusd/2026/2">'
+        '<a href="/x/1-minute-bar-quotes/wtiusd/2025">'
+        '<a href="/x/1-minute-bar-quotes/eurusd/2024">'
+    )
+    assert parse_periods(html, "WTIUSD") == [Period(2025), Period(2026, 2), Period(2026, 11)]
+
+
+def test_period_form_fields() -> None:
+    assert Period(2023).form_datemonth == "2023"
+    assert Period(2026, 3).form_datemonth == "202603"
+    assert Period(2026, 3).url_suffix == "2026/3"
+    assert Period(2026, 3).file_stem == "2026_03"
+
+
+def test_parse_token() -> None:
+    html = '<input type="hidden" name="tk" id="tk" value="3640519ec6a83d31" />'
+    assert parse_token(html) == "3640519ec6a83d31"
+    with pytest.raises(ValueError):
+        parse_token("<html></html>")
+
+
+def test_rate_limiter_enforces_interval() -> None:
+    t = [100.0]
+    slept: list[float] = []
+
+    def sleep(s: float) -> None:
+        slept.append(s)
+        t[0] += s
+
+    rl = RateLimiter(4.0, clock=lambda: t[0], sleep=sleep)
+    rl.wait()
+    t[0] += 1.0
+    rl.wait()
+    assert slept == [pytest.approx(3.0)]
+
+
+class _Resp:
+    def __init__(self, status: int, text: str = "", content: bytes = b"") -> None:
+        self.status_code = status
+        self.text = text
+        self.content = content
+
+
+class _FakeSession:
+    def __init__(self, responses: list[_Resp]) -> None:
+        self.responses = responses
+        self.calls: list[tuple[str, str, dict]] = []
+
+    def request(self, method: str, url: str, **kw) -> _Resp:
+        self.calls.append((method, url, kw))
+        return self.responses.pop(0)
+
+
+def _client(tmp_path: Path, responses: list[_Resp]) -> tuple[HistDataClient, _FakeSession]:
+    sess = _FakeSession(responses)
+    limiter = RateLimiter(0.0, sleep=lambda s: None)
+    client = HistDataClient(CFG, tmp_path, session=sess, limiter=limiter, sleep=lambda s: None)
+    return client, sess
+
+
+def test_download_posts_form_with_referer_and_caches(tmp_path: Path) -> None:
+    page = '<input type="hidden" name="tk" id="tk" value="abc123" />'
+    client, sess = _client(tmp_path, [_Resp(200, text=page), _Resp(200, content=_zip_bytes(CSV))])
+    path = client.download("EURUSD", Period(2023))
+    assert path.exists()
+    method, url, kw = sess.calls[1]
+    assert (method, url) == ("POST", "https://example.test/get.php")
+    assert kw["data"]["tk"] == "abc123"
+    assert kw["data"]["fxpair"] == "EURUSD"
+    assert kw["headers"]["Referer"].endswith("/eurusd/2023")
+    # Second call hits the cache: no new requests.
+    client.download("EURUSD", Period(2023))
+    assert len(sess.calls) == 2
+
+
+def test_download_retries_then_succeeds(tmp_path: Path) -> None:
+    page = '<input type="hidden" name="tk" id="tk" value="abc" />'
+    client, sess = _client(
+        tmp_path,
+        [_Resp(429), _Resp(200, text=page), _Resp(200, content=_zip_bytes(CSV))],
+    )
+    assert client.download("EURUSD", Period(2023)).exists()
+    assert len(sess.calls) == 3
+
+
+def test_download_rejects_non_zip(tmp_path: Path) -> None:
+    page = '<input type="hidden" name="tk" id="tk" value="abc" />'
+    client, _ = _client(tmp_path, [_Resp(200, text=page), _Resp(200, content=b"<html>")])
+    with pytest.raises(RuntimeError, match="not a zip"):
+        client.download("EURUSD", Period(2023))
+
+
+def test_read_zip_and_build_frame_dedupes(tmp_path: Path) -> None:
+    a = tmp_path / "EURUSD_2023.zip"
+    b = tmp_path / "EURUSD_2024_01.zip"
+    a.write_bytes(_zip_bytes(CSV))
+    b.write_bytes(_zip_bytes(CSV.splitlines(keepends=True)[1]))  # overlapping exact duplicate
+    assert len(read_zip(a, -5)) == 2
+    df = build_symbol_frame([a, b], -5)
+    assert len(df) == 2
+    assert df.index.is_monotonic_increasing
