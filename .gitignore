@@ -4,15 +4,15 @@
 !.env.example
 
 # Data and generated artefacts
-data/
+/data/
 *.parquet
 *.csv
 *.sqlite
 *.db
-reports/
+/reports/
 
 # Logs
-logs/
+/logs/
 *.log
 
 # Python
