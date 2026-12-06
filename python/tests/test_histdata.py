@@ -27,7 +27,7 @@ CFG = HistDataCfg(
     max_retries=2,
     backoff_base_s=1.0,
     timeout_s=5.0,
-    source_utc_offset_hours=-5,
+    source_tz="America/New_York",
 )
 
 CSV = b"20230102 170000;1.070100;1.070300;1.069900;1.070200;0\n" \
@@ -42,18 +42,26 @@ def _zip_bytes(csv: bytes, name: str = "DAT_ASCII_EURUSD_M1_2023.csv") -> bytes:
     return buf.getvalue()
 
 
-def test_parse_csv_converts_fixed_est_to_utc() -> None:
-    df = parse_csv(CSV, utc_offset_hours=-5)
-    # 17:00 EST (fixed, no DST) == 22:00 UTC
+def test_parse_csv_winter_est_to_utc() -> None:
+    df = parse_csv(CSV, "America/New_York")
+    # January: 17:00 EST == 22:00 UTC
     assert df.index[0] == pd.Timestamp("2023-01-02 22:00", tz="UTC")
     assert list(df.columns) == ["open", "high", "low", "close"]
     assert df.iloc[0]["high"] == pytest.approx(1.0703)
 
 
-def test_fixed_offset_ignores_us_dst() -> None:
-    # In July New York is on EDT (UTC-4), but HistData is fixed EST, so +5h still applies.
-    df = parse_csv(b"20230703 120000;1;1;1;1;0\n", utc_offset_hours=-5)
-    assert df.index[0] == pd.Timestamp("2023-07-03 17:00", tz="UTC")
+def test_parse_csv_summer_uses_edt() -> None:
+    # HistData timestamps follow NY DST (verified empirically via NFP release spikes, Phase 2):
+    # in July 12:00 EDT == 16:00 UTC (a fixed-EST reading would wrongly give 17:00).
+    df = parse_csv(b"20230703 120000;1;1;1;1;0\n", "America/New_York")
+    assert df.index[0] == pd.Timestamp("2023-07-03 16:00", tz="UTC")
+
+
+def test_parse_csv_drops_nonexistent_dst_gap_rows() -> None:
+    # 2023-03-12 02:30 does not exist in New York (spring forward); market is closed then anyway.
+    df = parse_csv(b"20230312 023000;1;1;1;1;0\n20230312 170000;1;1;1;1;0\n",
+                   "America/New_York")
+    assert list(df.index) == [pd.Timestamp("2023-03-12 21:00", tz="UTC")]
 
 
 def test_parse_periods_years_and_months() -> None:
@@ -176,7 +184,7 @@ def test_read_zip_and_build_frame_dedupes(tmp_path: Path) -> None:
     b = tmp_path / "EURUSD_2024_01.zip"
     a.write_bytes(_zip_bytes(CSV))
     b.write_bytes(_zip_bytes(CSV.splitlines(keepends=True)[1]))  # overlapping exact duplicate
-    assert len(read_zip(a, -5)) == 2
-    df = build_symbol_frame([a, b], -5)
+    assert len(read_zip(a, "America/New_York")) == 2
+    df = build_symbol_frame([a, b], "America/New_York")
     assert len(df) == 2
     assert df.index.is_monotonic_increasing

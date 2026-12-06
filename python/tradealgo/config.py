@@ -46,7 +46,7 @@ class HistDataCfg(_Strict):
     max_retries: int
     backoff_base_s: float
     timeout_s: float
-    source_utc_offset_hours: int
+    source_tz: str
 
 
 class BaseConfig(_Strict):

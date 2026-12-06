@@ -30,7 +30,7 @@ def _cmd_fetch_histdata(args: argparse.Namespace) -> int:
                 continue
         if args.no_build:
             continue
-        df = build_symbol_frame(zips, base.histdata.source_utc_offset_hours)
+        df = build_symbol_frame(zips, base.histdata.source_tz)
         out = paths.data_dir / "parquet" / "histdata" / "M1" / f"{name}.parquet"
         out.parent.mkdir(parents=True, exist_ok=True)
         df.to_parquet(out)

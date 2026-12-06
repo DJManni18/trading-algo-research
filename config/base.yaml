@@ -24,6 +24,7 @@ histdata:
   max_retries: 4
   backoff_base_s: 10.0
   timeout_s: 60.0
-  # HistData timestamps are documented as Eastern Standard Time with NO daylight saving, i.e. a
-  # fixed UTC-5. This is verified empirically in Phase 2 (see validation report) before use.
-  source_utc_offset_hours: -5
+  # HistData's FAQ says "EST without DST", but the empirical NFP check (Phase 2, 2026-12-05)
+  # shows timestamps are New York wall-clock time WITH DST (EST/EDT): under fixed UTC-5, summer
+  # release spikes landed exactly +60 min late. See docs/DATA_VALIDATION.md.
+  source_tz: "America/New_York"
