@@ -30,12 +30,34 @@ def _cmd_fetch_histdata(args: argparse.Namespace) -> int:
                 continue
         if args.no_build:
             continue
-        df = build_symbol_frame(zips, base.histdata.source_tz)
-        out = paths.data_dir / "parquet" / "histdata" / "M1" / f"{name}.parquet"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(out)
-        logging.info("%s: %d M1 bars %s .. %s -> %s", name, len(df), df.index[0],
-                     df.index[-1], out)
+        _build_parquet(name, zips)
+    return 0
+
+
+def _build_parquet(name: str, zips: list) -> None:
+    base = load_base()
+    paths = base.paths.resolve()
+    df = build_symbol_frame(zips, base.histdata.source_tz)
+    out = paths.data_dir / "parquet" / "histdata" / "M1" / f"{name}.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out)
+    logging.info("%s: %d M1 bars %s .. %s -> %s", name, len(df), df.index[0],
+                 df.index[-1], out)
+
+
+def _cmd_build_histdata(args: argparse.Namespace) -> int:
+    """Rebuild M1 Parquet from cached zips only (no network). Covers whatever is cached."""
+    base = load_base()
+    instruments = load_instruments().all()
+    raw_dir = base.paths.resolve().data_dir / "raw" / "histdata"
+    for name in args.symbols or list(instruments):
+        zips = sorted((raw_dir / instruments[name].histdata).glob("*.zip"))
+        if not zips:
+            logging.error("%s: no cached zips", name)
+            continue
+        logging.info("%s: building from %d cached zips (%s .. %s)", name, len(zips),
+                     zips[0].stem, zips[-1].stem)
+        _build_parquet(name, zips)
     return 0
 
 
@@ -140,6 +162,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--year", type=int, help="download a single full year only (probe)")
     p.add_argument("--no-build", action="store_true", help="download only, skip Parquet build")
     p.set_defaults(func=_cmd_fetch_histdata)
+    bh = sub.add_parser("build-histdata", help="rebuild M1 Parquet from cached zips (offline)")
+    bh.add_argument("symbols", nargs="*")
+    bh.set_defaults(func=_cmd_build_histdata)
     v = sub.add_parser("validate-data", help="validate M1 data, resample, write report")
     v.add_argument("symbols", nargs="*", help="instrument names (default: all)")
     v.set_defaults(func=_cmd_validate_data)

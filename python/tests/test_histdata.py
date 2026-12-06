@@ -14,6 +14,7 @@ from tradealgo.data.histdata import (
     HistDataClient,
     Period,
     RateLimiter,
+    WithheldError,
     build_symbol_frame,
     parse_csv,
     parse_periods,
@@ -86,6 +87,14 @@ def test_parse_token() -> None:
     assert parse_token(html) == "3640519ec6a83d31"
     with pytest.raises(ValueError):
         parse_token("<html></html>")
+
+
+def test_empty_token_is_withheld_and_not_retried(tmp_path: Path) -> None:
+    page = '<input type="hidden" name="tk" id="tk" value="" />'
+    client, sess = _client(tmp_path, [_Resp(200, text=page)])
+    with pytest.raises(WithheldError):
+        client.download("WTIUSD", Period(2024))
+    assert len(sess.calls) == 1
 
 
 def test_rate_limiter_enforces_interval() -> None:
