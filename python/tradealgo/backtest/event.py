@@ -1,0 +1,213 @@
+"""Event-driven backtest: bar-by-bar over a shared timeline of all instruments.
+
+Timeline per entry-bar open time T (bar covers [T, T+tf)):
+1. Rollovers (17:00 NY, = D1 close times) passed since the last step: charge swap, roll the
+   risk day (daily-loss reference equity).
+2. For each instrument with a bar at T: fill its pending entry at the open, then check stops /
+   TPs inside the bar (gap and worst-case rules in ``broker/sim.py``).
+3. At the bar close C: mark equity; for each instrument with a bar at T (fixed order): trail
+   stops, then read the strategy's prepared row for this bar (data closed by C only), run risk
+   limits and sizing, and queue the order for the NEXT bar's open.
+
+Every signal gets exactly one DecisionRecord (EXECUTED / SKIPPED / CANCELLED).
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+import pandas as pd
+
+from tradealgo.broker.sim import Order, SimBroker, Trade
+from tradealgo.config import RiskCfg
+from tradealgo.core.decisions import DecisionRecord, ReasonCode, Status
+from tradealgo.costs.model import CostModel, SymbolSpec
+from tradealgo.fx.convert import AudConverter
+from tradealgo.risk.limits import OpenRisk, RiskLimits
+from tradealgo.risk.sizing import Mode, margin_per_lot_aud, size_position
+from tradealgo.strategy.base import Strategy
+
+H1 = pd.Timedelta(hours=1)
+
+
+@dataclass
+class InstrumentData:
+    entry: pd.DataFrame       # entry-TF bars: open, high, low, close, close_time
+    filt: pd.DataFrame        # filter-TF bars (D1), with close_time
+    base: str
+    quote: str
+    kind: str                 # "fx" | "metal": selects margin leverage
+
+
+@dataclass
+class Result:
+    trades: pd.DataFrame
+    decisions: pd.DataFrame
+    equity: pd.Series
+    shadow_pauses: list[dict[str, Any]]
+    max_loss_streak: int
+    stats: dict[str, Any] = field(default_factory=dict)
+
+
+def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
+                 specs: dict[str, SymbolSpec], costs: CostModel, fx: AudConverter,
+                 risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
+                 tf: pd.Timedelta = H1) -> Result:
+    t0 = time.perf_counter()
+    insts = list(data)
+    pairs = {n: (d.base, d.quote) for n, d in data.items()}
+    limits = RiskLimits(risk, mode, pairs)
+    broker = SimBroker(costs, fx, {n: specs[n].contract_size for n in insts},
+                       {n: specs[n].quote_ccy for n in insts}, balance_aud=risk.account_start_aud)
+
+    prep = {}
+    for n, d in data.items():
+        pf = strategy.prepare(d.entry, d.filt)
+        prep[n] = {c: pf[c].to_numpy() for c in pf.columns}
+    arr = {n: (d.entry.index, d.entry["open"].to_numpy(), d.entry["high"].to_numpy(),
+               d.entry["low"].to_numpy(), d.entry["close"].to_numpy()) for n, d in data.items()}
+    timeline = sorted(set().union(*[set(d.entry.index) for d in data.values()]))
+    rolls = sorted(set().union(*[set(d.filt["close_time"]) for d in data.values()]))
+    ptr = dict.fromkeys(insts, 0)
+    last_close: dict[str, float] = {}
+    pending: dict[str, tuple[Order, DecisionRecord]] = {}
+    decisions: list[DecisionRecord] = []
+    eq_t, eq_v = [], []
+    ri, day = 0, 0
+
+    def equity(t: pd.Timestamp) -> float:
+        return broker.balance_aud + broker.unrealised_aud(t, last_close)
+
+    def open_risks() -> list[OpenRisk]:
+        out = [OpenRisk(p.instrument, p.direction, p.order.risk_frac) for p in broker.positions]
+        out += [OpenRisk(o.instrument, o.direction, o.risk_frac) for o, _ in pending.values()]
+        return out
+
+    def record(t: pd.Timestamp, inst: str, sig, status: Status, code: ReasonCode,
+               values: dict[str, Any]) -> DecisionRecord:
+        rec = DecisionRecord(t, inst, "long" if sig.direction > 0 else "short", strategy.name,
+                             sig.setup, status, code, values, run_id=run_id)
+        decisions.append(rec)
+        return rec
+
+    for t in timeline:
+        # 1. rollovers passed since the previous step
+        while ri < len(rolls) and rolls[ri] <= t:
+            b = rolls[ri]
+            if last_close:
+                broker.charge_rollover(b, last_close)
+                day += 1
+                limits.on_day_roll(day, equity(b))
+            ri += 1
+        # 2. fills and stops
+        here = []
+        for n in insts:
+            idx = arr[n][0]
+            i = ptr[n]
+            if i < len(idx) and idx[i] == t:
+                here.append((n, i))
+                ptr[n] = i + 1
+        just: set[int] = set()
+        for n, i in here:
+            _, o, h, lo, _ = arr[n]
+            if n in pending:
+                order, rec = pending.pop(n)
+                p = broker.fill_entry(order, t, o[i])
+                if p is None:
+                    decisions.remove(rec)
+                    record(order.signal_time, n, _SigView(order), Status.CANCELLED,
+                           ReasonCode.MARKET_CLOSED, {"symbol": n})
+                else:
+                    just.add(p.pid)
+            for tr in broker.process_bar(n, t, o[i], h[i], lo[i], just):
+                limits.on_trade_closed(tr.net_aud)
+        for n, i in here:
+            last_close[n] = arr[n][4][i]
+        # 3. at bar close
+        close_t = t + tf
+        eq = equity(close_t)
+        eq_t.append(close_t)
+        eq_v.append(eq)
+        for n, i in here:
+            row = {c: a[i] for c, a in prep[n].items()}
+            for p in broker.positions:
+                if p.instrument == n:
+                    p.stop = strategy.trail(p.direction, p.stop, p.extreme, row)
+            sig = strategy.signal_at(row)
+            if sig is None:
+                continue
+            spec = specs[n]
+            new = OpenRisk(n, sig.direction, risk.risk_per_trade)
+            chk = limits.check_entry(new, open_risks(), eq, close_t)
+            shadow = limits.shadow_active() if mode == "research" else None
+            if not chk.ok:
+                record(close_t, n, sig, Status.SKIPPED, chk.reason, chk.values)
+                continue
+            px = arr[n][4][i]
+            per_pt = float(fx.aud_per_point_per_lot(spec.contract_size, spec.point,
+                                                     spec.quote_ccy, close_t)[0])
+            q2a = float(fx.to_aud(1.0, spec.quote_ccy, close_t)[0])
+            mpl = margin_per_lot_aud(spec.contract_size, px, q2a,
+                                     risk.margin_leverage[data[n].kind])
+            sz = size_position(mode=mode, equity_aud=eq, risk_frac=risk.risk_per_trade,
+                               stop_dist=sig.stop_dist, aud_per_point_per_lot=per_pt, spec=spec,
+                               margin_per_lot_aud=mpl,
+                               free_margin_aud=eq - broker.used_margin_aud())
+            if not sz.ok:
+                record(close_t, n, sig, Status.SKIPPED, sz.reason, sz.values)
+                continue
+            vals = {"lots": round(sz.lots, 4), "risk_aud": sz.risk_aud,
+                    "stop_dist": sig.stop_dist}
+            rec = record(close_t, n, sig, Status.EXECUTED, ReasonCode.OK, vals)
+            if shadow is not None:
+                shadow.would_skip.append({"signal_time": close_t, "instrument": n,
+                                          "decision_id": rec.decision_id})
+            pending[n] = (Order(n, sig.direction, sz.lots, sig.stop_dist, sig.tp_dist,
+                                sig.stop_type_entry, risk.risk_per_trade, mpl, rec.decision_id,
+                                sig.setup, close_t), rec)
+
+    # end of data: close everything at the last close; cancel unfilled orders
+    end_t = timeline[-1] + tf if timeline else pd.Timestamp(0, tz="UTC")
+    for p in list(broker.positions):
+        broker.close_at(p, end_t, last_close[p.instrument], "END_OF_DATA")
+    for n, (order, rec) in pending.items():
+        decisions.remove(rec)
+        record(order.signal_time, n, _SigView(order), Status.EXPIRED, ReasonCode.MARKET_CLOSED,
+               {"symbol": n})
+    if eq_t:
+        eq_v[-1] = broker.balance_aud
+    return Result(
+        trades=_frame(broker.trades),
+        decisions=pd.DataFrame([d.to_row() for d in decisions]),
+        equity=pd.Series(eq_v, index=pd.DatetimeIndex(eq_t), name="equity_aud"),
+        shadow_pauses=[{"start_day": s.start_day, "end_day": s.end_day, "streak": s.streak,
+                        "would_skip": s.would_skip} for s in limits.shadow],
+        max_loss_streak=limits.max_streak,
+        stats={"seconds": time.perf_counter() - t0, "bars": len(timeline),
+               "final_balance_aud": broker.balance_aud},
+    )
+
+
+@dataclass(frozen=True)
+class _SigView:
+    """Minimal signal view rebuilt from an order (for CANCELLED/EXPIRED records)."""
+
+    order: Order
+
+    @property
+    def direction(self) -> int:
+        return self.order.direction
+
+    @property
+    def setup(self) -> str:
+        return self.order.setup
+
+
+def _frame(trades: list[Trade]) -> pd.DataFrame:
+    if not trades:
+        return pd.DataFrame()
+    df = pd.DataFrame([t.__dict__ for t in trades])
+    return df.sort_values("exit_time").reset_index(drop=True)
+

@@ -1,0 +1,9 @@
+# H1 hypothesis (docs/HYPOTHESES.md): D1 EMA trend filter + H1/H4 close breakout, ATR stop +
+# chandelier trail, no take-profit. Defaults = centre of the pre-registered grid
+# (trend_lookback {50,100,200} x breakout_bars H1 {24,48,96} / H4 {6,12,24} x atr_mult {2,3,4}).
+name: trend_breakout
+entry_tf: H1
+filter_tf: D1
+params: {trend_lookback: 100, breakout_bars: 48, atr_mult: 3.0}
+# Fixed, not tuned (not part of the variant budget).
+fixed: {atr_period: 14}
