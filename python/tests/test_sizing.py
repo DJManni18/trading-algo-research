@@ -64,3 +64,15 @@ def test_margin_per_lot_matches_mt5_measurement() -> None:
     # MT5 order_calc_margin 2026-12-17: EURUSD ask 1.06766, AUDUSD ~0.63946 -> A$5,576.56 at 1:30
     m = margin_per_lot_aud(100_000, 1.06766, 1 / 0.63946, 30)
     assert m == pytest.approx(5576.56, rel=2e-3)
+
+
+def test_missing_fx_rate_raises_instead_of_nan_lots() -> None:
+    """Review finding: NaN conversion (before the first AUDUSD close) gave NaN lots."""
+    import math
+
+    from tradealgo.risk.sizing import size_position
+
+    with pytest.raises(ValueError, match="AUD conversion"):
+        size_position(mode="research", equity_aud=5000, risk_frac=0.005, stop_dist=0.005,
+                      aud_per_point_per_lot=math.nan, spec=EUR, margin_per_lot_aud=100,
+                      free_margin_aud=5000)

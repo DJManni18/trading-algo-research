@@ -76,3 +76,28 @@ def test_tie_goes_to_the_higher_priority_instrument() -> None:
     rev = first_contest(_run(mk, ["AUDUSD", "GBPUSD", "EURUSD"]))
     assert fwd.to_dict() == {"EURUSD": "OK", "GBPUSD": "OK", "AUDUSD": "RISK_LIMIT"}
     assert rev.to_dict() == {"EURUSD": "RISK_LIMIT", "GBPUSD": "OK", "AUDUSD": "OK"}
+
+
+def test_free_margin_counts_orders_queued_at_the_same_close() -> None:
+    """Review finding: realistic-mode free margin ignored pending orders. Margin per order is set
+    to ~60% of equity: the first of two simultaneous signals fits, the second must not."""
+    h1, _ = random_market(5, days=200)
+    mk = {"EURUSD": h1, "GBPUSD": h1.copy()}
+    base = load_base().risk.model_copy(update={"instrument_priority": ["EURUSD", "GBPUSD"]})
+
+    def run(lev: float) -> pd.DataFrame:
+        risk = base.model_copy(update={"margin_leverage": {"fx": lev, "metal": lev}})
+        data = {n: InstrumentData(x, d1_from_h1(x), BASE[n], "USD", "fx") for n, x in mk.items()}
+        res = run_backtest(strategy=STRAT, data=data, specs={n: SPECS[n] for n in mk},
+                           costs=flat_costs(insts=tuple(mk), specs=SPECS), fx=flat_fx(),
+                           risk=risk, mode="realistic")
+        d = res.decisions
+        return d[d["signal_time_utc"] == d["signal_time_utc"].iloc[0]].set_index("symbol")
+
+    first = run(1000.0)
+    lots = first.loc["EURUSD", "values"]["lots"]
+    notional_aud = lots * 100_000 * float(h1["close"].iloc[0]) * 2  # flat_fx: 1 USD = 2 AUD
+    lev = notional_aud / (0.6 * 5000)  # rough: price drift is small over the fixture start
+    d = run(lev)
+    assert d.loc["EURUSD", "reason_code"] == "OK"
+    assert d.loc["GBPUSD", "reason_code"] == "INSUFFICIENT_MARGIN"

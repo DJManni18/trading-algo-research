@@ -139,13 +139,15 @@ def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
     if reports:
         out = base.paths.resolve().reports_dir / run_id
         out.mkdir(parents=True, exist_ok=True)
-        res.trades.to_parquet(out / "trades.parquet")
+        if not blind:  # trade and equity files carry outcomes: not written in blind runs
+            res.trades.to_parquet(out / "trades.parquet")
+            res.equity.to_frame().to_parquet(out / "equity.parquet")
         d = res.decisions.copy()
         d["values"] = d["values"].map(lambda v: json.dumps(v, default=str))
         d.to_parquet(out / "decisions.parquet")
-        res.equity.to_frame().to_parquet(out / "equity.parquet")
         (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str), "utf-8")
-        (out / "shadow_pauses.json").write_text(json.dumps(res.shadow_pauses, indent=2,
-                                                           default=str), "utf-8")
+        if not blind:  # loss streaks are outcome-derived
+            (out / "shadow_pauses.json").write_text(json.dumps(res.shadow_pauses, indent=2,
+                                                               default=str), "utf-8")
     return run_id, res, summary
 

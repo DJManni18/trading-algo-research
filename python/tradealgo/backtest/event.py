@@ -165,7 +165,8 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
             sz = size_position(mode=mode, equity_aud=eq, risk_frac=risk.risk_per_trade,
                                stop_dist=sig.stop_dist, aud_per_point_per_lot=per_pt, spec=spec,
                                margin_per_lot_aud=mpl,
-                               free_margin_aud=eq - broker.used_margin_aud())
+                               free_margin_aud=eq - broker.used_margin_aud() - sum(
+                                   o.lots * o.margin_per_lot_aud for o, _ in pending.values()))
             if not sz.ok:
                 record(close_t, n, sig, Status.SKIPPED, sz.reason, sz.values)
                 continue

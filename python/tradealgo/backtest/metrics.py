@@ -16,6 +16,12 @@ import pandas as pd
 DAYS_PER_YEAR = 260  # FX trading days
 
 
+# Everything a blind summary may contain (allowlist, not denylist: Phase 3 review finding).
+BLIND_KEYS = {"blind", "runtime_s", "bars", "n_trades", "decisions_by_reason",
+              "decisions_by_status", "below_min_lot", "trades_by_instrument", "exit_reasons",
+              "gap_fills", "costs"}
+
+
 def max_drawdown(equity: pd.Series) -> float:
     """Largest peak-to-trough fall as a fraction of the peak (bar-close MTM equity)."""
     if equity.empty:
@@ -32,8 +38,12 @@ def profit_factor(net: pd.Series) -> float:
 
 
 def daily_equity(equity: pd.Series, tz: str = "America/New_York") -> pd.Series:
-    """Equity at the end of each FX day (17:00 New York roll)."""
-    fx_day = (equity.index.tz_convert(tz) + pd.Timedelta(hours=7)).date
+    """Equity at the end of each FX day (17:00 New York roll).
+
+    The index holds bar CLOSE times, so a mark at exactly 17:00 NY ends FX day D and belongs
+    to D (hence the -1ns); a Sun-Fri week gives five days, not a stray Saturday.
+    """
+    fx_day = (equity.index.tz_convert(tz) - pd.Timedelta(1, "ns") + pd.Timedelta(hours=7)).date
     return equity.groupby(fx_day).last()
 
 
@@ -76,12 +86,18 @@ def summarize(trades: pd.DataFrame, decisions: pd.DataFrame, equity: pd.Series,
     if trades.empty:
         return out
     out["trades_by_instrument"] = trades["instrument"].value_counts().to_dict()
-    out["exit_reasons"] = trades["exit_reason"].value_counts().to_dict()
+    reasons = trades["exit_reason"]
+    if blind:
+        # STOP vs TRAIL_STOP separates losers from (mostly) winners, i.e. reveals the win
+        # rate; holding time also tracks outcome in trend following. Merge / hide both.
+        reasons = reasons.replace({"TRAIL_STOP": "STOP"})
+    out["exit_reasons"] = reasons.value_counts().to_dict()
     out["gap_fills"] = int(trades["gap_fill"].sum())
-    out["median_holding_hours"] = float(trades["holding_hours"].median())
     out["costs"] = _cost_lines(trades)
     if blind:
+        assert set(out) <= BLIND_KEYS, set(out) - BLIND_KEYS
         return out
+    out["median_holding_hours"] = float(trades["holding_hours"].median())
     net = trades["net_aud"]
     wins, losses = trades[net > 0], trades[net <= 0]
     deq = daily_equity(equity)

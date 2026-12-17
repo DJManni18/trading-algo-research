@@ -40,6 +40,8 @@ def size_position(*, mode: Mode, equity_aud: float, risk_frac: float, stop_dist:
     """Lots for a trade risking ``risk_frac`` of equity over ``stop_dist`` (price units)."""
     if stop_dist <= 0 or not math.isfinite(stop_dist):
         raise ValueError(f"stop distance must be positive, got {stop_dist}")
+    if not (math.isfinite(aud_per_point_per_lot) and aud_per_point_per_lot > 0):
+        raise ValueError(f"no usable AUD conversion for sizing: {aud_per_point_per_lot}")
     target_aud = equity_aud * risk_frac
     risk_per_lot = stop_dist / spec.point * aud_per_point_per_lot
     raw = target_aud / risk_per_lot

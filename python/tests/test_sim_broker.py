@@ -105,3 +105,14 @@ def test_position_opened_after_rollover_pays_no_swap() -> None:
     p = b.fill_entry(_order(), T0, 1.1000)
     b.charge_rollover(T0 - pd.Timedelta(hours=1), {"EURUSD": 1.1})
     assert p.swap_aud == 0.0
+
+
+def test_excursions_start_on_the_closing_side_not_the_fill() -> None:
+    """Review finding: extreme/worst started at the ask fill (long) but were updated on bid."""
+    b = _broker()
+    p = b.fill_entry(_order(), T0, 1.1000)               # fill at ask+slip 1.10022
+    assert p.extreme == pytest.approx(1.1000) and p.worst == pytest.approx(1.1000)
+    b.process_bar("EURUSD", T0, 1.1000, 1.1001, 1.0999, {p.pid})
+    assert p.extreme == pytest.approx(1.1001)            # bid high, below the ask fill
+    s = b.fill_entry(_order(-1), T0, 1.1000)             # short marked on ask = bid + spread
+    assert s.extreme == pytest.approx(1.1000 + SPR) and s.worst == pytest.approx(1.1000 + SPR)

@@ -138,7 +138,10 @@ class SimBroker:
         comm = self.costs.commission_aud(o.lots)
         self.balance_aud -= comm
         self._next_pid += 1
-        p = Position(self._next_pid, o, t, px, stop, tp, risk, comm, px, px)
+        # Excursions are tracked on the closing side (bid for longs, ask for shorts), so they
+        # start from that side's open, not from the fill price (review finding: mixed sides).
+        mark = open_bid if o.direction > 0 else open_bid + spr
+        p = Position(self._next_pid, o, t, px, stop, tp, risk, comm, mark, mark)
         units = self.contract[o.instrument] * o.lots
         p.slip_q = self.costs.slippage(o.instrument, t, ft) * units
         if o.direction > 0:
