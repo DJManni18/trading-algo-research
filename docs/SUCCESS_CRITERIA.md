@@ -17,10 +17,10 @@ A strategy gets a **GO** only if **every** criterion below passes. One failure m
 | **Research mode** | Fractional position sizing: risk exactly 0.5% of current equity per trade, no min-lot or lot-step rounding. Every signal is taken (subject to the strategy's own risk limits). All costs included. **All pass/fail criteria are judged in research mode.** |
 | **Realistic mode** | A$5,000 starting equity, 0.5% risk, real lot step, min lot and margin from the broker's symbol specs. Sizes are rounded **down**. If the min lot would risk more than 0.5%, the trade is **skipped**, never rounded up. Reported alongside research mode for every metric, but not used for pass/fail. Its job is to show whether A$5k is a viable account size. For every instrument (especially XAUUSD), it reports the **number and % of trades skipped** for min-lot/margin reasons, and the **account size needed** to take them at 0.5% risk (min-lot risk in AUD ÷ 0.005; median and 90th percentile across signals). |
 | **OOS (out-of-sample)** | The concatenated out-of-sample segments of the walk-forward analysis. Parameters for each segment are chosen only from the data before it. Excludes the final holdout. |
-| **Holdout** | The most recent block of data, with dates fixed in Phase 2 before any backtest. It is used **once**, at the end, after explicit approval (see §4). |
+| **Holdout** | **2025-01-01 00:00 UTC to 2026-11-30 23:59 UTC** (fixed in Phase 2, 2026-12-17, before any backtest). Enforced in code by the data loader's holdout guard. It is used **once**, at the end, after explicit approval (see §4). Data after 2026-11-30 is reserved for demo-forward testing and is not used in research. |
 | **Net of all costs** | Time-varying spread (by session/hour-of-week plus widening around high-impact news), commission (Fusion Zero A$4.50 round turn per standard lot, i.e. A$2.25 per side), slippage, swap including the triple-swap day, and weekend gaps filled at the gap price. Everything converted to AUD at the then-prevailing rate. |
 | **Primary cost model** | Fusion Markets Zero. Pepperstone Razor results are reported for comparison. |
-| **Instrument set** | EURUSD, GBPUSD, USDJPY, XAUUSD, plus WTI if Phase 2 finds its history adequate. The set is fixed at the end of Phase 2, **before** any backtest. Dropping an instrument after seeing its results is not allowed. |
+| **Instrument set** | **EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD** (fixed at the end of Phase 2, 2026-12-17, **before** any backtest). WTI was dropped for inadequate history; AUDUSD was added (see changelog). Dropping an instrument after seeing its results is not allowed. |
 | **R** | The initial risk of a trade (entry to initial stop, in AUD, including entry costs). |
 
 ## 2. Criteria (all must pass, research mode, OOS)
@@ -31,7 +31,7 @@ A strategy gets a **GO** only if **every** criterion below passes. One failure m
 | 2 | Profit factor | > 1.25, net of all costs |
 | 3 | Drawdown | Max OOS drawdown < 15% **and** Monte Carlo 95th-percentile max drawdown < 25% |
 | 4 | Breadth | Positive net expectancy on ≥ 60% of instruments (rounded up: 3 of 4, or 3 of 5) **and** in ≥ 3 of the 5 regimes in §3 |
-| 5 | Cost robustness | Profit factor > 1.0 with spread and slippage at **+50%**. The +100% result is reported, but not pass/fail. |
+| 5 | Cost robustness | Profit factor > 1.0 with **total costs** (spread + commission + slippage) at **+50%**. The +100% result is reported, but not pass/fail. |
 | 6 | Multiple testing | Deflated Sharpe ratio probability ≥ 0.95, where the number of trials is **every variant in the experiment log** (all hypotheses, timeframes and parameter sets, including failed and abandoned ones) |
 | 7 | Beats random | OOS expectancy (R per trade) exceeds the 95th percentile of 1,000 random-entry runs that use the same instruments, the same number of entries per instrument, and the same exit rules, sizing and costs |
 | 8 | Walk-forward efficiency | WFE ≥ 0.5 |
@@ -65,8 +65,8 @@ These are fixed with the thresholds, so the method can't be tuned after the fact
   strategy. Trades are **pooled across all instruments** within each regime. A regime with fewer
   than 20 pooled OOS trades counts as **not passing**. Per-instrument regime breakdowns are reported
   for information only.
-- **Cost stress:** spread and slippage are multiplied by 1.5 (and by 2.0 for the reported figure).
-  Commission and swap stay at actual rates.
+- **Cost stress:** total trading costs (spread + commission + slippage) are multiplied by 1.5
+  (and by 2.0 for the reported figure). Swap stays at actual rates.
 - **Deflated Sharpe ratio** (Bailey & López de Prado, 2014): computed on daily OOS returns.
   It uses the candidate's skewness and kurtosis, the trial count N from the experiment log, and
   the variance of Sharpe ratios across logged trials.
@@ -105,3 +105,18 @@ implies triggers a lookahead/bug investigation **before** any verdict.
     below it.
   - §1: realistic mode reports min-lot skips and the account size required, per instrument.
   - From this commit on, the whole file is frozen.
+- 2026-12-17 (amendment at the end of Phase 2, before any backtest exists; user-approved). No
+  backtest has been run and the experiment log is empty, so this is allowed under the rule at
+  the top of this file:
+  - §1 Holdout: dates fixed at 2025-01-01 00:00 UTC to 2026-11-30 23:59 UTC; data after that is
+    reserved for demo-forward testing.
+  - §1 Instrument set: fixed as EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD. WTI dropped: HistData WTI
+    ends 2023-12 and rolls differently from Fusion's XTIUSD, whose real H1 only starts 2020-07
+    (`docs/DATA_FINDINGS.md` §4). AUDUSD added as a traded instrument, with the same full
+    HistData history as the other pairs. Breadth (criterion 4) stays at 60%, i.e. 3 of 5.
+    Criterion 1 now needs ≥ 30 OOS trades on AUDUSD too.
+  - §2 criterion 5 and §3 cost stress: the +50%/+100% multipliers apply to **total** costs
+    (spread + commission + slippage), not to spread and slippage alone. Reason: the Fusion demo
+    quotes FX with bid = ask, and commission is the largest FX cost, so stressing only the
+    spread would barely move the result. This makes the criterion **stricter**.
+

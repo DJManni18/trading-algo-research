@@ -7,14 +7,16 @@ fragility and too-good-to-be-true results plainly. A documented "this doesn't wo
 Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 
 ## Context (condensed)
-- Markets: EURUSD, GBPUSD (partly overlapping evidence), USDJPY, XAUUSD, WTI if history is adequate.
+- Markets (FIXED end of Phase 2): EURUSD, GBPUSD (partly overlapping evidence), USDJPY, XAUUSD,
+  AUDUSD. WTI dropped (`docs/DATA_FINDINGS.md` §4). Holdout 2025-01-01..2026-11-30, locked.
 - Timeframe: H1 entries + D1 filter; H4 entries run as a comparison.
 - Broker: Fusion Markets Zero demo (raw + A$4.50 RT commission), MT5, hedging, AUD. Pepperstone
   Razor demo (A$7.00 RT) for comparison in Phase 2. Demo only.
 - Sizing: A$5,000 at 0.5% risk. Research mode (fractional, judges criteria) + realistic mode
   (lot steps/min lot, skipped trades; reported). Overnight/weekend holds allowed; Friday cutoff = config flag.
-- Costs: time-varying spreads (session + news widening), measured from demo/Dukascopy ticks.
-- Long history: Dukascopy, checked against broker data. User time budget: 10–20 h/week.
+- Costs: time-varying spreads (session, rollover, news). Gold measured from Fusion demo ticks;
+  FX modelled conservatively (demo FX quotes bid = ask). See `docs/COSTS_FUSION.md`.
+- Long history: HistData M1 (2010+), checked against Fusion MT5. User time budget: 10–20 h/week.
 - Platform: MetaTrader 5 via the official `MetaTrader5` Python package (Windows only → Windows VPS for live).
 - Account currency: AUD. All P&L and sizing convert to AUD, including cross rates.
 - User: strong Python and C (MQL5 fine), pandas/numpy. Wants to learn the methodology — explain reasoning.
@@ -82,5 +84,7 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - `docs/PROJECT_BRIEF.md` — full brief (+ explainability section, added 2026-12-05)
 - `docs/SUCCESS_CRITERIA.md` — go/no-go thresholds (Phase 0, FROZEN)
 - `docs/HYPOTHESES.md`, `docs/BACKTESTER_CHOICE.md`, `docs/ARCHITECTURE.md` — Phase 1 plan
-- `docs/MT5_SETUP.md` — read-only MT5 demo setup
+- `docs/MT5_SETUP.md` — read-only MT5 demo setup, data sources
+- `docs/PHASE2_GATE.md` — Phase 2 gate summary; `docs/DATA_FINDINGS.md`, `docs/RESEARCH_DATA.md`,
+  `docs/COSTS_FUSION.md` — Phase 2 results
 - `docs/GO_NO_GO.md` — Phase 5 verdict (later)

@@ -103,8 +103,9 @@ trading-algo/
 │   │   ├── config.py          # YAML → pydantic models
 │   │   ├── core/              # types: Bar, OrderIntent, Fill, Position, Money; time utils;
 │   │   │                      # decisions.py (DecisionRecord, ReasonCode, templates)
-│   │   ├── data/              # mt5_source.py (Windows-only, lazy import), dukascopy.py,
-│   │   │                      # store.py (Parquet), validate.py, align.py, specs.py
+│   │   ├── data/              # mt5_source.py (Windows-only, lazy import), histdata.py,
+│   │   │                      # validate.py, align.py, gap_fill.py, loader.py (holdout guard),
+│   │   │                      # spread_model.py, cost_profile.py
 │   │   ├── costs/             # spread_model.py, commission.py, slippage.py, swap.py
 │   │   ├── fx/                # conversion to AUD
 │   │   ├── indicators.py      # pure, causal array functions shared by both engines
@@ -131,9 +132,10 @@ Research code runs on any OS; only `data/mt5_source.py` needs Windows and the MT
 
 ## Build order after approval
 
-Phase 2: specs + MT5 fetch → Dukascopy fetch → UTC/DST normalisation → validation report →
-broker-vs-Dukascopy alignment → spread profiles from tick data (both brokers) → broker comparison
-→ fix the instrument set and holdout dates.
+Phase 2 (as built): HistData M1 fetch → UTC/DST normalisation (two-segment clock) → validation
+report → MT5 specs/bars/ticks → HistData-vs-broker alignment → gap fill (flagged) → spread
+profile + cost model → fix the instrument set and holdout dates. Pepperstone comparison when its
+demo is set up. (Dukascopy was planned but not used; see `docs/MT5_SETUP.md` §5.)
 Phase 3: types/config + decision records → FX conversion → costs → sizing → SimBroker → event
 engine → strategy H1 → backtesting.py oracle test → metrics/report → experiment log (with variant
 budget counter) → **profile** → vectorised path only if needed → independent review subagent

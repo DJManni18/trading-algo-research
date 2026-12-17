@@ -33,6 +33,19 @@ class Paths(_Strict):
 class History(_Strict):
     start: date
     holdout_start: date | None = None
+    holdout_end: date | None = None  # inclusive
+
+
+class GapFillWindow(_Strict):
+    start: date
+    end: date  # exclusive
+    source: str  # broker name whose bars fill the gap
+    timeframe: Literal["H1"]
+    offset_adjust: bool
+
+
+class Research(_Strict):
+    gap_fill: list[GapFillWindow]
 
 
 class Sessions(_Strict):
@@ -69,6 +82,7 @@ class SpreadModelCfg(_Strict):
 class BaseConfig(_Strict):
     paths: Paths
     history: History
+    research: Research
     sessions: Sessions
     spread_model: SpreadModelCfg
     histdata: HistDataCfg
@@ -99,6 +113,28 @@ class TicksCfg(_Strict):
     chunk_days: int
 
 
+class SessionMult(_Strict):
+    name: str
+    start_hour_ny: int
+    end_hour_ny: int  # exclusive; may wrap past midnight
+    mult: float
+
+
+class NewsWidening(_Strict):
+    mult: float
+    before_min: int
+    after_min: int
+
+
+class BrokerSpreadModel(_Strict):
+    fx_base_pips: dict[str, float]
+    session_multipliers: list[SessionMult]
+    floor_with_measured: bool
+    measured: list[str]
+    news: NewsWidening
+    slippage_pts: dict[str, float]
+
+
 class BrokerCfg(_Strict):
     name: str
     env_prefix: str
@@ -107,6 +143,7 @@ class BrokerCfg(_Strict):
     symbols: dict[str, str | None]
     spread_logger: SpreadLoggerCfg
     ticks: TicksCfg
+    spread_model: BrokerSpreadModel | None = None
 
     def broker_symbol(self, instrument: str) -> str:
         """Broker symbol for an instrument; falls back to the instrument name if unverified."""

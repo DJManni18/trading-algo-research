@@ -90,6 +90,17 @@ points = $0.25). **Proposal:** fill only hours that are missing from HistData wi
 flag every filled bar, and keep (b) as well. Needs your approval. It is a splice, although a
 small and local one.
 
+**Done 2026-12-17 (approved):** `tradealgo build-research` fills whole missing hours in
+2023-02-01..2023-08-01 from Fusion H1, level-adjusted by the median Fusion−HistData offset, and
+flags each one (`filled`; H4/D1 carry `n_filled`). Filled H1 bars: EURUSD 815, GBPUSD 828,
+USDJPY 823, XAUUSD 734, AUDUSD 817 (window 2,203–2,282 → 2,937–3,097 bars). Seam check
+(`docs/RESEARCH_DATA.md`): the median seam gap equals the median HistData→HistData gap (1–4
+points). The wider p95 where the neighbouring HistData bar is complete (6–13 points) matches
+Fusion→Fusion gaps, so it is a property of broker H1 bars, not a splice artefact. The largest
+seams (p95 27–42 points on FX) sit next to **partial** HistData hours at the edges of outage
+stretches (38–134 per pair). Their own high/low is understated; see the open items in
+`docs/PHASE2_GATE.md`. Rebuilt D1 equals the original D1 exactly on days with no filled hours.
+
 ## 4. WTI is patchy and incomplete on HistData
 
 - **No free 2024–2026 files.** HistData's period pages for WTIUSD from 2024 on carry an empty
@@ -130,6 +141,9 @@ small and local one.
   **The recommendation to drop WTI stands.** The instrument set is your call, and must be fixed
   before any backtest.
 
+**Decision 2026-12-17: WTI dropped** (user-approved). The instrument set is fixed as EURUSD,
+GBPUSD, USDJPY, XAUUSD, AUDUSD (see §6).
+
 ## 5. Spreads
 
 HistData has no bid/ask. Every spread before the broker's MT5 history window is **modelled**
@@ -165,4 +179,36 @@ Consequences:
 2. Pepperstone Razor demo ticks, if its demo quotes real spreads (check once it is set up).
 3. A conservative fixed floor per instrument and session from published Fusion Zero averages,
    with the demo profile used only for the *shape* (rollover, session).
+
+**Decision 2026-12-17 (user):** no paid data. FX uses a conservative *modelled* spread
+(`config/brokers/fusion.yaml` → `spread_model`, report `docs/COSTS_FUSION.md`). The base is
+EURUSD 0.24 pip, set by the user as 2× a quoted ~0.12 pip average. **That 0.12 figure could not be
+found:** Fusion's own forex page lists average spreads of EURUSD 0.03, GBPUSD 0.06, USDJPY 0.06
+and AUDUSD 0.02 (read 2026-12-17). CompareForexBrokers measured Fusion Zero at EURUSD 0.01,
+GBPUSD 0.04, USDJPY 0.05 and AUDUSD 0.01 over November 2026. The other pairs were scaled by
+Fusion's own ratios (GBPUSD 0.48, USDJPY 0.48, AUDUSD 0.16 pip), so the base is about 8× Fusion's
+published figure: conservative on purpose. On top: Asia (19–02 NY) ×1.5; the measured demo
+rollover widening (16:50–18:10 NY) as a floor; news ×3 from −5 to +15 min (Phase 4). Gold uses
+its measured tick profile. All-in round turn in the London/NY overlap (spread + A$4.50
+commission + slippage): EURUSD 0.73 pip, against 0.31 pip all-in measured live by
+CompareForexBrokers.
+
+## 6. Instrument set and holdout (fixed 2026-12-17, before any backtest)
+
+- **Traded:** EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD. WTI dropped (§4). AUDUSD added: it has
+  the same full, validated HistData history as the other pairs and was already needed for AUD
+  conversion. Breadth criterion: 3 of 5. Recorded in `docs/SUCCESS_CRITERIA.md` changelog.
+- **Holdout:** 2025-01-01 00:00 UTC to 2026-11-30 23:59 UTC, enforced by
+  `tradealgo.data.loader` (bars must *close* inside the allowed range; holdout loads need an
+  explicit flag and log a warning; nothing after 2026-11-30 is ever returned).
+- **HistData ends 2026-11-13.** A fresh download on 2026-12-17 returned byte-identical
+  November files: HistData has not published 14–30 Nov 2026 yet. The last 12 trading days of
+  the holdout are therefore missing (open item in `docs/PHASE2_GATE.md`).
+
+## 7. AUD conversion check
+
+AUD value per point per lot, computed as contract size × point → USD (via USDJPY for JPY) →
+AUD (via AUDUSD) with live quotes, matched MT5's `trade_tick_value` on all five symbols
+(differences ≤ 0.001%, rounding). This confirms the conversion chain the engine will use,
+including the JPY cross.
 

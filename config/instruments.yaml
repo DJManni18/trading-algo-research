@@ -1,14 +1,15 @@
-# Traded instrument set (fixed at the end of Phase 2) and conversion-only symbols.
-# `histdata` = symbol name on HistData.com; broker symbol names are filled in once the MT5
-# demos are set up (they differ per broker, especially for oil).
+# Traded instrument set, FIXED 2026-12-17 at the end of Phase 2, before any backtest
+# (docs/DATA_FINDINGS.md §4 and §6). WTI dropped: HistData WTI ends 2023-12 and follows a
+# different roll than Fusion XTIUSD, whose real H1 only starts 2020-07. AUDUSD added as a traded
+# instrument; it also serves AUD conversion. `histdata` = symbol name on HistData.com.
 
 traded:
   EURUSD: {histdata: EURUSD, base: EUR, quote: USD, kind: fx}
   GBPUSD: {histdata: GBPUSD, base: GBP, quote: USD, kind: fx}
   USDJPY: {histdata: USDJPY, base: USD, quote: JPY, kind: fx}
   XAUUSD: {histdata: XAUUSD, base: XAU, quote: USD, kind: metal}
-  WTI:    {histdata: WTIUSD, base: WTI, quote: USD, kind: energy}   # provisional, see Phase 2 report
-
-# Used only to convert P&L and sizing to AUD. NOT part of the traded set.
-conversion:
   AUDUSD: {histdata: AUDUSD, base: AUD, quote: USD, kind: fx}
+
+# Conversion-only symbols (not traded). Empty: AUDUSD and USDJPY are traded and cover every
+# conversion to AUD (USD->AUD via AUDUSD; JPY->USD via USDJPY).
+conversion: {}

@@ -11,7 +11,6 @@ symbols:
   GBPUSD: GBPUSD.r
   USDJPY: USDJPY.r
   XAUUSD: XAUUSD.r
-  WTI: XTIUSD.r
   AUDUSD: AUDUSD.r
 spread_logger:
   interval_s: 5
@@ -19,3 +18,30 @@ spread_logger:
 ticks:
   lookback_days: 400    # how far back to ask; empty chunks before the broker's start are skipped
   chunk_days: 7         # one copy_ticks_range call per chunk (a single 8-month call fails for gold)
+# Cost model inputs (Phase 2 decision 2026-12-17; docs/COSTS_FUSION.md). Spreads in pips for FX.
+# The demo quotes FX with bid = ask, so FX spreads are MODELLED (conservative), not measured.
+spread_model:
+  # Base = conservative modelled average spread. EURUSD 0.24 pip set by the user (2x a quoted
+  # ~0.12 pip average). Others scaled by Fusion's own published averages relative to EURUSD
+  # (fusionmarkets.com/au/Trading/Forex, read 2026-12-17: EURUSD 0.03, GBPUSD 0.06, USDJPY 0.06,
+  # AUDUSD 0.02), i.e. 8x Fusion's published figure. CompareForexBrokers measured Fusion Zero
+  # tighter still in Nov 2026 (EURUSD 0.01). Confirm at the Phase 2 gate; never tune on results.
+  fx_base_pips: {EURUSD: 0.24, GBPUSD: 0.48, USDJPY: 0.48, AUDUSD: 0.16}
+  # Session multipliers on the FX base, by New York hour [start, end). Unlisted hours = 1.0.
+  session_multipliers:
+    - {name: asia, start_hour_ny: 19, end_hour_ny: 2, mult: 1.5}
+  # Per hour-of-week cell the FX spread is max(base x session, demo-measured mean). Outside the
+  # rollover the demo reads ~0, so the base applies; around 17:00 NY the measured widening wins.
+  floor_with_measured: true
+  # Instruments whose spread is the measured tick profile itself (realistic on the demo).
+  measured: [XAUUSD]
+  # News widening, applied once the event calendar exists (Phase 4). Assumption, to be checked
+  # against log-spreads data around releases before the first backtest.
+  news: {mult: 3.0, before_min: 5, after_min: 15}
+  # Slippage per fill, adverse, in points, on top of the spread. PROPOSED 2026-12-17, confirm
+  # at the Phase 2 gate: 1 point = 0.1 pip on FX; 5 points = $0.05 on gold. Stop fills on gaps
+  # are handled separately by the engine (filled at the gap price, Phase 3).
+  slippage_pts: {EURUSD: 1, GBPUSD: 1, USDJPY: 1, AUDUSD: 1, XAUUSD: 5}
+# Commission: A$4.50 round turn per lot on all symbols, gold included. MT5 symbol specs carry no
+# commission field, so gold's rate is UNVERIFIED until the first demo fill (Phase 6).
+

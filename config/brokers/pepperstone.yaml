@@ -8,7 +8,6 @@ symbols:
   GBPUSD: null
   USDJPY: null
   XAUUSD: null
-  WTI: null
   AUDUSD: null
 spread_logger:
   interval_s: 5

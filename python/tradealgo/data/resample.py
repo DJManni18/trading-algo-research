@@ -36,15 +36,24 @@ def resample(
     tz: str = "America/New_York",
     close_hour: int = 17,
 ) -> pd.DataFrame:
-    """Resample an M1 OHLC frame (UTC index = bar open) into ``tf`` bars."""
+    """Resample an M1 (or finer-than-``tf``) OHLC frame (UTC index = bar open) into ``tf`` bars.
+
+    If the input has ``n_m1`` it is summed; if it has a boolean ``filled`` column, the output
+    gets ``n_filled`` (how many filled source bars went into each bar).
+    """
     if m1.index.tz is None or str(m1.index.tz) != "UTC":
         raise ValueError("M1 index must be tz-aware UTC")
     df = m1[["open", "high", "low", "close"]].copy()
-    df["n_m1"] = 1
+    # Finer bars that are already aggregated (e.g. patched H1) keep their own M1 counts.
+    df["n_m1"] = m1.get("n_m1", 1)
+    agg = dict(_AGG)
+    if "filled" in m1:  # count of gap-filled source bars in each output bar
+        df["n_filled"] = m1["filled"].astype(int)
+        agg["n_filled"] = "sum"
 
     if tf == "H1":
         key = m1.index.floor("h")
-        out = df.groupby(key).agg(_AGG)
+        out = df.groupby(key).agg(agg)
         out.index = pd.DatetimeIndex(out.index, name="ts_utc")
         out["close_time"] = out.index + pd.Timedelta(hours=1)
         return out
@@ -52,7 +61,7 @@ def resample(
     period_hours = 24 if tf == "D1" else 4
     shifted = _fx_session_key(m1.index, tz, close_hour)
     bucket = shifted.floor(f"{period_hours}h")
-    out = df.groupby(bucket).agg(_AGG)
+    out = df.groupby(bucket).agg(agg)
     # Convert bucket start (FX-day local) back to UTC. The bucket start in NY wall time is
     # bucket - (24 - close_hour)h. Converting via tz_localize handles DST correctly. FX-day
     # boundaries (17:00 NY) never fall in the 02:00-03:00 DST gap.

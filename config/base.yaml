@@ -6,11 +6,20 @@ paths:
   reports_dir: reports
 
 history:
-  # First date of analysis data (inclusive). WTI and XAUUSD M1 history on HistData starts in
-  # 2010 or earlier, so this gives every instrument the same start.
+  # First date of analysis data (inclusive). All five traded instruments have HistData M1 from
+  # 2010-01, so they share this start.
   start: "2010-01-01"
-  # Holdout start is fixed at the END of Phase 2, before any backtest. Null until then.
-  holdout_start: null
+  # Holdout LOCKED 2026-12-17 (user-approved, before any backtest): 2025-01-01 00:00 UTC to
+  # 2026-11-30 23:59 UTC. Enforced by tradealgo.data.loader (bars must CLOSE inside the allowed
+  # range). Data after holdout_end is reserved for demo-forward testing and never loaded.
+  holdout_start: "2025-01-01"
+  holdout_end: "2026-11-30"    # inclusive
+
+research:
+  # Whole missing H1 hours filled from broker H1 bars, flagged (`filled`), level-adjusted by
+  # the median broker-HistData offset in the window. User-approved 2026-12-17.
+  gap_fill:
+    - {start: "2023-02-01", end: "2023-08-01", source: fusion, timeframe: H1, offset_adjust: true}
 
 sessions:
   # FX trading day boundary: D1 bars close at 17:00 New York time (DST-aware).
