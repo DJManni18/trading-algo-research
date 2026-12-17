@@ -88,3 +88,41 @@ Recorded in `docs/SUCCESS_CRITERIA.md` (changelog) and CLAUDE.md.
 2. USD exposure cap kept at 1.0%; deterministic priority rule for competing signals added and
    locked (`docs/RISK_LIMITS.md` § Competing signals).
 3. One read-only independent review agent approved; findings and fixes: see § Independent review.
+
+## Independent review (2026-12-17, one read-only agent)
+
+Scope: engine, broker sim, costs, swap, rates, AUD conversion, strategy, sizing, limits,
+metrics; holdout and blindness guards; planted leaks. The agent edited nothing; every fix below
+was confirmed by me and has a regression test that fails on the previous code.
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | **Blind summary leaked a win-rate proxy**: `exit_reasons` split STOP (stop still on the loss side) from TRAIL_STOP (trailed to/past entry); `median_holding_hours` tracks outcome too | Fixed: blind summary is an allowlist (`BLIND_KEYS`), STOP/TRAIL_STOP merged, holding hidden; blind runs no longer write trades/equity/shadow files |
+| 2 | `daily_equity` put the 17:00 NY mark into the next day (6 "days"/week, distorted daily Sharpe/DSR inputs) | Fixed (−1 ns before the +7 h shift) |
+| 3 | Realistic free margin ignored orders queued at the same close | Fixed |
+| 4 | MFE/MAE/trail extreme started at the fill (ask for longs) but updated on bid | Fixed: starts on the closing side |
+| 5 | NaN AUD conversion gave NaN lots | Fixed: raises |
+| 6 | Test gap: engine tests used flat FX; future FX in broker (t+1 h) or sizing (+1 day) passed all tests | New test: varying-FX perturbation |
+| 7 | Test gap: a trail using the next bar's extreme passed (only exits before the cut were compared) | Same test: records every trail update; cuts inside open trades |
+
+No lookahead was found in the engine, costs, swap, conversion, indicators, sizing or limits.
+Timestamp units checked (AudConverter ns on both sides; `htf_asof` raises on unit/tz mismatch;
+cost cache key ns). Planted leaks: 29 tried (one a control); after the fixes every one fails at least one test.
+
+Holdout guard: every research load (entry, D1 filter, AUDUSD/USDJPY conversion) goes through
+`load_bars` (bars must close ≤ 2025-01-01); `holdout=True` is never passed and is refused while
+blockers remain. Reads of 2025+ data outside the guard are pipeline/calibration only, never
+signal or P&L bars: data build commands, the gold spread table (2026 ticks), the swap fit
+(2026 broker swaps, last Fusion H1 close, EUR basis from the last 24 months). These are
+**cost-model constants fitted on current data**, applied to all history: documented, accepted.
+
+Known, accepted (low): rollover/daily-loss roll happen only where a D1 bar exists (a holiday
+with no D1 bar skips one swap charge); `decisions.parquet` records the daily-loss drawdown %
+when that limit fires (3 times in the full run); risk-limit/duplicate counts depend weakly on
+holding times.
+
+**Disclosure:** before fix 1, the six ENGINE_CHECK runs printed the STOP/TRAIL_STOP split and
+median holding time (also in `experiments.sqlite` `metrics_json` and `reports/*/summary.json`).
+Claude saw them for the base H1 variant; they approximate its win rate, not its payoff or
+expectancy. Nothing was or will be tuned on it. Older `reports/<run_id>/` folders still hold
+trade files from before the fix.
