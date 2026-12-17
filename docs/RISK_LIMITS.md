@@ -11,7 +11,25 @@ Config: `config/base.yaml` → `risk`. Code: `risk/sizing.py`, `risk/limits.py`.
 | Max net currency exposure | 1.0% of initial risk per currency; XAUUSD = XAU vs USD (long gold = short USD) | both |
 | Consecutive-loss pause | research: **logged only** (shadow, threshold 10, 5 days); realistic/live: threshold set after Phase 5 | see below |
 | Margin | notional AUD / 30 (FX), / 20 (gold): measured with MT5 `order_calc_margin`, 2026-12-17 | realistic |
+| Competing signals | earlier bar close wins; same bar close → `risk.instrument_priority` order (EURUSD, USDJPY, GBPUSD, AUDUSD, XAUUSD) | both |
 | Lot rounding | down to 0.01; below min lot → `BELOW_MIN_LOT` skip, never rounded up | realistic |
+
+## Competing signals (locked at the Phase 3 gate, 2026-12-17, before any performance seen)
+
+Every instrument carries USD, so signals often compete for the same 1.0% USD budget. Rule:
+
+1. Signals are handled in bar-close time order. An order accepted at an earlier close is
+   pending or open, and counts toward exposure, when a later signal is checked.
+2. Signals at the **same** bar close are checked one at a time in the fixed order
+   `risk.instrument_priority` = EURUSD, USDJPY, GBPUSD, AUDUSD, XAUUSD (rough market liquidity,
+   gold last). Each one sees the exposure of everything accepted before it. Instruments not in
+   the list (tests only) follow alphabetically.
+3. The order never depends on how the input data were assembled (`event.signal_order`).
+
+The tie-break is arbitrary but fixed. `test_signal_priority.py` proves the same inputs give the
+same skips whatever the input order, and that reversing the priority reverses who is skipped.
+Phase 3 engine checks ran in config order (EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD); the new
+order was chosen before any performance was seen.
 
 ## Why the loss pause is not applied in research mode
 

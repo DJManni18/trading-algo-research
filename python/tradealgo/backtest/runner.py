@@ -31,6 +31,10 @@ from tradealgo.risk.sizing import Mode
 from tradealgo.strategy.trend_breakout import TrendBreakout
 
 EXPERIMENT_DB = REPO_ROOT / "experiments" / "experiments.sqlite"
+class BlindnessError(RuntimeError):
+    """An unblinded run was requested while the blindness rule is in force."""
+
+
 TF_DELTA = {"H1": pd.Timedelta(hours=1), "H4": pd.Timedelta(hours=4)}
 
 
@@ -102,6 +106,9 @@ def load_context(base: BaseConfig, broker: BrokerCfg, spec: RunSpec) -> dict[str
 def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
         reports: bool = True) -> tuple[str, Result, dict[str, Any]]:
     """Log, run, summarise, write ``reports/<run_id>/``. Returns (run_id, result, summary)."""
+    if not blind and base.research.blind_until_phase5:
+        raise BlindnessError("performance is hidden until Phase 5 is approved "
+                             "(config/base.yaml research.blind_until_phase5)")
     risk = base.risk.model_copy(update={"friday_cutoff_ny_hour": spec.friday_cutoff_ny_hour})
     ctx = load_context(base, broker, spec)
     starts = [d.entry.index[0] for d in ctx["data"].values()]

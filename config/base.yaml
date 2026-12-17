@@ -22,6 +22,10 @@ history:
       document in docs/DATA_FINDINGS.md."
 
 research:
+  # Blindness rule (user decision 2026-12-17, Phase 3 gate): no performance figure may be shown
+  # for ANY run until the user approves the start of Phase 5 and this is set to false in that
+  # session. While true, `--unblind` and runner.run(blind=False) are refused for every sample.
+  blind_until_phase5: true
   # Whole missing H1 hours filled from broker H1 bars, flagged (`filled`), level-adjusted by
   # the median broker-HistData offset over complete shared hours. Partial "edge" hours (fewer
   # than replace_partial_edges_below_m1 M1 bars, next to a missing hour) are replaced too.
@@ -52,6 +56,12 @@ risk:
     pause_days: 5                # trading days (17:00 NY rolls)
     realistic_threshold: null
   friday_cutoff_ny_hour: null    # e.g. 12 = no new entries after Fri 12:00 NY; null = off
+  # Competing signals (user decision 2026-12-17, locked before Phase 5): signals are processed
+  # in bar-close time order; signals at the SAME bar close are processed in this fixed order,
+  # and each one sees the exposure of every position and pending order accepted before it. So
+  # an earlier signal always wins; on a tie, the instrument listed first wins. Order = rough
+  # market liquidity (BIS turnover), gold last. Arbitrary but fixed; see docs/RISK_LIMITS.md.
+  instrument_priority: [EURUSD, USDJPY, GBPUSD, AUDUSD, XAUUSD]
 sessions:
   # FX trading day boundary: D1 bars close at 17:00 New York time (DST-aware).
   d1_close_tz: "America/New_York"

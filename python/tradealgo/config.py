@@ -48,6 +48,7 @@ class GapFillWindow(_Strict):
 
 class Research(_Strict):
     gap_fill: list[GapFillWindow]
+    blind_until_phase5: bool = True
 
 
 class Sessions(_Strict):
@@ -97,6 +98,7 @@ class RiskCfg(_Strict):
     margin_call_level: float
     consecutive_loss_pause: LossPause
     friday_cutoff_ny_hour: int | None = None
+    instrument_priority: list[str] = []
 
 
 class BaseConfig(_Strict):

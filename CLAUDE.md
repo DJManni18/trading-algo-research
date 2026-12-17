@@ -77,6 +77,8 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
   (1) Phase 2 data download and validation, one per instrument; (2) independent code reviews,
   e.g. a separate agent checking the backtester for lookahead bias and cost-model errors.
   Phase 5 parameter sweeps should use in-code multiprocessing, not agents.
+- Blindness: no performance figure for any run before Phase 5 is approved (`--unblind` refused;
+  `research.blind_until_phase5`, only the user flips it). See `docs/SUCCESS_CRITERIA.md`.
 - Every signal gets a DecisionRecord (shared reason codes, backtest and live); see
   `docs/ARCHITECTURE.md` § Decision log. Variant budget: `docs/HYPOTHESES.md` (log against it).
 

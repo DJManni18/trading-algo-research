@@ -54,6 +54,11 @@ P&L now and adjusting anything would be data snooping. So `ENGINE_CHECK` runs re
 counts, skip reasons, cost lines and runtime; `--unblind` is refused for them. The trade files in
 `reports/` contain outcomes and are not to be analysed before the Phase 5 protocol runs.
 
+Approved at the gate (2026-12-17) and extended to **all** runs: `research.blind_until_phase5:
+true` in `config/base.yaml` makes the CLI refuse `--unblind` and `runner.run(blind=False)` raise
+`BlindnessError` for every sample. Only the user flips it, in the session that approves Phase 5.
+Recorded in `docs/SUCCESS_CRITERIA.md` (changelog) and CLAUDE.md.
+
 ## Engine-check observations (blind; for review)
 
 1. **USD exposure limit dominates skips:** in the full H1 run 2,002 of 2,093 risk-limit skips are
@@ -77,9 +82,9 @@ counts, skip reasons, cost lines and runtime; `--unblind` is refused for them. T
 - Monte Carlo, DSR, WFO, regimes, random-entry benchmark: Phase 5 (`validation/`).
 - Consecutive-loss threshold for realistic/live: after Phase 5 Monte Carlo.
 
-## Open items for your decision
+## Gate decisions (user, 2026-12-17)
 
-1. Approve Phase 3 (engine, verification, blindness rule).
-2. Independent review subagent (see below): approve or skip.
-3. Observation 1 (USD exposure cap shaping trade selection): keep as approved, or revisit
-   **now**, before any performance is seen. After Phase 5 starts it cannot change.
+1. Phase 3 approved, including the blindness rule (now enforced for all runs before Phase 5).
+2. USD exposure cap kept at 1.0%; deterministic priority rule for competing signals added and
+   locked (`docs/RISK_LIMITS.md` § Competing signals).
+3. One read-only independent review agent approved; findings and fixes: see § Independent review.

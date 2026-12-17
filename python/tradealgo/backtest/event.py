@@ -5,9 +5,13 @@ Timeline per entry-bar open time T (bar covers [T, T+tf)):
    risk day (daily-loss reference equity).
 2. For each instrument with a bar at T: fill its pending entry at the open, then check stops /
    TPs inside the bar (gap and worst-case rules in ``broker/sim.py``).
-3. At the bar close C: mark equity; for each instrument with a bar at T (fixed order): trail
-   stops, then read the strategy's prepared row for this bar (data closed by C only), run risk
-   limits and sizing, and queue the order for the NEXT bar's open.
+3. At the bar close C: mark equity; for each instrument with a bar at T, in priority order
+   (``signal_order``): trail stops, then read the strategy's prepared row for this bar (data
+   closed by C only), run risk limits and sizing, and queue the order for the NEXT bar's open.
+
+Competing signals: an earlier bar close always wins (its order is already pending or filled
+and counts toward exposure); at the same bar close the instrument earlier in
+``risk.instrument_priority`` wins. The order never depends on how ``data`` was built.
 
 Every signal gets exactly one DecisionRecord (EXECUTED / SKIPPED / CANCELLED).
 """
@@ -51,12 +55,19 @@ class Result:
     stats: dict[str, Any] = field(default_factory=dict)
 
 
+def signal_order(instruments: list[str], priority: list[str]) -> list[str]:
+    """Deterministic processing order: instruments listed in ``priority`` first (in that
+    order), then any others alphabetically."""
+    rank = {n: i for i, n in enumerate(priority)}
+    return sorted(instruments, key=lambda n: (rank.get(n, len(rank)), n))
+
+
 def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                  specs: dict[str, SymbolSpec], costs: CostModel, fx: AudConverter,
                  risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
                  tf: pd.Timedelta = H1) -> Result:
     t0 = time.perf_counter()
-    insts = list(data)
+    insts = signal_order(list(data), risk.instrument_priority)
     pairs = {n: (d.base, d.quote) for n, d in data.items()}
     limits = RiskLimits(risk, mode, pairs)
     broker = SimBroker(costs, fx, {n: specs[n].contract_size for n in insts},

@@ -289,14 +289,15 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
             raise SystemExit(f"unknown parameter {k}; known: {sorted(params)}")
         params[k] = float(v) if "." in v else int(v)
     strat = strat.model_copy(update={**upd, "params": params})
-    if args.unblind and args.sample == "ENGINE_CHECK":
-        raise SystemExit("--unblind is not allowed for ENGINE_CHECK runs (Phase 3): performance "
-                         "is first looked at under the Phase 5 protocol")
+    base = load_base()
+    if args.unblind and (args.sample == "ENGINE_CHECK" or base.research.blind_until_phase5):
+        raise SystemExit("--unblind is refused: performance is first looked at under the Phase 5 "
+                         "protocol (research.blind_until_phase5; ENGINE_CHECK runs never)")
     spec = RunSpec(strategy=strat, mode=args.mode,
                    instruments=tuple(args.instruments) if args.instruments else None,
                    start=args.start, end=args.end, cost_stress=args.cost_stress,
                    swap_stress=args.swap_stress, sample=args.sample, notes=args.notes or "")
-    run_id, _, summary = run(load_base(), load_broker(args.broker), spec,
+    run_id, _, summary = run(base, load_broker(args.broker), spec,
                              blind=not args.unblind)
     print(f"run {run_id}")
     print(json.dumps(summary, indent=2, default=str))
@@ -674,7 +675,7 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--swap-stress", type=float, default=0.0, help="e.g. 0.5 or -0.5")
     bt.add_argument("--sample", default="ENGINE_CHECK")
     bt.add_argument("--unblind", action="store_true",
-                    help="show performance (not allowed for ENGINE_CHECK)")
+                    help="show performance (refused before Phase 5 and for ENGINE_CHECK)")
     bt.add_argument("--notes")
     bt.set_defaults(func=_cmd_backtest)
     sw = sub.add_parser("swap-model", help="historical swap from overnight rates + validation")

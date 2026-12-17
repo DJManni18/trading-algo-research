@@ -119,4 +119,11 @@ implies triggers a lookahead/bug investigation **before** any verdict.
     (spread + commission + slippage), not to spread and slippage alone. Reason: the Fusion demo
     quotes FX with bid = ask, and commission is the largest FX cost, so stressing only the
     spread would barely move the result. This makes the criterion **stricter**.
+- 2026-12-17 (Phase 3 gate; user-approved). Procedural rule only: no threshold, definition or
+  sample changes. Blind engine-check runs (`ENGINE_CHECK`) exist in the experiment log, but no
+  performance figure from any run has been displayed or looked at:
+  - **Blindness rule:** no performance figure (P&L, PF, expectancy, win rate, drawdown, Sharpe,
+    CAGR, loss streaks) is shown for any run until the user approves the start of Phase 5.
+    Enforced in code (`research.blind_until_phase5`; `--unblind` refused). Before Phase 5 only
+    counts, skip reasons, costs and runtimes may be reported.
 
