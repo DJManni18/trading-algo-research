@@ -13,9 +13,10 @@ multiplier applies to spread and slippage inside news windows (Phase 4 supplies 
 Cost stress (SUCCESS_CRITERIA §3, amended 2026-12-17) multiplies **spread + slippage +
 commission**; swap stays at actual rates.
 
-Swap uses the broker's *current* rates for the whole history. Historical swap rates differed a
-lot (near-zero rates in the 2010s, high in 2023-24), so swap is the least reliable cost input.
-It is reported separately so its effect can be seen.
+Swap: with a ``SwapModel`` (costs/swap.py) it follows historical overnight rates plus a markup
+fitted to today's swaps; without one it falls back to the broker's *current* points for the whole
+history. Swap is the least reliable cost input, so it is reported as its own line and has its own
+stress (``swap_stress``, e.g. +-0.5), separate from the total-cost ``stress``.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from tradealgo.config import BrokerCfg
+from tradealgo.costs.swap import SwapModel
 
 
 class Side(StrEnum):
@@ -72,13 +74,16 @@ class CostModel:
 
     def __init__(self, broker: BrokerCfg, specs: dict[str, SymbolSpec],
                  spread_table: pd.DataFrame, stress: float = 1.0,
-                 in_news: NewsFn | None = None, tz: str = "America/New_York") -> None:
+                 in_news: NewsFn | None = None, tz: str = "America/New_York",
+                 swap_model: SwapModel | None = None, swap_stress: float = 0.0) -> None:
         if broker.spread_model is None:
             raise ValueError(f"{broker.name}: no spread_model in config")
         self.cfg = broker.spread_model
         self.commission_rt_aud = broker.commission_per_lot_round_turn_aud
         self.specs = specs
         self.stress = stress
+        self.swap_model = swap_model
+        self.swap_stress = swap_stress
         self.in_news = in_news or (lambda inst, ts: False)
         self.tz = tz
         self._spread = {
@@ -115,14 +120,24 @@ class CostModel:
         return 0.5 * self.commission_rt_aud * lots * self.stress
 
     def swap_quote_ccy(self, inst: str, long: bool, lots: float,
-                       rollover_ny: pd.Timestamp) -> float:
+                       rollover_ny: pd.Timestamp, price: float | None = None) -> float:
         """Swap for one rollover (17:00 NY) in the quote currency. Negative = cost.
 
         Triple swap when the rollover falls on the spec's triple day (covers the weekend).
-        Not stressed.
+        Not affected by the total-cost ``stress``; ``swap_stress`` applies instead.
+        ``price`` (the bid at the rollover) is needed by the historical swap model.
         """
         s = self.specs[inst]
-        pts = s.swap_long_pts if long else s.swap_short_pts
+        if self.swap_model is not None:
+            if price is None:
+                raise ValueError("historical swap model needs the price at the rollover")
+            pts = self.swap_model.points_per_night(inst, long, rollover_ny, price,
+                                                   stress=self.swap_stress)
+        else:
+            pts = s.swap_long_pts if long else s.swap_short_pts
+            if self.swap_stress:
+                f = 1 + self.swap_stress if pts < 0 else 1 - self.swap_stress
+                pts *= f
         mt5_dow = (rollover_ny.tz_convert(self.tz).day_of_week + 1) % 7  # pandas Mon=0 -> MT5 Sun=0
         mult = 3 if mt5_dow == s.swap_triple_weekday else 1
         return pts * s.point * s.contract_size * lots * mult

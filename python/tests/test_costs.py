@@ -74,3 +74,27 @@ def test_swap_triple_on_wednesday_rollover() -> None:
     assert CM.swap_quote_ccy("EURUSD", True, 1.0, tue) == pytest.approx(one)
     assert CM.swap_quote_ccy("EURUSD", True, 1.0, wed) == pytest.approx(3 * one)
     assert CM.swap_quote_ccy("EURUSD", False, 2.0, tue) == pytest.approx(2 * 2.7)
+
+
+def test_swap_stress_on_current_points_fallback() -> None:
+    cm = CostModel(BROKER, {"EURUSD": EUR}, _table(), swap_stress=0.5)
+    tue = pd.Timestamp("2024-03-05 22:00", tz="UTC")
+    one = -6.88 * 1e-5 * 100_000
+    assert cm.swap_quote_ccy("EURUSD", True, 1.0, tue) == pytest.approx(1.5 * one)  # debit grows
+    # credit shrinks
+    assert cm.swap_quote_ccy("EURUSD", False, 1.0, tue) == pytest.approx(0.5 * 2.7)
+
+
+def test_cost_model_uses_historical_swap_model() -> None:
+    from tradealgo.costs.swap import SwapModel
+
+    months = pd.date_range("2023-01-01", "2024-12-01", freq="MS")
+    rates = pd.DataFrame({"EUR": 3.0, "USD": 5.0}, index=months)
+    sm = SwapModel(rates, {"EURUSD": ("EUR", "USD")}, {"EURUSD": 1e-5})
+    sm.markups["EURUSD"] = 0.005
+    cm = CostModel(BROKER, {"EURUSD": EUR}, _table(), swap_model=sm)
+    tue = pd.Timestamp("2024-03-05 22:00", tz="UTC")
+    pts = 1.0 * (-0.02 - 0.005) / 365 / 1e-5
+    assert cm.swap_quote_ccy("EURUSD", True, 1.0, tue, price=1.0) == pytest.approx(pts)
+    with pytest.raises(ValueError, match="needs the price"):
+        cm.swap_quote_ccy("EURUSD", True, 1.0, tue)

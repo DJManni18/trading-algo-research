@@ -54,4 +54,10 @@ spread_model:
 # Commission: A$4.50 round turn per lot on all symbols. Gold's rate is an UNCONFIRMED
 # placeholder (MT5 specs have no commission field); the user is confirming with Fusion support.
 commission_unconfirmed: [XAUUSD]
+# Historical swap (user decision 2026-12-17, option b): monthly overnight rates (FRED/OECD call
+# money; EUR extended with the ECB deposit rate) + one symmetric markup per instrument fitted to
+# the CURRENT MT5 swaps. Gold: XAU treated as zero-yield (no lease-rate data). The fit must
+# reproduce today's long AND short swaps within fit_tolerance_pa (annual, fraction of notional).
+# Swap is NOT part of the total-cost stress; it has its own +-50% stress cases.
+swap: {model: rates, year_days: 365, fit_tolerance_pa: 0.005, stress: [-0.5, 0.5]}
 

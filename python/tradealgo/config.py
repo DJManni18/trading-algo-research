@@ -147,6 +147,15 @@ class BrokerSpreadModel(_Strict):
     recalibration: Recalibration
 
 
+class SwapCfg(_Strict):
+    """Historical swap model (costs/swap.py): overnight rates + markup fitted to current swaps."""
+
+    model: str                    # "rates" (historical) | "current" (broker's current points)
+    year_days: int
+    fit_tolerance_pa: float       # max |residual| per instrument, annual fraction
+    stress: list[float]           # swap stress cases, e.g. [-0.5, 0.5]
+
+
 class BrokerCfg(_Strict):
     name: str
     env_prefix: str
@@ -157,6 +166,7 @@ class BrokerCfg(_Strict):
     ticks: TicksCfg
     spread_model: BrokerSpreadModel | None = None
     commission_unconfirmed: list[str] = []
+    swap: SwapCfg | None = None
 
     def broker_symbol(self, instrument: str) -> str:
         """Broker symbol for an instrument; falls back to the instrument name if unverified."""
