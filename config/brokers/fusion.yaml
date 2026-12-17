@@ -25,10 +25,11 @@ ticks:
 # The demo quotes FX with bid = ask, so FX spreads are MODELLED (conservative), not measured.
 spread_model:
   # FX base = conservative modelled average spread, in pips. Decided at the Phase 2 gate
-  # (2026-12-17, user). Basis: independent measured averages on a comparable raw account of about
-  # 0.19 / 0.41 / 0.36 / 0.19 pip (EURUSD / GBPUSD / USDJPY / AUDUSD; user-provided figures,
-  # not re-measured here), plus a safety margin. Fusion's own marketing averages (0.03 / 0.06 /
-  # 0.06 / 0.02, read 2026-12-17) are deliberately NOT used.
+  # (2026-12-17, user). Basis: independent third-party test averages for a comparable raw-spread
+  # account (Pepperstone Razor, published by a broker-comparison site) of about 0.19 / 0.41 /
+  # 0.36 / 0.19 pip (EURUSD / GBPUSD / USDJPY / AUDUSD), plus a safety margin; NOT Fusion's own
+  # figures (0.03 / 0.06 / 0.06 / 0.02, read 2026-12-17). ASSUMPTIONS: check them against
+  # log-spreads / Pepperstone data during the one allowed recalibration (see `recalibration`).
   fx_base_pips: {EURUSD: 0.24, GBPUSD: 0.48, USDJPY: 0.48, AUDUSD: 0.20}
   # Session multipliers on the FX base, by New York hour [start, end). Unlisted hours = 1.0.
   session_multipliers:

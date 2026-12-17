@@ -21,8 +21,9 @@ experiment log doesn't exist yet. Detail: `docs/DATA_FINDINGS.md` (narrative and
 ## Gate decisions (user, 2026-12-17) and how they were applied
 
 1. **FX spread base:** EURUSD 0.24, GBPUSD 0.48, USDJPY 0.48, AUDUSD 0.20 pip. Basis: independent
-   measured raw-account averages (~0.19 / 0.41 / 0.36 / 0.19 pip, user-provided) plus a safety
-   margin; Fusion's marketing figures are not used. `config/brokers/fusion.yaml`.
+   third-party test averages for a comparable raw-spread account (Pepperstone Razor, published
+   by a broker-comparison site; ~0.19 / 0.41 / 0.36 / 0.19 pip) plus a safety margin; not
+   Fusion's own figures. Assumptions, to be checked during the one allowed recalibration. `config/brokers/fusion.yaml`.
 2. **Slippage:** 0.1 pip FX / $0.05 gold per market fill; ×2 for stop-type fills (breakout
    entries, stop-loss exits); news multiplier applies on top. Config `slippage_pts`,
    `stop_fill_mult`.

@@ -203,6 +203,11 @@ its measured tick profile. All-in round turn in the London/NY overlap (spread + 
 commission + slippage): EURUSD 0.73 pip, against 0.31 pip all-in measured live by
 CompareForexBrokers.
 
+**Superseded at the Phase 2 gate (2026-12-17):** the FX base is now EURUSD 0.24, GBPUSD 0.48,
+USDJPY 0.48, AUDUSD 0.20 pip. Source: independent third-party test averages for a comparable raw-spread account (Pepperstone Razor, published by a broker-comparison site) of about 0.19 / 0.41 / 0.36 / 0.19 pip (EURUSD / GBPUSD / USDJPY / AUDUSD), plus a safety margin; not Fusion's own figures. These are **assumptions**, to be checked
+against `log-spreads` / Pepperstone data during the one allowed recalibration. (An earlier note
+called them "user-provided measurements"; that was wrong and has been corrected.)
+
 ## 6. Instrument set and holdout (fixed 2026-12-17, before any backtest)
 
 - **Traded:** EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD. WTI dropped (§4). AUDUSD added: it has

@@ -327,9 +327,12 @@ def _cmd_cost_model(args: argparse.Namespace) -> int:
         "",
         f"- **FX** ({', '.join(f'{k} {v} pip' for k, v in cfg.fx_base_pips.items())}): "
         "conservative modelled base (the demo quotes FX with bid = ask). Basis: independent "
-        "measured raw-account averages of about 0.19 / 0.41 / 0.36 / 0.19 pip (EURUSD / GBPUSD / "
-        "USDJPY / AUDUSD, user-provided) plus a safety margin; Fusion's marketing averages are "
-        f"not used. Session multipliers: {sess_txt}. Per cell, spread = max(base x session, "
+        "third-party test averages for a comparable raw-spread account (Pepperstone Razor, "
+        "published by a broker-comparison site) of about 0.19 / 0.41 / 0.36 / 0.19 pip "
+        "(EURUSD / GBPUSD / USDJPY / AUDUSD), plus a safety margin; not Fusion's own figures. "
+        "**Assumptions:** to be checked against `log-spreads` / Pepperstone data during the one "
+        f"allowed recalibration. Session multipliers: {sess_txt}. Per cell, spread = "
+        "max(base x session, "
         "measured demo mean): the measured rollover widening (16:50-18:10 NY) wins there.",
         f"- **Measured** ({', '.join(cfg.measured)}): the demo tick profile itself (mean per "
         "cell). No value during the 17:00 NY trading halt.",
