@@ -19,6 +19,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
+# Test oracle only (AGPL): never imported by production code (docs/BACKTESTER_CHOICE.md).
+oracle = ["backtesting>=0.6"]
 mt5 = ["MetaTrader5>=5.0.45; sys_platform == 'win32'"]
 
 [project.scripts]

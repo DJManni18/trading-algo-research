@@ -61,3 +61,17 @@ def d1_from_h1(h1: pd.DataFrame) -> pd.DataFrame:
                        "close_time": closes})
     d1.index = pd.DatetimeIndex(g.apply(lambda x: x.index[0]), name="ts_utc")
     return d1
+
+
+def gapless_market(seed: int, days: int = 400, wick: float = 0.0006) -> tuple[pd.DataFrame,
+                                                                               pd.DataFrame]:
+    """Like ``random_market`` but each open equals the previous close (no gaps)."""
+    rng = np.random.default_rng(seed)
+    h1, _ = random_market(seed, days=days)
+    n = len(h1)
+    c = 1.1 * np.exp(np.cumsum(rng.normal(0, 0.0012, n) + 0.0004 * np.sin(np.arange(n) / 400)))
+    o = np.r_[c[0], c[:-1]]
+    h = np.maximum(o, c) * (1 + np.abs(rng.normal(0, wick, n)))
+    lo = np.minimum(o, c) * (1 - np.abs(rng.normal(0, wick, n)))
+    h1 = h1.assign(open=o, high=h, low=lo, close=c)
+    return h1, d1_from_h1(h1)
