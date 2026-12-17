@@ -30,6 +30,28 @@ research:
     - {start: "2023-02-01", end: "2023-08-01", source: fusion, timeframe: H1, offset_adjust: true,
        replace_partial_edges_below_m1: 58}
 
+risk:
+  # Approved by the user 2026-12-17 (Phase 3). SUCCESS_CRITERIA: A$5,000 at 0.5% risk.
+  account_start_aud: 5000
+  risk_per_trade: 0.005          # fraction of current equity, sized on the initial stop distance
+  daily_loss_limit: 0.02         # equity vs start-of-day equity (17:00 NY roll); then no new
+                                 # entries until the next roll. Open trades are not closed.
+  max_open_positions: 3
+  max_net_currency_exposure: 0.01  # |net open initial risk| per currency; XAUUSD long = XAU long,
+                                   # USD short. Long EURUSD + short USDJPY = 1.0% short USD.
+  # Margin = notional in AUD / leverage. Measured 2026-12-17 with MT5 order_calc_margin on the
+  # Fusion demo (ASIC retail caps; account leverage shows 1:500 but symbol margin is 1:30/1:20).
+  margin_leverage: {fx: 30, metal: 20}
+  margin_call_level: 1.0         # equity / margin, informational (MT5 margin_so_call 100%)
+  # Consecutive-loss pause (user decision 2026-12-17): NOT applied in research mode; there it is
+  # only logged (shadow) so we can see when it would have fired and what it would have skipped.
+  # Realistic/live threshold is set after Phase 5 from the Monte Carlo losing-streak distribution
+  # (e.g. beyond the 99th percentile) as a broken-system breaker; null = disabled until then.
+  consecutive_loss_pause:
+    shadow_threshold: 10
+    pause_days: 5                # trading days (17:00 NY rolls)
+    realistic_threshold: null
+  friday_cutoff_ny_hour: null    # e.g. 12 = no new entries after Fri 12:00 NY; null = off
 sessions:
   # FX trading day boundary: D1 bars close at 17:00 New York time (DST-aware).
   d1_close_tz: "America/New_York"

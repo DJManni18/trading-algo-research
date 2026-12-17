@@ -56,6 +56,7 @@ class SymbolSpec:
     swap_long_pts: float
     swap_short_pts: float
     swap_triple_weekday: int  # MT5 day_of_week: 0 = Sunday ... 3 = Wednesday
+    volume_max: float = 100.0
 
     @classmethod
     def from_mt5(cls, instrument: str, d: dict) -> SymbolSpec:
@@ -63,7 +64,8 @@ class SymbolSpec:
                    contract_size=d["trade_contract_size"], quote_ccy=d["currency_profit"],
                    volume_min=d["volume_min"], volume_step=d["volume_step"],
                    swap_long_pts=d["swap_long"], swap_short_pts=d["swap_short"],
-                   swap_triple_weekday=d["swap_rollover3days"])
+                   swap_triple_weekday=d["swap_rollover3days"],
+                   volume_max=d["volume_max"])
 
 
 NewsFn = Callable[[str, pd.Timestamp], bool]

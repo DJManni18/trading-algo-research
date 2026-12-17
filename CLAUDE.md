@@ -86,5 +86,5 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - `docs/HYPOTHESES.md`, `docs/BACKTESTER_CHOICE.md`, `docs/ARCHITECTURE.md` — Phase 1 plan
 - `docs/MT5_SETUP.md` — read-only MT5 demo setup, data sources
 - `docs/PHASE2_GATE.md` — Phase 2 gate summary; `docs/DATA_FINDINGS.md`, `docs/RESEARCH_DATA.md`,
-  `docs/COSTS_FUSION.md`, `docs/SWAP_FUSION.md` — Phase 2/3 results
+  `docs/COSTS_FUSION.md`, `docs/SWAP_FUSION.md` — Phase 2/3 results; `docs/RISK_LIMITS.md` — risk rules
 - `docs/GO_NO_GO.md` — Phase 5 verdict (later)

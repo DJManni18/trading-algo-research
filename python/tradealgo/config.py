@@ -81,10 +81,29 @@ class SpreadModelCfg(_Strict):
     min_minutes: int
 
 
+class LossPause(_Strict):
+    shadow_threshold: int
+    pause_days: int
+    realistic_threshold: int | None = None
+
+
+class RiskCfg(_Strict):
+    account_start_aud: float
+    risk_per_trade: float
+    daily_loss_limit: float
+    max_open_positions: int
+    max_net_currency_exposure: float
+    margin_leverage: dict[str, float]
+    margin_call_level: float
+    consecutive_loss_pause: LossPause
+    friday_cutoff_ny_hour: int | None = None
+
+
 class BaseConfig(_Strict):
     paths: Paths
     history: History
     research: Research
+    risk: RiskCfg
     sessions: Sessions
     spread_model: SpreadModelCfg
     histdata: HistDataCfg
