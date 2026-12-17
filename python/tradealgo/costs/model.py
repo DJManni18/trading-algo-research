@@ -1,0 +1,128 @@
+"""Trading costs: spread, slippage, commission, swap (docs/COSTS_FUSION.md).
+
+Prices in our bars are **bid** prices (HistData and MT5 both quote bid). So:
+
+- a **buy** (long entry, short exit) fills at ask = bid + spread, plus adverse slippage;
+- a **sell** (long exit, short entry) fills at bid, minus adverse slippage.
+
+Spread comes from the hour-of-week table built in Phase 2 (``cost_model.parquet``, New York
+weekday x hour). Slippage is per fill type: market fills use ``slippage_pts``; stop-type fills
+(breakout entries and stop-loss exits, user decision 2026-12-17) use x ``stop_fill_mult``. The news
+multiplier applies to spread and slippage inside news windows (Phase 4 supplies ``in_news``).
+
+Cost stress (SUCCESS_CRITERIA §3, amended 2026-12-17) multiplies **spread + slippage +
+commission**; swap stays at actual rates.
+
+Swap uses the broker's *current* rates for the whole history. Historical swap rates differed a
+lot (near-zero rates in the 2010s, high in 2023-24), so swap is the least reliable cost input.
+It is reported separately so its effect can be seen.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+import numpy as np
+import pandas as pd
+
+from tradealgo.config import BrokerCfg
+
+
+class Side(StrEnum):
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class FillType(StrEnum):
+    MARKET = "MARKET"   # next-bar-open entries without a breakout tag, time exits
+    STOP = "STOP"       # stop-loss exits, breakout entries (user decision: x2 slippage)
+
+
+@dataclass(frozen=True)
+class SymbolSpec:
+    """The parts of the MT5 symbol spec the cost model and sizing need (offline copy)."""
+
+    instrument: str
+    point: float
+    digits: int
+    contract_size: float
+    quote_ccy: str
+    volume_min: float
+    volume_step: float
+    swap_long_pts: float
+    swap_short_pts: float
+    swap_triple_weekday: int  # MT5 day_of_week: 0 = Sunday ... 3 = Wednesday
+
+    @classmethod
+    def from_mt5(cls, instrument: str, d: dict) -> SymbolSpec:
+        return cls(instrument=instrument, point=d["point"], digits=d["digits"],
+                   contract_size=d["trade_contract_size"], quote_ccy=d["currency_profit"],
+                   volume_min=d["volume_min"], volume_step=d["volume_step"],
+                   swap_long_pts=d["swap_long"], swap_short_pts=d["swap_short"],
+                   swap_triple_weekday=d["swap_rollover3days"])
+
+
+NewsFn = Callable[[str, pd.Timestamp], bool]
+
+
+class CostModel:
+    """Spread/slippage/commission/swap for one broker, with an optional stress multiplier."""
+
+    def __init__(self, broker: BrokerCfg, specs: dict[str, SymbolSpec],
+                 spread_table: pd.DataFrame, stress: float = 1.0,
+                 in_news: NewsFn | None = None, tz: str = "America/New_York") -> None:
+        if broker.spread_model is None:
+            raise ValueError(f"{broker.name}: no spread_model in config")
+        self.cfg = broker.spread_model
+        self.commission_rt_aud = broker.commission_per_lot_round_turn_aud
+        self.specs = specs
+        self.stress = stress
+        self.in_news = in_news or (lambda inst, ts: False)
+        self.tz = tz
+        self._spread = {
+            inst: g.set_index(["dow", "hour"])["spread"].sort_index()
+            for inst, g in spread_table.groupby("instrument")
+        }
+
+    def _news_mult(self, inst: str, ts: pd.Timestamp) -> float:
+        return self.cfg.news.mult if self.in_news(inst, ts) else 1.0
+
+    def spread(self, inst: str, ts: pd.Timestamp) -> float:
+        """Spread in price units at ``ts`` (NaN where the market doesn't quote, e.g. gold halt)."""
+        local = ts.tz_convert(self.tz)
+        base = float(self._spread[inst].get((local.day_of_week, local.hour), np.nan))
+        return base * self._news_mult(inst, ts) * self.stress
+
+    def slippage(self, inst: str, ts: pd.Timestamp, fill_type: FillType) -> float:
+        """Adverse slippage in price units for one fill."""
+        pts = self.cfg.slippage_pts[inst]
+        if fill_type is FillType.STOP:
+            pts *= self.cfg.stop_fill_mult
+        return pts * self.specs[inst].point * self._news_mult(inst, ts) * self.stress
+
+    def fill_price(self, inst: str, side: Side, bid: float, ts: pd.Timestamp,
+                   fill_type: FillType) -> float:
+        """Fill price from a bid-based reference price."""
+        slip = self.slippage(inst, ts, fill_type)
+        if side is Side.BUY:
+            return bid + self.spread(inst, ts) + slip
+        return bid - slip
+
+    def commission_aud(self, lots: float) -> float:
+        """Commission for one side (half the round turn), stressed."""
+        return 0.5 * self.commission_rt_aud * lots * self.stress
+
+    def swap_quote_ccy(self, inst: str, long: bool, lots: float,
+                       rollover_ny: pd.Timestamp) -> float:
+        """Swap for one rollover (17:00 NY) in the quote currency. Negative = cost.
+
+        Triple swap when the rollover falls on the spec's triple day (covers the weekend).
+        Not stressed.
+        """
+        s = self.specs[inst]
+        pts = s.swap_long_pts if long else s.swap_short_pts
+        mt5_dow = (rollover_ny.tz_convert(self.tz).day_of_week + 1) % 7  # pandas Mon=0 -> MT5 Sun=0
+        mult = 3 if mt5_dow == s.swap_triple_weekday else 1
+        return pts * s.point * s.contract_size * lots * mult
