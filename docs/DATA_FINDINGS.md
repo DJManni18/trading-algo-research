@@ -101,6 +101,16 @@ seams (p95 27–42 points on FX) sit next to **partial** HistData hours at the e
 stretches (38–134 per pair). Their own high/low is understated; see the open items in
 `docs/PHASE2_GATE.md`. Rebuilt D1 equals the original D1 exactly on days with no filled hours.
 
+**Edge-hour fix (Phase 2 gate, 2026-12-17, approved):** partial HistData hours (< 58 M1 bars)
+directly next to a missing hour are also replaced by flagged Fusion bars: EURUSD 66, GBPUSD 26,
+USDJPY 28, XAUUSD 7, AUDUSD 82. Total flagged H1 bars: EURUSD 881, GBPUSD 854, USDJPY 851,
+XAUUSD 741, AUDUSD 899 (4,226). The offset is now estimated on complete shared hours only. Seam
+p95 fell from 29–252 points (worst class, before) to 9–19 points (FX) / 15 (gold). The
+largest remaining seams (up to 360 points on USDJPY) all sit at 14:00 UTC (10:00 ET US releases)
+or 21:00 UTC (17:00 NY rollover) and equal Fusion's **own** close-to-open gap at the same
+boundary (e.g. −132 vs −135, −360 vs −359 points). They are real moves in the broker series,
+not splice artefacts.
+
 ## 4. WTI is patchy and incomplete on HistData
 
 - **No free 2024–2026 files.** HistData's period pages for WTIUSD from 2024 on carry an empty

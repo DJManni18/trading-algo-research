@@ -47,3 +47,12 @@ def test_holdout_load_never_returns_demo_forward_data() -> None:
 def test_unlocked_holdout_raises() -> None:
     with pytest.raises(HoldoutError):
         guard(_bars("2024-01-01", "2024-01-02"), History(start=date(2010, 1, 1)))
+
+
+def test_holdout_refused_while_blockers_remain() -> None:
+    h = History(start=date(2010, 1, 1), holdout_start=date(2025, 1, 1),
+                holdout_end=date(2026, 11, 30), holdout_open_blockers=["tail data missing"])
+    bars = _bars("2024-12-31", "2025-01-02")
+    assert not guard(bars, h).empty  # research loads still work
+    with pytest.raises(HoldoutError, match="tail data missing"):
+        guard(bars, h, holdout=True)

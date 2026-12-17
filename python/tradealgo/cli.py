@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from tradealgo.config import load_base, load_instruments
@@ -325,21 +326,29 @@ def _cmd_cost_model(args: argparse.Namespace) -> int:
         "## Rules",
         "",
         f"- **FX** ({', '.join(f'{k} {v} pip' for k, v in cfg.fx_base_pips.items())}): "
-        "conservative modelled base, because the demo quotes FX with bid = ask. "
-        f"Session multipliers: {sess_txt}. Per cell, spread = max(base x session, measured "
-        "demo mean): the measured rollover widening (16:50-18:10 NY) wins there.",
+        "conservative modelled base (the demo quotes FX with bid = ask). Basis: independent "
+        "measured raw-account averages of about 0.19 / 0.41 / 0.36 / 0.19 pip (EURUSD / GBPUSD / "
+        "USDJPY / AUDUSD, user-provided) plus a safety margin; Fusion's marketing averages are "
+        f"not used. Session multipliers: {sess_txt}. Per cell, spread = max(base x session, "
+        "measured demo mean): the measured rollover widening (16:50-18:10 NY) wins there.",
         f"- **Measured** ({', '.join(cfg.measured)}): the demo tick profile itself (mean per "
         "cell). No value during the 17:00 NY trading halt.",
-        f"- **News** (Phase 4, needs the event calendar): x{cfg.news.mult} from "
-        f"{cfg.news.before_min} min before to {cfg.news.after_min} min after high-impact "
-        "events. An assumption, to be checked against `log-spreads` data before the first "
-        "backtest.",
+        f"- **News** (Phase 4, needs the event calendar): spread and slippage x{cfg.news.mult} "
+        f"from {cfg.news.before_min} min before to {cfg.news.after_min} min after high-impact "
+        "events.",
+        "- **Slippage:** "
+        + ", ".join(f"{k} {v:g} pts" for k, v in cfg.slippage_pts.items())
+        + f" per market fill, adverse, on top of the spread; x{cfg.stop_fill_mult:g} for "
+        "stop-type fills (breakout stop entries, stop-loss exits). Gaps fill at the gap price.",
         f"- **Commission:** A${broker.commission_per_lot_round_turn_aud:.2f} round turn per lot "
         "on every symbol, converted to points with the symbol's AUD tick value from the specs "
-        "(it moves with AUDUSD). Gold's rate is unverified: MT5 specs have no commission field.",
-        "- **Slippage (proposed):** "
-        + ", ".join(f"{k} {v:g} pts" for k, v in cfg.slippage_pts.items())
-        + " per fill, adverse, on top of the spread.",
+        "(it moves with AUDUSD). **UNCONFIRMED for "
+        + ", ".join(broker.commission_unconfirmed or ["-"])
+        + "** (placeholder; MT5 specs have no commission field; awaiting Fusion support).",
+        f"- **Assumption recalibration:** the Asia and news multipliers may be recalibrated "
+        f"from `log-spreads` data at most {cfg.recalibration.allowed} time(s) "
+        f"(used: {cfg.recalibration.used}), documented here, and only before any Phase 5 "
+        "out-of-sample result exists. After that the cost model is frozen.",
         "- **Swap:** from the saved specs (`swap_long`/`swap_short` in points, `swap_mode` 1), "
         "triple swap on the specs' `swap_rollover3days` day (3 = Wednesday). Applied in Phase 3.",
         "- **Cost stress:** total costs (spread + commission + slippage) x1.5 / x2.0 "
@@ -389,27 +398,42 @@ def _cmd_build_research(args: argparse.Namespace) -> int:
                                  f"{name}.parquet")
             s, e = pd.Timestamp(w.start, tz="UTC"), pd.Timestamp(w.end, tz="UTC")
             before = int(((h1.index >= s) & (h1.index < e)).sum())
-            raw, _ = fill_missing_hours(h1, br, s, e, offset_adjust=False)
-            h1, off = fill_missing_hours(h1, br, s, e, offset_adjust=w.offset_adjust)
+            thr = w.replace_partial_edges_below_m1
+            raw, _, _ = fill_missing_hours(h1, br, s, e, offset_adjust=False)
+            prev_fill, _, _ = fill_missing_hours(h1, br, s, e, offset_adjust=w.offset_adjust)
+            h1, off, n_edges = fill_missing_hours(h1, br, s, e, offset_adjust=w.offset_adjust,
+                                                  replace_partial_edges_below=thr)
             n_fill = int(h1.loc[s:e, "filled"].sum())
-            st_raw, _ = seam_stats(raw, s, e, point)
-            st, top = seam_stats(h1, s, e, point)
+            st_raw, _ = seam_stats(raw, s, e, point, thr)
+            st_prev, _ = seam_stats(prev_fill, s, e, point, thr)
+            st, top = seam_stats(h1, s, e, point, thr)
+            seam_rows = st.index.str.contains("fill") & st.index.str.contains("hd")
+            prev_rows = st_prev.index.str.contains("fill") & st_prev.index.str.contains("hd")
             win = h1.loc[s:e]
             by_month = win.groupby(win.index.strftime("%Y-%m"))["filled"].agg(["size", "sum"])
             by_month.columns = ["h1_bars_after", "filled"]
             summary.append({"instrument": name, "window": f"{w.start} .. {w.end}",
-                            "h1_before": before, "filled": n_fill,
-                            "h1_after": before + n_fill,
+                            "h1_before": before, "filled_total": n_fill,
+                            "of_which_partial_edges": n_edges,
+                            "h1_after": before + n_fill - n_edges,
                             "offset_pts": round(off / point, 2),
-                            "seam_p95_pts": st.loc[st.index.isin(["hd->fill", "fill->hd"]),
-                                                   "p95_abs_pts"].max(),
+                            "seam_p95_before_edge_fix": st_prev.loc[prev_rows,
+                                                                    "p95_abs_pts"].max(),
+                            "seam_p95_pts": st.loc[seam_rows, "p95_abs_pts"].max(),
+                            "seam_max_pts": st.loc[seam_rows, "max_abs_pts"].max(),
                             "hd_hd_p95_pts": st.loc["hd->hd", "p95_abs_pts"]})
             sections += [f"## {name} ({w.start} .. {w.end}, source {broker.name} {w.timeframe})",
-                         "", f"Offset applied: {off / point:+.2f} points "
-                         "(median broker - HistData close over shared hours).", "",
+                         "", f"Offset applied: {off / point:+.2f} points (median broker - "
+                         "HistData close over complete shared hours). Partial edge hours "
+                         f"(< {thr} M1 bars next to a missing hour) replaced: {n_edges}.", "",
+                         "`hd(partial)` = HistData hour with fewer than "
+                         f"{thr} M1 bars that was kept (not next to a missing hour).", "",
                          "### Gaps between consecutive hours, level-adjusted (points)", "",
                          st.to_markdown(), "",
-                         "### Same, without the level adjustment", "", st_raw.to_markdown(), "",
+                         "### Before the edge-hour fix (missing hours only)", "",
+                         st_prev.to_markdown(), "",
+                         "### Without the level adjustment (missing hours only)", "",
+                         st_raw.to_markdown(), "",
                          "### Largest seams (adjusted)", "", top.to_markdown(index=False), "",
                          "### Filled bars per month", "", by_month.to_markdown(), ""]
         frames = {"H1": h1, "H4": resample(h1, "H4", tz, ch), "D1": resample(h1, "D1", tz, ch)}
@@ -432,8 +456,10 @@ def _cmd_build_research(args: argparse.Namespace) -> int:
            "(`n_filled` counts filled hours per bar). Output: `data/parquet/research/{H1,H4,D1}`."
            " Backtests read these only through `tradealgo.data.loader` (holdout guard).", "",
            "## Summary", "", table.to_markdown(), "",
-           "`seam_p95_pts`: 95th percentile |open - previous close| where a filled bar meets a "
-           "HistData bar; compare with `hd_hd_p95_pts` (HistData to HistData in the same window)."
+           "`seam_p95_pts` / `seam_max_pts`: |open - previous close| where a filled bar meets a "
+           "HistData bar (after the edge-hour fix; `seam_p95_before_edge_fix` = before it); "
+           "compare with `hd_hd_p95_pts` (HistData to HistData in the same window). "
+           "`h1_after` = bars in the window after filling."
            " `d1_check_max_diff`: largest OHLC difference between rebuilt and original D1 on days"
            " with no filled hours (should be 0).", "", *sections]
     (REPO_ROOT / "docs" / "RESEARCH_DATA.md").write_text("\n".join(doc), encoding="utf-8")
@@ -442,17 +468,45 @@ def _cmd_build_research(args: argparse.Namespace) -> int:
 
 
 def _cmd_log_spreads(args: argparse.Namespace) -> int:
+    from logging.handlers import RotatingFileHandler
+
+    from tradealgo.config import REPO_ROOT, load_broker
     from tradealgo.data import spread_logger
+    from tradealgo.data.mt5_source import credentials_from_env, load_env_file
+
+    log_dir = REPO_ROOT / "logs"
+    log_dir.mkdir(exist_ok=True)
+    fh = RotatingFileHandler(log_dir / f"log_spreads_{args.broker}.log", maxBytes=5_000_000,
+                             backupCount=5, encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(fh)
+    logging.info("log-spreads starting (pid %d)", os.getpid())
 
     broker, reader = _mt5_reader(args.broker)
+    cfg = broker.spread_logger
+    load_env_file(REPO_ROOT / ".env")
+    creds = credentials_from_env(load_broker(args.broker).env_prefix)
+
+    def reconnect() -> None:
+        reader.shutdown()
+        reader.connect(creds)
+
     instruments = load_instruments().all()
     out_dir = load_base().paths.resolve().data_dir / "spreads" / broker.name
+    dog = spread_logger.Watchdog(cfg.stall_timeout_s).start()
     try:
         spread_logger.run(reader, [broker.broker_symbol(n) for n in instruments], out_dir,
-                          broker.spread_logger.interval_s)
+                          cfg.interval_s, reconnect=reconnect,
+                          reconnect_after=cfg.reconnect_after_failures,
+                          heartbeat_s=cfg.heartbeat_s, watchdog=dog)
     except KeyboardInterrupt:
-        logging.info("stopped")
+        logging.info("stopped by user (Ctrl+C)")
+        return 0
+    except Exception:
+        logging.exception("log-spreads crashed; exiting non-zero for restart")
+        return 2
     finally:
+        dog.stop()
         reader.shutdown()
     return 0
 

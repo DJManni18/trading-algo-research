@@ -5,7 +5,8 @@ bar **close** times, so no returned bar contains a single minute of a forbidden 
 
 - default (in-sample / walk-forward): bars that close at or before ``holdout_start``.
 - ``holdout=True``: bars up to the end of ``holdout_end`` (inclusive date). Logged loudly. It is
-  meant to be used once, at the end, after explicit approval.
+  meant to be used once, at the end, after explicit approval, and is refused while
+  ``holdout_open_blockers`` (the pre-holdout checklist in config) is not empty.
 - after ``holdout_end``: never returned. That data is reserved for demo-forward testing.
 """
 
@@ -41,6 +42,9 @@ def guard(bars: pd.DataFrame, history: History, holdout: bool = False,
     if until is not None and until > start and not holdout:
         raise HoldoutError(f"requested data until {until}, past holdout start {start}; "
                            "pass holdout=True only for the single approved holdout run")
+    if holdout and history.holdout_open_blockers:
+        raise HoldoutError("holdout cannot be opened; unresolved blockers in config/base.yaml: "
+                           + " | ".join(history.holdout_open_blockers))
     limit = end if holdout else start
     if holdout:
         log.warning("HOLDOUT DATA LOADED (%s .. %s). This should happen once, after approval.",

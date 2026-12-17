@@ -100,3 +100,35 @@ def test_spread_logger_writes_rows(tmp_path: Path) -> None:
     df = pd.read_csv(tmp_path / "2026-12-07.csv")
     assert len(df) == 2 and set(df.symbol) == {"EURUSD"}
     assert df.spread.iloc[0] == pytest.approx(0.0002)
+
+
+def test_spread_logger_reconnects_after_repeated_failures(tmp_path: Path) -> None:
+    reader = MT5Reader(load_broker("fusion"), mt5=FakeMT5())
+    now = datetime(2026, 12, 7, 8, 30, tzinfo=UTC)
+    calls: list[int] = []
+    spread_logger.run(reader, ["MISSING"], tmp_path, interval_s=5, max_iterations=7,
+                      clock=lambda: now, sleep=lambda s: None,
+                      reconnect=lambda: calls.append(1), reconnect_after=3)
+    assert len(calls) == 2  # after polls 3 and 6
+
+
+def test_watchdog_fires_when_loop_stalls() -> None:
+    import time
+
+    fired: list[bool] = []
+    dog = spread_logger.Watchdog(0.2, on_stall=lambda: fired.append(True)).start()
+    time.sleep(0.5)
+    dog.stop()
+    assert fired == [True]
+
+
+def test_watchdog_quiet_while_kicked() -> None:
+    import time
+
+    fired: list[bool] = []
+    dog = spread_logger.Watchdog(0.4, on_stall=lambda: fired.append(True)).start()
+    for _ in range(8):
+        time.sleep(0.1)
+        dog.kick()
+    dog.stop()
+    assert fired == []

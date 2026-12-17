@@ -14,6 +14,9 @@ symbols:
   AUDUSD: AUDUSD.r
 spread_logger:
   interval_s: 5
+  heartbeat_s: 600             # log a heartbeat line every 10 min
+  stall_timeout_s: 120         # watchdog: exit (for restart) if a poll hangs this long
+  reconnect_after_failures: 6  # consecutive failed/empty polls before reconnecting
 # Tick history for the spread model (bid/ask). Fusion serves ~8.5 months (from 2026-03-30).
 ticks:
   lookback_days: 400    # how far back to ask; empty chunks before the broker's start are skipped
@@ -21,12 +24,12 @@ ticks:
 # Cost model inputs (Phase 2 decision 2026-12-17; docs/COSTS_FUSION.md). Spreads in pips for FX.
 # The demo quotes FX with bid = ask, so FX spreads are MODELLED (conservative), not measured.
 spread_model:
-  # Base = conservative modelled average spread. EURUSD 0.24 pip set by the user (2x a quoted
-  # ~0.12 pip average). Others scaled by Fusion's own published averages relative to EURUSD
-  # (fusionmarkets.com/au/Trading/Forex, read 2026-12-17: EURUSD 0.03, GBPUSD 0.06, USDJPY 0.06,
-  # AUDUSD 0.02), i.e. 8x Fusion's published figure. CompareForexBrokers measured Fusion Zero
-  # tighter still in Nov 2026 (EURUSD 0.01). Confirm at the Phase 2 gate; never tune on results.
-  fx_base_pips: {EURUSD: 0.24, GBPUSD: 0.48, USDJPY: 0.48, AUDUSD: 0.16}
+  # FX base = conservative modelled average spread, in pips. Decided at the Phase 2 gate
+  # (2026-12-17, user). Basis: independent measured averages on a comparable raw account of about
+  # 0.19 / 0.41 / 0.36 / 0.19 pip (EURUSD / GBPUSD / USDJPY / AUDUSD; user-provided figures,
+  # not re-measured here), plus a safety margin. Fusion's own marketing averages (0.03 / 0.06 /
+  # 0.06 / 0.02, read 2026-12-17) are deliberately NOT used.
+  fx_base_pips: {EURUSD: 0.24, GBPUSD: 0.48, USDJPY: 0.48, AUDUSD: 0.20}
   # Session multipliers on the FX base, by New York hour [start, end). Unlisted hours = 1.0.
   session_multipliers:
     - {name: asia, start_hour_ny: 19, end_hour_ny: 2, mult: 1.5}
@@ -35,13 +38,19 @@ spread_model:
   floor_with_measured: true
   # Instruments whose spread is the measured tick profile itself (realistic on the demo).
   measured: [XAUUSD]
-  # News widening, applied once the event calendar exists (Phase 4). Assumption, to be checked
-  # against log-spreads data around releases before the first backtest.
+  # News widening, applied once the event calendar exists (Phase 4): x mult on spread AND
+  # slippage from before_min before to after_min after a high-impact event.
   news: {mult: 3.0, before_min: 5, after_min: 15}
-  # Slippage per fill, adverse, in points, on top of the spread. PROPOSED 2026-12-17, confirm
-  # at the Phase 2 gate: 1 point = 0.1 pip on FX; 5 points = $0.05 on gold. Stop fills on gaps
-  # are handled separately by the engine (filled at the gap price, Phase 3).
+  # Slippage per fill, adverse, in points, on top of the spread. Market fills (entries at bar
+  # open, time exits): 1 point = 0.1 pip FX, 5 points = $0.05 gold. Stop-type fills (breakout
+  # stop entries, stop-loss exits): x stop_fill_mult. Gap fills are at the gap price (engine).
   slippage_pts: {EURUSD: 1, GBPUSD: 1, USDJPY: 1, AUDUSD: 1, XAUUSD: 5}
-# Commission: A$4.50 round turn per lot on all symbols, gold included. MT5 symbol specs carry no
-# commission field, so gold's rate is UNVERIFIED until the first demo fill (Phase 6).
+  stop_fill_mult: 2.0
+  # Assumptions (Asia session x1.5, news x3 / -5..+15 min) may be recalibrated EXACTLY ONCE from
+  # log-spreads data, documented in docs/COSTS_FUSION.md, and only before any Phase 5
+  # out-of-sample result exists. After that (or after the one recalibration) the model is FROZEN.
+  recalibration: {allowed: 1, used: 0}
+# Commission: A$4.50 round turn per lot on all symbols. Gold's rate is an UNCONFIRMED
+# placeholder (MT5 specs have no commission field); the user is confirming with Fusion support.
+commission_unconfirmed: [XAUUSD]
 

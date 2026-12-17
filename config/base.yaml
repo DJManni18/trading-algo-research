@@ -14,12 +14,21 @@ history:
   # range). Data after holdout_end is reserved for demo-forward testing and never loaded.
   holdout_start: "2025-01-01"
   holdout_end: "2026-11-30"    # inclusive
+  # Checklist that must be EMPTY before the holdout can be opened; the loader refuses a holdout
+  # load while any item remains. Remove an item only when it is resolved and documented.
+  holdout_open_blockers:
+    - "HistData 2026-11-14..2026-11-30 missing (Nov file ends 2026-11-13). Recheck HistData in
+      January 2027; if still missing, fill from Fusion M1, flagged like the 2023 fill, and
+      document in docs/DATA_FINDINGS.md."
 
 research:
   # Whole missing H1 hours filled from broker H1 bars, flagged (`filled`), level-adjusted by
-  # the median broker-HistData offset in the window. User-approved 2026-12-17.
+  # the median broker-HistData offset over complete shared hours. Partial "edge" hours (fewer
+  # than replace_partial_edges_below_m1 M1 bars, next to a missing hour) are replaced too.
+  # User-approved at the Phase 2 gate, 2026-12-17.
   gap_fill:
-    - {start: "2023-02-01", end: "2023-08-01", source: fusion, timeframe: H1, offset_adjust: true}
+    - {start: "2023-02-01", end: "2023-08-01", source: fusion, timeframe: H1, offset_adjust: true,
+       replace_partial_edges_below_m1: 58}
 
 sessions:
   # FX trading day boundary: D1 bars close at 17:00 New York time (DST-aware).

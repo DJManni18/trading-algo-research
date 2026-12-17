@@ -4,13 +4,17 @@ Polls bid/ask for each configured symbol every ``interval_s`` seconds and append
 daily CSV (``data/spreads/<broker>/<YYYY-MM-DD>.csv``, UTC date). Over weeks this captures real
 spread behaviour by session and around news, which feeds the spread model.
 
-It never places orders. If the terminal disconnects it keeps retrying with a pause.
+It never places orders. Robustness (2026-12-17): it reconnects after repeated failed polls, logs
+a heartbeat, and a watchdog exits the process if an MT5 call hangs, so a supervisor loop
+(``scripts/log_spreads.cmd``) can restart it. Logs go to ``logs/log_spreads.log``.
 """
 
 from __future__ import annotations
 
 import csv
 import logging
+import os
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -48,6 +52,39 @@ def append_rows(out_dir: Path, rows: list[dict], now: datetime) -> Path:
     return path
 
 
+class Watchdog:
+    """Kills the process if the main loop stops making progress (e.g. an MT5 call hangs).
+
+    A hung C call can't be interrupted from Python, so the only reliable recovery is to exit and
+    let the supervisor (the restart loop in ``scripts/log_spreads.cmd``) start a fresh process.
+    """
+
+    def __init__(self, timeout_s: float, on_stall: Callable[[], None] | None = None) -> None:
+        self.timeout_s = timeout_s
+        self.on_stall = on_stall or (lambda: os._exit(3))
+        self._last = time.monotonic()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    def start(self) -> Watchdog:
+        self._thread.start()
+        return self
+
+    def kick(self) -> None:
+        self._last = time.monotonic()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _watch(self) -> None:
+        while not self._stop.wait(min(5.0, self.timeout_s / 4)):
+            if time.monotonic() - self._last > self.timeout_s:
+                log.error("no progress for %.0f s (MT5 call hung?); exiting for restart",
+                          self.timeout_s)
+                self.on_stall()
+                return
+
+
 def run(
     reader: MT5Reader,
     symbols: list[str],
@@ -56,18 +93,42 @@ def run(
     max_iterations: int | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], None] = time.sleep,
+    reconnect: Callable[[], None] | None = None,
+    reconnect_after: int = 6,
+    heartbeat_s: float = 600.0,
+    watchdog: Watchdog | None = None,
 ) -> None:
-    """Main loop. ``max_iterations`` is for tests; None = run until interrupted."""
-    i = 0
+    """Main loop. ``max_iterations`` is for tests; None = run until interrupted.
+
+    After ``reconnect_after`` consecutive polls that fail or return no quotes, ``reconnect`` is
+    called (shutdown + connect). If reconnecting itself fails, the exception propagates and the
+    process exits non-zero so the supervisor restarts it. A heartbeat line is logged every
+    ``heartbeat_s`` seconds with the rows written since the last one.
+    """
+    i, failures, rows_since, last_beat = 0, 0, 0, clock()
     while max_iterations is None or i < max_iterations:
         now = clock()
         try:
             rows = poll_once(reader, symbols, now)
             if rows:
                 append_rows(out_dir, rows, now)
+                rows_since += len(rows)
+                failures = 0
             else:
-                log.warning("no quotes received (terminal disconnected or market closed?)")
+                failures += 1
+                log.warning("no quotes received (%d in a row)", failures)
         except Exception:  # keep logging through transient terminal errors
-            log.exception("poll failed; retrying")
+            failures += 1
+            log.exception("poll failed (%d in a row)", failures)
+        if failures >= reconnect_after and reconnect is not None:
+            log.warning("reconnecting to the terminal after %d failed polls", failures)
+            reconnect()
+            failures = 0
+        if (now - last_beat).total_seconds() >= heartbeat_s:
+            log.info("heartbeat: %d rows written in the last %.0f s", rows_since,
+                     (now - last_beat).total_seconds())
+            rows_since, last_beat = 0, now
+        if watchdog is not None:
+            watchdog.kick()
         i += 1
         sleep(interval_s)

@@ -16,34 +16,39 @@ experiment log doesn't exist yet. Detail: `docs/DATA_FINDINGS.md` (narrative and
 | Costs: session spread incl. rollover, commission, slippage, swap incl. triple | Spread model + commission done; slippage **proposed**; swap rates and triple day in specs, applied in Phase 3; news widening needs the Phase 4 calendar | `COSTS_FUSION.md` |
 | AUD conversion incl. crosses | Conversion chain verified against MT5 tick values (≤ 0.001%); code in Phase 3 | `DATA_FINDINGS.md` §7 |
 | Instrument set + holdout fixed before any backtest | Done: EURUSD, GBPUSD, USDJPY, XAUUSD, AUDUSD; holdout 2025-01-01..2026-11-30, enforced by the loader | `SUCCESS_CRITERIA.md`, `config/base.yaml` |
-| Gap handling | Feb–Jul 2023 filled from Fusion H1 (4,017 flagged H1 bars across 5 instruments), seams checked | `RESEARCH_DATA.md` |
+| Gap handling | Feb–Jul 2023 filled from Fusion H1 (4,226 flagged H1 bars across 5 instruments, incl. 209 partial edge hours), seams checked | `RESEARCH_DATA.md` |
 
-## Open items for your decision
+## Gate decisions (user, 2026-12-17) and how they were applied
 
-1. **FX base spread source.** I couldn't find the ~0.12 pip EURUSD average. Fusion publishes 0.03
-   (EURUSD), 0.06, 0.06, 0.02. The config uses your 0.24 pip for EURUSD and scales the others by
-   Fusion's ratios (GBPUSD 0.48, USDJPY 0.48, AUDUSD 0.16): about 8× the published figures.
-   Keep, or switch to a strict 2× published (0.06 / 0.12 / 0.12 / 0.04 pip)? It must be settled
-   before the first backtest and never changed after.
-2. **Slippage** (proposed): 1 point (0.1 pip) per FX fill, 5 points ($0.05) per gold fill.
-3. **Assumed multipliers:** Asia ×1.5 on the FX base; news ×3 from −5 to +15 min. Confirm, or
-   revisit once `log-spreads` has a few weeks of gold data around releases.
-4. **Holdout tail 14–30 Nov 2026 is missing** (HistData hasn't published it; the re-download was
-   byte-identical). Options: (a) fill from Fusion M1 (lag 0 in Sep–Nov, small offsets),
-   level-adjusted and flagged, like the 2023 fill; (b) recheck HistData in early January. The
-   holdout is only opened at the end of Phase 5, so (b) costs nothing now.
-5. **Partial HistData hours at outage edges** (Feb–Jul 2023). They cause the largest seams
-   because their high/low is understated. Replace hours with < 58 M1 bars inside the window by
-   flagged Fusion H1 bars too? A small change, but it is more spliced data.
-6. **Gold commission is unverified.** MT5 symbol specs have no commission field, so the model
-   assumes A$4.50 round turn for gold, as for FX. It can only be confirmed from a real (demo)
-   fill in Phase 6, or from Fusion support.
+1. **FX spread base:** EURUSD 0.24, GBPUSD 0.48, USDJPY 0.48, AUDUSD 0.20 pip. Basis: independent
+   measured raw-account averages (~0.19 / 0.41 / 0.36 / 0.19 pip, user-provided) plus a safety
+   margin; Fusion's marketing figures are not used. `config/brokers/fusion.yaml`.
+2. **Slippage:** 0.1 pip FX / $0.05 gold per market fill; ×2 for stop-type fills (breakout
+   entries, stop-loss exits); news multiplier applies on top. Config `slippage_pts`,
+   `stop_fill_mult`.
+3. **Multipliers:** Asia ×1.5 and news ×3 (−5..+15 min) confirmed as assumptions. **Exactly one**
+   recalibration from `log-spreads` data is allowed, documented, and only before any Phase 5
+   out-of-sample result exists; then the cost model is frozen (config `recalibration`).
+4. **Holdout tail (14–30 Nov 2026):** wait for HistData; recheck in January 2027, else fill from
+   Fusion M1 (flagged). Recorded as a **blocker** in `history.holdout_open_blockers`; the loader
+   refuses to open the holdout while it is listed.
+5. **2023 edge hours:** replaced by flagged Fusion bars (209 hours across 5 instruments); seams
+   rechecked (`DATA_FINDINGS.md` §3, `RESEARCH_DATA.md`).
+6. **Gold commission:** A$4.50 round turn kept as an UNCONFIRMED placeholder (config
+   `commission_unconfirmed`, flagged in `COSTS_FUSION.md`) until you hear from Fusion support.
+
+**Phase 2: closed 2026-12-17.**
 
 ## Housekeeping
 
 - `log-spreads` is safe to run alongside the other `mt5-*` commands (tested: a polling process
-  kept receiving fresh ticks through two other connect/shutdown cycles). The instance started
-  on 2026-12-17 stopped writing at 07:00:50 UTC; restart it in its own window.
+  kept receiving fresh ticks through two other connect/shutdown cycles).
+- The first instance (2026-12-17) stopped writing at 07:00:50 UTC. No log file existed, so the
+  cause is not provable: the PC entered Modern Standby only 4 minutes later (15:04:54 AWST), and
+  there is no crash event, which leaves a closed/interrupted window or a hung MT5 call. The
+  logger now writes `logs/log_spreads_<broker>.log` with a 10-minute heartbeat, reconnects after
+  6 failed polls, and a watchdog exits it if a poll hangs > 120 s. `scripts/log_spreads.cmd`
+  restarts it after any exit; `scripts/register_log_spreads_task.ps1` starts that at logon.
 - Pepperstone comparison: once the demo is set up, run `mt5-symbols`, `mt5-specs`,
   `mt5-spreads`, `spread-model --broker pepperstone` and compare its FX spreads with the
   modelled values.

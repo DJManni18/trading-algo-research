@@ -34,6 +34,7 @@ class History(_Strict):
     start: date
     holdout_start: date | None = None
     holdout_end: date | None = None  # inclusive
+    holdout_open_blockers: list[str] = []
 
 
 class GapFillWindow(_Strict):
@@ -42,6 +43,7 @@ class GapFillWindow(_Strict):
     source: str  # broker name whose bars fill the gap
     timeframe: Literal["H1"]
     offset_adjust: bool
+    replace_partial_edges_below_m1: int | None = None
 
 
 class Research(_Strict):
@@ -106,6 +108,9 @@ class Instruments(_Strict):
 
 class SpreadLoggerCfg(_Strict):
     interval_s: float
+    heartbeat_s: float = 600.0
+    stall_timeout_s: float = 120.0
+    reconnect_after_failures: int = 6
 
 
 class TicksCfg(_Strict):
@@ -126,6 +131,11 @@ class NewsWidening(_Strict):
     after_min: int
 
 
+class Recalibration(_Strict):
+    allowed: int
+    used: int
+
+
 class BrokerSpreadModel(_Strict):
     fx_base_pips: dict[str, float]
     session_multipliers: list[SessionMult]
@@ -133,6 +143,8 @@ class BrokerSpreadModel(_Strict):
     measured: list[str]
     news: NewsWidening
     slippage_pts: dict[str, float]
+    stop_fill_mult: float
+    recalibration: Recalibration
 
 
 class BrokerCfg(_Strict):
@@ -144,6 +156,7 @@ class BrokerCfg(_Strict):
     spread_logger: SpreadLoggerCfg
     ticks: TicksCfg
     spread_model: BrokerSpreadModel | None = None
+    commission_unconfirmed: list[str] = []
 
     def broker_symbol(self, instrument: str) -> str:
         """Broker symbol for an instrument; falls back to the instrument name if unverified."""
