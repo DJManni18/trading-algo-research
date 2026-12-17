@@ -271,6 +271,38 @@ def _cmd_spread_model(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_backtest(args: argparse.Namespace) -> int:
+    """Run one backtest from stored data. Blind by default (no performance figures)."""
+    import json
+
+    from tradealgo.backtest.runner import RunSpec, run
+    from tradealgo.config import load_broker, load_strategy
+
+    strat = load_strategy(args.strategy)
+    upd: dict = {}
+    if args.tf:
+        upd["entry_tf"] = args.tf
+    params = dict(strat.params)
+    for kv in args.set or []:
+        k, _, v = kv.partition("=")
+        if k not in params:
+            raise SystemExit(f"unknown parameter {k}; known: {sorted(params)}")
+        params[k] = float(v) if "." in v else int(v)
+    strat = strat.model_copy(update={**upd, "params": params})
+    if args.unblind and args.sample == "ENGINE_CHECK":
+        raise SystemExit("--unblind is not allowed for ENGINE_CHECK runs (Phase 3): performance "
+                         "is first looked at under the Phase 5 protocol")
+    spec = RunSpec(strategy=strat, mode=args.mode,
+                   instruments=tuple(args.instruments) if args.instruments else None,
+                   start=args.start, end=args.end, cost_stress=args.cost_stress,
+                   swap_stress=args.swap_stress, sample=args.sample, notes=args.notes or "")
+    run_id, _, summary = run(load_base(), load_broker(args.broker), spec,
+                             blind=not args.unblind)
+    print(f"run {run_id}")
+    print(json.dumps(summary, indent=2, default=str))
+    return 0
+
+
 def _cmd_swap_model(args: argparse.Namespace) -> int:
     """Monthly overnight rates -> swap markup fit + validation -> SWAP report."""
     import json
@@ -628,6 +660,23 @@ def main(argv: list[str] | None = None) -> int:
     cm = sub.add_parser("cost-model", help="modelled spread table + COSTS report (offline)")
     cm.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     cm.set_defaults(func=_cmd_cost_model)
+    bt = sub.add_parser("backtest", help="run a backtest from stored data (blind by default)")
+    bt.add_argument("--strategy", default="trend_breakout")
+    bt.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
+    bt.add_argument("--mode", default="research", choices=["research", "realistic"])
+    bt.add_argument("--tf", choices=["H1", "H4"], help="override the entry timeframe")
+    bt.add_argument("--set", action="append", metavar="PARAM=VALUE", help="override a param")
+    bt.add_argument("--instruments", nargs="*")
+    bt.add_argument("--start", help="first entry bar (UTC date)")
+    bt.add_argument("--end", help="last bar close (UTC date, exclusive of later bars)")
+    bt.add_argument("--cost-stress", type=float, default=1.0,
+                    help="multiplier on spread+slippage+commission")
+    bt.add_argument("--swap-stress", type=float, default=0.0, help="e.g. 0.5 or -0.5")
+    bt.add_argument("--sample", default="ENGINE_CHECK")
+    bt.add_argument("--unblind", action="store_true",
+                    help="show performance (not allowed for ENGINE_CHECK)")
+    bt.add_argument("--notes")
+    bt.set_defaults(func=_cmd_backtest)
     sw = sub.add_parser("swap-model", help="historical swap from overnight rates + validation")
     sw.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     sw.add_argument("--offline", action="store_true", help="reuse downloaded rate files")

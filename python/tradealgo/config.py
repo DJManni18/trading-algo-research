@@ -210,3 +210,16 @@ def load_instruments(config_dir: Path = CONFIG_DIR) -> Instruments:
 def load_broker(name: str, config_dir: Path = CONFIG_DIR) -> BrokerCfg:
     """Load ``brokers/<name>.yaml``."""
     return BrokerCfg.model_validate(_read_yaml(config_dir / "brokers" / f"{name}.yaml"))
+
+
+class StrategyCfg(_Strict):
+    name: str
+    entry_tf: Literal["H1", "H4"]
+    filter_tf: Literal["D1"]
+    params: dict[str, float | int]
+    fixed: dict[str, float | int] = {}
+
+
+def load_strategy(name: str, config_dir: Path = CONFIG_DIR) -> StrategyCfg:
+    """Load ``strategies/<name>.yaml``."""
+    return StrategyCfg.model_validate(_read_yaml(config_dir / "strategies" / f"{name}.yaml"))

@@ -35,8 +35,14 @@ def test_long_entry_and_intrabar_stop_hand_computed() -> None:
     assert tr.pnl_price_aud == pytest.approx((1.0952 - 1.10022) * 100_000 * 2)  # -1,004
     assert tr.commission_aud == pytest.approx(4.50)
     assert tr.net_aud == pytest.approx(-1004 - 4.5)
-    assert tr.r == pytest.approx(-1008.5 / 1000)
+    assert tr.r_aud == pytest.approx(1000 + 2.25)                         # R incl. entry comm.
+    assert tr.r == pytest.approx(-1008.5 / 1002.25)
     assert b.balance_aud == pytest.approx(10_000 - 1008.5)
+    # cost lines: spread paid at entry (long), stop-type slippage on entry and exit
+    assert tr.spread_aud == pytest.approx(0.0002 * 100_000 * 2)           # A$40
+    assert tr.slippage_aud == pytest.approx(2 * 0.00002 * 100_000 * 2)    # A$8
+    # adding back spread and slippage gives the bid-to-bid move: (1.09522 - 1.10000) x 2e5
+    assert tr.pnl_price_aud + tr.spread_aud + tr.slippage_aud == pytest.approx(-956.0)
 
 
 def test_gap_through_stop_fills_at_open() -> None:

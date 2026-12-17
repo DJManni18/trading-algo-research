@@ -88,18 +88,29 @@ class CostModel:
         self.swap_stress = swap_stress
         self.in_news = in_news or (lambda inst, ts: False)
         self.tz = tz
-        self._spread = {
-            inst: g.set_index(["dow", "hour"])["spread"].sort_index()
-            for inst, g in spread_table.groupby("instrument")
-        }
+        # 7 x 24 array per instrument (NY weekday x hour); missing cells = NaN.
+        self._spread: dict[str, np.ndarray] = {}
+        for inst, g in spread_table.groupby("instrument"):
+            a = np.full((7, 24), np.nan)
+            a[g["dow"].to_numpy(), g["hour"].to_numpy()] = g["spread"].to_numpy()
+            self._spread[inst] = a
+        self._how: dict[int, tuple[int, int]] = {}  # cache: ns timestamp -> (NY dow, hour)
+
+    def _hour_of_week(self, ts: pd.Timestamp) -> tuple[int, int]:
+        k = ts.value
+        hw = self._how.get(k)
+        if hw is None:
+            local = ts.tz_convert(self.tz)
+            hw = self._how[k] = (local.day_of_week, local.hour)
+        return hw
 
     def _news_mult(self, inst: str, ts: pd.Timestamp) -> float:
         return self.cfg.news.mult if self.in_news(inst, ts) else 1.0
 
     def spread(self, inst: str, ts: pd.Timestamp) -> float:
         """Spread in price units at ``ts`` (NaN where the market doesn't quote, e.g. gold halt)."""
-        local = ts.tz_convert(self.tz)
-        base = float(self._spread[inst].get((local.day_of_week, local.hour), np.nan))
+        dow, hour = self._hour_of_week(ts)
+        base = float(self._spread[inst][dow, hour])
         return base * self._news_mult(inst, ts) * self.stress
 
     def slippage(self, inst: str, ts: pd.Timestamp, fill_type: FillType) -> float:

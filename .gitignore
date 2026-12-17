@@ -37,3 +37,6 @@ build/
 
 # Ad-hoc run logs
 /logs_*.txt
+
+# Experiment log is evidence (DSR trial count): versioned on purpose
+!experiments/experiments.sqlite

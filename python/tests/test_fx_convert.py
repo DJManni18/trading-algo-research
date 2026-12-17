@@ -44,3 +44,13 @@ def test_aud_per_point_matches_mt5_tick_value_formula() -> None:
 def test_vectorised_lookup() -> None:
     ts = pd.DatetimeIndex(["2024-01-02 11:30", "2024-01-02 12:30"], tz="UTC")
     assert list(FX.rate("USDJPY", ts)) == [150.0, 160.0]
+
+
+def test_microsecond_stored_times_do_not_leak() -> None:
+    """Regression: close_time stored as datetime64[us] must compare correctly with ns."""
+    aud = AUD.copy()
+    aud["close_time"] = aud["close_time"].dt.as_unit("us")
+    fx = AudConverter(aud, JPY)
+    assert fx.rate("AUDUSD", pd.Timestamp("2024-01-02 11:59:59", tz="UTC"))[0] == 0.64
+    ts = pd.DatetimeIndex(["2024-01-02 11:59:59"], tz="UTC").as_unit("us")
+    assert fx.rate("AUDUSD", ts)[0] == 0.64
