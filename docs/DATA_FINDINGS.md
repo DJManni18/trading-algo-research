@@ -1,7 +1,7 @@
 # Phase 2 — Data findings and decisions (HistData stage)
 
-Hand-written companion to the generated `docs/DATA_VALIDATION.md`. Status: 2026-12-06, before
-any MT5 data and before any backtest.
+Hand-written companion to the generated `docs/DATA_VALIDATION.md` and `docs/ALIGNMENT_FUSION.md`.
+Status: 2026-12-06 (HistData), updated 2026-12-17 with Fusion MT5 data. No backtest has been run.
 
 ## 1. HistData timestamps are New York time WITH DST (not fixed EST)
 
@@ -25,11 +25,47 @@ regression guard.
 **Lesson:** never trust a data vendor's timezone documentation. Measure it against events with
 known times.
 
-## 2. Residual "weekend" bars: Sunday 16:00–17:00 NY, from 2019 on
+### Update 2026-12-17: the clock changed in early 2019 (US vs EU DST)
 
-About 1.5k bars per FX pair, all in the hour before the official Sunday 17:00 NY open. These are
-thin, indicative pre-open quotes. **They are excluded** before resampling, as are a handful of
-Friday 17:00 bars.
+Fusion MT5 bars showed a +60 min mismatch with HistData, but **only** in the weeks when US and EU
+DST disagree (2nd Sunday of March to last Sunday of March, and last Sunday of October to 1st
+Sunday of November). Which source was wrong? Events with known UTC times in the mismatch week of
+26–30 Oct 2026 settle it:
+
+| Event | True UTC | Fusion | HistData (NY parse) |
+|---|---|---|---|
+| ECB decision, Thu 29 Oct | 13:15 | 13:17 | 12:17 |
+| US 08:30 EDT data, Thu 29 Oct (XAUUSD) | 12:30 | 12:30 | 11:30 |
+| BoJ, Fri 30 Oct (USDJPY) | ~03:00 | 03:11 | 02:11 |
+| FOMC press conference, Wed 28 Oct | 18:30 | 18:33 | 17:33 |
+
+Fusion is right; HistData was an hour early. Session boundaries in every mismatch window since
+2010 then showed that **HistData switched convention between Nov 2018 and Mar 2019**:
+
+- **To 2018:** stamps are New York time (Friday close 16:59, Sunday open 17:00 NY).
+- **From 2019:** stamps are an EU-DST server clock minus 7 h (EET/EEST − 7). That equals New York
+  time except in the mismatch weeks.
+
+`config/base.yaml` now holds a two-segment clock (`source_clock`, cutoff 2019-01-01; any cutoff
+between the two windows gives identical data). After the rebuild:
+
+- H1 timing vs Fusion is lag 0 in **every** month for every instrument (was +60 in each March).
+  The lowest monthly correlation rose from 0.52 to 0.74.
+- Weekend bars fell from about 1,500 to 4–16 per instrument (see §2).
+- The NFP on-time share in US-DST months rose (EURUSD 0.60 → 0.63, USDJPY 0.68 → 0.72).
+
+About 3 weeks a year (2019–2026) had every bar mislabelled by an hour. That would have
+shifted D1 boundaries, session filters and news windows in those weeks.
+
+**Lesson, again:** one check (NFP) is not enough. NFP almost never falls in a mismatch week, so it
+could not see this. A second, independent source plus events in the edge-case weeks did.
+
+## 2. ~~Residual "weekend" bars: Sunday 16:00–17:00 NY, from 2019 on~~ — resolved 2026-12-17
+
+These about 1.5k bars per FX pair were **not** pre-open quotes. They were the §1 clock error: in
+the March/October mismatch weeks from 2019 on, the Sunday 17:00 open was stamped 16:00. With the
+corrected clock, 4–16 weekend bars per instrument remain (isolated Friday 17:00 prints). They
+are still excluded before resampling.
 
 ## 3. Feb–Jul 2023: whole hours missing (all FX pairs and gold)
 
@@ -45,6 +81,14 @@ are 97–99% complete outside holidays. USDJPY 2010–2011 is also weaker (80–
   alignment check shows no timing or price offset.
 - (b) Make the engine gap-aware in any case: no signal when its lookback contains a missing
   stretch longer than a threshold. Gaps are reported per run.
+
+**Update 2026-12-17:** Fusion's M1 only reaches back to 2026-09, so option (a) can't use M1.
+Fusion's **real H1** does cover 2023 (e.g. EURUSD Mar 2023: 527 broker H1 bars vs 378 HistData).
+H1 is the entry timeframe, so filling the missing *hours* from broker H1 is possible. Timing
+matches (lag 0); price offsets are small for FX (median 1–5 points) and larger for gold (about 25
+points = $0.25). **Proposal:** fill only hours that are missing from HistData with broker H1,
+flag every filled bar, and keep (b) as well. Needs your approval. It is a splice, although a
+small and local one.
 
 ## 4. WTI is patchy and incomplete on HistData
 
@@ -66,8 +110,59 @@ are 97–99% complete outside holidays. USDJPY 2010–2011 is also weaker (80–
   unless Fusion's MT5 history alone provides about 8+ clean years of WTI M1. Splicing two sources
   with different roll conventions in the middle of the series is a fragility we should avoid.
 
+### Update 2026-12-17: Fusion XTIUSD and the roll check
+
+- **Fusion's XTIUSD** ("West Texas Intermediate vs US Dollar", contract 1,000 barrels, 5-day
+  triple swap) has **real H1 only from ~2020-07** (about 6.4 years), M1 for 3 months and ticks
+  for 8.5 months. Before 2020 its "H1" history is one bar per day.
+- **Timing** vs HistData WTI over the overlap (2020-07 to 2023-12): lag 0 in 31 of 31 months, and
+  correlation of hourly returns ≥ 0.75. They move together.
+- **Price level does not match.** The daily median offset (Fusion − HistData) ranges from −$0.92 to
+  +$3.26 (2021–2023). Its jumps fall almost entirely on **days 16–22 of the month**, the CL
+  futures expiry/roll window (e.g. +$2.79 on 2022-05-19, +$2.31 on 2022-06-17, +$3.09 on
+  2022-07-19). In mid-2022 the offset then decays in weekly ~$0.27 steps.
+- **Fusion's own series shows no gap clustering at roll dates.** Almost all its open-vs-previous-
+  close gaps over $0.60 are Sunday reopens (ordinary weekend gaps). So it behaves like a
+  smoothly rolled CFD, while HistData steps at expiry.
+- **Conclusion:** HistData WTI and Fusion XTIUSD are different price series. Splicing them would
+  plant roll artefacts in the data. If WTI stays, it can only use Fusion H1 from 2020-07:
+  no COVID-crash regime, no 2010–2019 history, and at most about 4.5 years before a 2025 holdout.
+  **The recommendation to drop WTI stands.** The instrument set is your call, and must be fixed
+  before any backtest.
+
 ## 5. Spreads
 
 HistData has no bid/ask. Every spread before the broker's MT5 history window is **modelled**
 from the broker's spread profile (instrument × hour × weekday, plus news widening), not observed.
 The +50% / +100% cost stress tests in Phase 5 cover part of this uncertainty.
+
+### Update 2026-12-17: Fusion demo FX spreads are not usable as a cost source
+
+`tradealgo mt5-spreads` + `spread-model` built an hour-of-week profile from 126M Fusion demo
+ticks (2026-03-30 to 2026-12-17; `docs/SPREADS_FUSION.md`). Mean spread (expected cost per fill), points:
+
+| | EURUSD | GBPUSD | USDJPY | XAUUSD | WTI | AUDUSD |
+|---|---|---|---|---|---|---|
+| all hours | 0.29 | 0.77 | 1.66 | 8.01 | 27.72 | 0.33 |
+| Asia (19–02 NY) | 0.00 | 0.24 | 0.62 | 7.88 | 29.07 | 0.00 |
+| Rollover (16:55–17:10 NY) | 4.35 | 10.04 | 19.44 | 24.46 | 31.28 | 5.96 |
+
+**This is too good to be true for FX.** The raw ticks show **bid exactly equal to ask** almost all
+the time (EURUSD: 6,704 of 6,704 ticks in a 2-hour Asian window; the live quote is locked too).
+Only the rollover minutes show a spread. No real raw ECN book stays locked for hours, so this
+is an artefact of the demo feed. Gold (~8¢) and WTI (~2.8¢) look plausible.
+
+Consequences:
+- A cost model built on the demo FX spreads would understate costs, the classic way a backtest
+  flatters itself.
+- **The +50%/+100% cost stress is ineffective on a zero base** (1.5 × 0 = 0). The stress needs
+  a realistic base, or an additive floor.
+- Commission (A$4.50 round turn per lot) is unaffected and stays the main FX cost either way.
+
+**Options (your decision, before Phase 3 costs are built):**
+1. Real bid/ask from another feed for FX: Dukascopy ticks (real ECN spreads, back to 2010, so
+   the profile can also vary by year), used only for spreads, with HistData prices kept.
+2. Pepperstone Razor demo ticks, if its demo quotes real spreads (check once it is set up).
+3. A conservative fixed floor per instrument and session from published Fusion Zero averages,
+   with the demo profile used only for the *shape* (rollover, session).
+

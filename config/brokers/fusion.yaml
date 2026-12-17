@@ -5,13 +5,17 @@ commission_per_lot_round_turn_aud: 4.50
 # Server clock convention. "ny_plus_7" = GMT+2 in NY winter / GMT+3 in NY summer, so the server
 # day starts at 17:00 New York. VERIFIED empirically in Phase 2 against HistData before use.
 server_time: ny_plus_7
-# Broker symbol names. Filled in after listing the demo's symbols; null = not yet verified.
+# Broker symbol names, verified with `tradealgo mt5-symbols` on 2026-12-17 (Zero demo uses a .r suffix).
 symbols:
-  EURUSD: null
-  GBPUSD: null
-  USDJPY: null
-  XAUUSD: null
-  WTI: null
-  AUDUSD: null
+  EURUSD: EURUSD.r
+  GBPUSD: GBPUSD.r
+  USDJPY: USDJPY.r
+  XAUUSD: XAUUSD.r
+  WTI: XTIUSD.r
+  AUDUSD: AUDUSD.r
 spread_logger:
   interval_s: 5
+# Tick history for the spread model (bid/ask). Fusion serves ~8.5 months (from 2026-03-30).
+ticks:
+  lookback_days: 400    # how far back to ask; empty chunks before the broker's start are skipped
+  chunk_days: 7         # one copy_ticks_range call per chunk (a single 8-month call fails for gold)

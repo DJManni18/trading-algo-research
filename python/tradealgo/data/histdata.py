@@ -23,14 +23,14 @@ import logging
 import re
 import time
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 import requests
 
-from tradealgo.config import HistDataCfg
+from tradealgo.config import ClockSegment, HistDataCfg
 
 log = logging.getLogger(__name__)
 
@@ -224,21 +224,32 @@ class HistDataClient:
 _COLS = ["ts", "open", "high", "low", "close", "volume"]
 
 
-def read_zip(path: Path, source_tz: str) -> pd.DataFrame:
+Clock = str | Sequence[ClockSegment]
+
+
+def _segments(clock: Clock) -> list[ClockSegment]:
+    return [ClockSegment(tz=clock)] if isinstance(clock, str) else list(clock)
+
+
+def read_zip(path: Path, clock: Clock) -> pd.DataFrame:
     """Parse one HistData M1 zip into a UTC-indexed OHLC frame (index = bar open time)."""
     with zipfile.ZipFile(path) as zf:
         csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
         if len(csv_names) != 1:
             raise ValueError(f"{path.name}: expected exactly one CSV, found {csv_names}")
         raw = zf.read(csv_names[0])
-    return parse_csv(raw, source_tz)
+    return parse_csv(raw, clock)
 
 
-def parse_csv(raw: bytes, source_tz: str) -> pd.DataFrame:
-    """Parse HistData M1 CSV bytes whose timestamps are wall-clock time in ``source_tz``.
+def parse_csv(raw: bytes, clock: Clock) -> pd.DataFrame:
+    """Parse HistData M1 CSV bytes into a UTC-indexed frame.
 
-    DST changes happen at 02:00 New York on Sundays, while the FX market is closed, so valid data
-    never contains ambiguous or non-existent local times. Any such rows are dropped and counted.
+    ``clock`` is a time-zone name (stamps are wall-clock time there) or a list of
+    ``ClockSegment``s. HistData changed convention between Nov 2018 and Mar 2019: New York time
+    before, an EU-DST server clock minus 7 h after (``Europe/Helsinki`` + 7 h). The two agree
+    except in the ~3 weeks a year when US and EU DST disagree (see docs/DATA_FINDINGS.md §1).
+    DST changes happen on Sundays while the FX market is closed, so valid data never contains
+    ambiguous or non-existent local times. Any such rows are dropped and counted.
     """
     df = pd.read_csv(
         io.BytesIO(raw),
@@ -247,21 +258,29 @@ def parse_csv(raw: bytes, source_tz: str) -> pd.DataFrame:
         names=_COLS,
         dtype={"ts": str},
     )
-    local = pd.DatetimeIndex(pd.to_datetime(df["ts"], format="%Y%m%d %H%M%S"))
-    aware = local.tz_localize(source_tz, ambiguous="NaT", nonexistent="NaT")
-    bad = aware.isna()
+    stamp = pd.DatetimeIndex(pd.to_datetime(df["ts"], format="%Y%m%d %H%M%S"))
+    utc = pd.Series(pd.NaT, index=range(len(stamp)), dtype="datetime64[ns, UTC]")
+    lo = pd.Timestamp.min
+    for seg in _segments(clock):
+        hi = pd.Timestamp(seg.until) if seg.until else pd.Timestamp.max
+        sel = (stamp >= lo) & (stamp < hi)
+        if sel.any():
+            local = stamp[sel] + pd.Timedelta(hours=seg.shift_hours)
+            aware = local.tz_localize(seg.tz, ambiguous="NaT", nonexistent="NaT")
+            utc[sel] = aware.tz_convert("UTC")
+        lo = hi
+    bad = utc.isna().to_numpy()
     if bad.any():
-        log.warning("dropping %d rows at ambiguous/non-existent %s times", int(bad.sum()),
-                    source_tz)
+        log.warning("dropping %d rows at ambiguous/non-existent local times", int(bad.sum()))
     out = df.loc[~bad, ["open", "high", "low", "close"]].astype("float64")
-    out.index = pd.DatetimeIndex(aware[~bad].tz_convert("UTC"), name="ts_utc")
+    out.index = pd.DatetimeIndex(utc[~bad], name="ts_utc")
     return out
 
 
-def build_symbol_frame(zips: Iterable[Path], source_tz: str) -> pd.DataFrame:
+def build_symbol_frame(zips: Iterable[Path], clock: Clock) -> pd.DataFrame:
     """Concatenate period zips into one sorted frame. Exact duplicate rows are dropped; the
     validation step reports any conflicting duplicates (same timestamp, different prices)."""
-    frames = [read_zip(p, source_tz) for p in sorted(zips)]
+    frames = [read_zip(p, clock) for p in sorted(zips)]
     df = pd.concat(frames).sort_index(kind="stable")
     df = df.reset_index().drop_duplicates().set_index("ts_utc")
     return df

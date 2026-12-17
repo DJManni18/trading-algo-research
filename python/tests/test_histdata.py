@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import io
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from tradealgo.config import HistDataCfg
+from tradealgo.config import ClockSegment, HistDataCfg
 from tradealgo.data.histdata import (
     HistDataClient,
     Period,
@@ -28,7 +29,7 @@ CFG = HistDataCfg(
     max_retries=2,
     backoff_base_s=1.0,
     timeout_s=5.0,
-    source_tz="America/New_York",
+    source_clock=[{"tz": "America/New_York"}],
 )
 
 CSV = b"20230102 170000;1.070100;1.070300;1.069900;1.070200;0\n" \
@@ -197,3 +198,21 @@ def test_read_zip_and_build_frame_dedupes(tmp_path: Path) -> None:
     df = build_symbol_frame([a, b], "America/New_York")
     assert len(df) == 2
     assert df.index.is_monotonic_increasing
+
+
+def test_parse_csv_two_segment_clock() -> None:
+    clock = [ClockSegment(tz="America/New_York", until=date(2019, 1, 1)),
+             ClockSegment(tz="Europe/Helsinki", shift_hours=7)]
+    # Winter and summer: both rules equal New York time.
+    for ts, utc in (("20230102 170000", "2023-01-02 22:00"),
+                    ("20230703 120000", "2023-07-03 16:00"),
+                    ("20160104 170000", "2016-01-04 22:00")):
+        df = parse_csv(f"{ts};1;1;1;1;0\n".encode(), clock)
+        assert df.index[0] == pd.Timestamp(utc, tz="UTC")
+    # 2026-10-29 (EU back on winter time, US still on DST): the ECB decision at 13:15 UTC is
+    # stamped 08:15. New York parsing would give 12:15 UTC, an hour early.
+    df = parse_csv(b"20261029 081500;1;1;1;1;0\n", clock)
+    assert df.index[0] == pd.Timestamp("2026-10-29 13:15", tz="UTC")
+    # Before 2019 the same mismatch week follows New York time: FOMC 2016-03-16 14:00 EDT.
+    df = parse_csv(b"20160316 140000;1;1;1;1;0\n", clock)
+    assert df.index[0] == pd.Timestamp("2016-03-16 18:00", tz="UTC")

@@ -40,19 +40,37 @@ class Sessions(_Strict):
     d1_close_hour: int
 
 
+class ClockSegment(_Strict):
+    """A stretch of source timestamps: ``stamp + shift_hours`` is wall-clock time in ``tz``.
+
+    ``until`` (exclusive, compared with the raw source stamp) is None for the last segment.
+    """
+
+    tz: str
+    shift_hours: int = 0
+    until: date | None = None
+
+
 class HistDataCfg(_Strict):
     base_url: str
     min_request_interval_s: float
     max_retries: int
     backoff_base_s: float
     timeout_s: float
-    source_tz: str
+    source_clock: list[ClockSegment]
+
+
+class SpreadModelCfg(_Strict):
+    profile_tz: str
+    high_quantile: float
+    min_minutes: int
 
 
 class BaseConfig(_Strict):
     paths: Paths
     history: History
     sessions: Sessions
+    spread_model: SpreadModelCfg
     histdata: HistDataCfg
 
 
@@ -76,6 +94,11 @@ class SpreadLoggerCfg(_Strict):
     interval_s: float
 
 
+class TicksCfg(_Strict):
+    lookback_days: int
+    chunk_days: int
+
+
 class BrokerCfg(_Strict):
     name: str
     env_prefix: str
@@ -83,6 +106,7 @@ class BrokerCfg(_Strict):
     server_time: Literal["ny_plus_7"] | int  # rule name, or a fixed UTC offset in hours
     symbols: dict[str, str | None]
     spread_logger: SpreadLoggerCfg
+    ticks: TicksCfg
 
     def broker_symbol(self, instrument: str) -> str:
         """Broker symbol for an instrument; falls back to the instrument name if unverified."""

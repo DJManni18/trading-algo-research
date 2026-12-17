@@ -134,9 +134,19 @@ class MT5Reader:
         return out
 
     def m1_bars(self, symbol: str, start: datetime, end: datetime) -> pd.DataFrame:
-        """M1 bars incl. ``spread`` (points, per-bar value the broker stores) and UTC index."""
+        """M1 bars incl. ``spread`` and UTC index. See ``bars``."""
+        return self.bars(symbol, start, end, "M1")
+
+    def bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "M1"
+             ) -> pd.DataFrame:
+        """Bars (``M1``/``H1``/...) incl. ``spread`` and a UTC open-time index.
+
+        ``spread`` is the per-bar value MT5 stores, in points. On Fusion Zero it behaves like the
+        bar's *minimum* spread (EURUSD M1 median = 0), so it is NOT a cost estimate; use ticks.
+        """
         self.mt5.symbol_select(symbol, True)
-        rates = self.mt5.copy_rates_range(symbol, self.mt5.TIMEFRAME_M1, start, end)
+        tf = getattr(self.mt5, f"TIMEFRAME_{timeframe}")
+        rates = self.mt5.copy_rates_range(symbol, tf, start, end)
         if rates is None or len(rates) == 0:
             return pd.DataFrame(columns=["open", "high", "low", "close", "tick_volume",
                                          "spread"])
@@ -144,6 +154,17 @@ class MT5Reader:
         df.index = pd.DatetimeIndex(server_to_utc(df["time"], self.broker.server_time),
                                     name="ts_utc")
         return df[["open", "high", "low", "close", "tick_volume", "spread"]]
+
+    def ticks(self, symbol: str, start: datetime, end: datetime) -> pd.DataFrame:
+        """Bid/ask ticks (``COPY_TICKS_INFO``) with a UTC index from millisecond server time."""
+        self.mt5.symbol_select(symbol, True)
+        raw = self.mt5.copy_ticks_range(symbol, start, end, self.mt5.COPY_TICKS_INFO)
+        if raw is None or len(raw) == 0:
+            return pd.DataFrame(columns=["bid", "ask"])
+        df = pd.DataFrame(raw)
+        df.index = pd.DatetimeIndex(server_to_utc(df["time_msc"] / 1000.0,
+                                                  self.broker.server_time), name="ts_utc")
+        return df[["bid", "ask"]]
 
     def quote(self, symbol: str) -> dict | None:
         """Latest bid/ask tick for the spread logger."""

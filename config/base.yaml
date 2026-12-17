@@ -17,6 +17,13 @@ sessions:
   d1_close_tz: "America/New_York"
   d1_close_hour: 17
 
+spread_model:
+  # Hour-of-week profile of the broker's bid/ask spread, built from ticks. Hours are New York
+  # local time so the 17:00 NY rollover and the session opens stay in fixed slots across DST.
+  profile_tz: "America/New_York"
+  high_quantile: 0.9     # reported alongside median/mean; used for the spread-filter check later
+  min_minutes: 30        # hour-of-week cells with fewer observed minutes are flagged as thin
+
 histdata:
   base_url: "https://www.histdata.com"
   # Politeness: minimum seconds between HTTP requests, and retry policy.
@@ -24,7 +31,13 @@ histdata:
   max_retries: 4
   backoff_base_s: 10.0
   timeout_s: 60.0
-  # HistData's FAQ says "EST without DST", but the empirical NFP check (Phase 2, 2026-12-05)
-  # shows timestamps are New York wall-clock time WITH DST (EST/EDT): under fixed UTC-5, summer
-  # release spikes landed exactly +60 min late. See docs/DATA_VALIDATION.md.
-  source_tz: "America/New_York"
+  # HistData's FAQ says "EST without DST". The data disagrees (docs/DATA_FINDINGS.md §1):
+  # - NFP check (2026-12-05): fixed UTC-5 puts summer releases +60 min late -> DST-aware.
+  # - Check vs Fusion MT5, ECB/BoJ/FOMC/US release times and session boundaries in the ~3
+  #   weeks/year when US and EU DST disagree (2026-12-17): stamps are New York time up to
+  #   Nov 2018, and an EU-DST server clock minus 7 h (EET/EEST - 7) from Mar 2019. The switch
+  #   lies between those mismatch windows; the two rules agree everywhere in between.
+  # (stamp + shift_hours) is wall-clock time in tz; `until` is exclusive, on the raw stamp.
+  source_clock:
+    - {tz: "America/New_York", shift_hours: 0, until: "2019-01-01"}
+    - {tz: "Europe/Helsinki", shift_hours: 7}

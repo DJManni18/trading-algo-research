@@ -52,12 +52,39 @@ PEPPER_MT5_PATH=C:\...\terminal64.exe
 
 Code will read these and never log them.
 
-## 5. Caveats we will measure, not assume
+## 5. Data sources and caveats (measured 2026-12-17)
 
-- **Demo spreads can differ from live.** Compare against Dukascopy tick bid/ask and treat demo
-  measurements as indicative.
-- **Tick history depth in MT5 is broker-limited** (often months). Long-run spread profiles will
-  lean on Dukascopy ticks, calibrated to the broker where the two overlap.
-- **Server time offset** (usually GMT+2/+3) is detected empirically from the data in Phase 2,
-  not taken from documentation.
-- **Commission on gold and oil** may differ from FX. It will be checked per symbol.
+**Decision:** long price history comes from **HistData M1** (2010 on). Broker costs and recent
+prices come from the **Fusion MT5 demo** (bars, ticks, symbol specs, live spread log). Dukascopy
+is not used. Pepperstone is added later for the cost comparison only.
+
+What the Fusion demo actually serves (read-only investor login):
+
+| Data | Depth | Used for |
+|---|---|---|
+| M1 bars | ~3 months (from 2026-09-10); "Max bars: Unlimited" is set, so this is the server's limit | timing/price alignment with HistData |
+| H1 bars | real hourly bars from ~2020-07. Before that the "H1" series holds **one bar per day** | DST check over 6 years, possible patch for the Feb–Jul 2023 HistData outage |
+| Ticks (bid/ask) | ~8.5 months (from 2026-03-30) | the spread model (`tradealgo mt5-spreads`, `spread-model`) |
+| Symbol specs | current | sizing, lot step, swaps (`data/specs/fusion.json`) |
+| Live quotes | from now on | `tradealgo log-spreads` (spread behaviour incl. news, demo vs model) |
+
+Caveats:
+
+- **Fusion demo FX ticks quote bid = ask** (zero spread) almost all the time; only the rollover
+  shows a spread. Gold and oil spreads look realistic. So the demo is not a usable FX spread
+  source (`docs/DATA_FINDINGS.md` §5, update 2026-12-17).
+- **The per-bar `spread` column is not a cost estimate.** On Fusion Zero it behaves like the
+  bar's *minimum* spread (EURUSD M1 median 0 points, H1 column 0 before 2022–2024). The spread
+  model uses tick bid/ask instead.
+- **Spreads before 2026-03 are modelled, not observed.** The hour-of-week profile from recent
+  ticks is applied to all history. Older spreads were probably wider. The +50%/+100% cost
+  stress in Phase 5 covers part of this.
+- **Demo spreads can differ from live.** Treat them as indicative. The live spread log and,
+  later, the demo-forward phase check them.
+- **Server time is NY+7** (GMT+2/+3 switching with **US** DST). This was verified against
+  HistData and against ECB/BoJ/FOMC/US release times, including the US/EU DST mismatch weeks
+  (`docs/ALIGNMENT_FUSION.md`).
+- **Symbol names carry a `.r` suffix** on the Zero demo (`EURUSD.r`, `XTIUSD.r`, ...); see
+  `config/brokers/fusion.yaml`.
+- **Commission on gold and oil** may differ from FX. Check it on the first demo fills (Phase 6).
+  Until then, A$4.50 round turn per lot is assumed for all symbols.

@@ -136,7 +136,8 @@ def build_report(
     header = [
         "# Phase 2 — Data validation report (HistData M1)",
         f"Generated {date.today().isoformat()} by `tradealgo validate-data`. "
-        "Source timestamps converted from fixed EST (UTC-5, no DST) to UTC.",
+        "Source timestamps converted to UTC with the two-segment clock in `config/base.yaml` "
+        "(New York time to 2018, EET/EEST - 7 h from 2019; see docs/DATA_FINDINGS.md §1).",
         "**Spreads:** HistData has no bid/ask. Every spread before the broker's MT5 history "
         "window is *modelled* (broker spread profile by instrument, hour and weekday, plus news "
         "widening), not observed. The +50% and +100% cost stress tests in Phase 5 exist partly "

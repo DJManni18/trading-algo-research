@@ -38,3 +38,17 @@ def test_price_offsets_in_pips() -> None:
     b = a + 0.00002   # +0.2 pip
     res = price_offsets(a, b, pip=0.0001)
     assert res["median_pips"] == 0.2 and res["matched_bars"] == 500
+
+
+def test_duplicate_timestamps_are_tolerated():
+    import numpy as np
+    import pandas as pd
+
+    from tradealgo.data.align import best_lag, price_offsets
+
+    idx = pd.date_range("2024-01-02", periods=500, freq="min", tz="UTC")
+    rng = np.random.default_rng(0)
+    a = pd.Series(1.1 + rng.normal(0, 1e-4, 500).cumsum(), index=idx)
+    dup = pd.concat([a, a.iloc[[10]]]).sort_index()  # one repeated timestamp
+    assert best_lag(dup, a, max_lag=5)[0] == 0
+    assert price_offsets(dup, a, 1e-5)["matched_bars"] == 500
