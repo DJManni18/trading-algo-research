@@ -1,0 +1,85 @@
+# Phase 3 gate: backtest engine (2026-12-17)
+
+Status: **built and verified; awaiting user review.** No performance figure has been looked at:
+all real-data runs so far are blind `ENGINE_CHECK` runs (see "Blindness" below).
+
+## What was built
+
+| Component | Module | Key rules |
+|---|---|---|
+| Decision records | `core/decisions.py` | one record per signal; shared `ReasonCode` + plain-English template per code |
+| AUD conversion | `fx/convert.py` | as-of on bar **close** times; USD/JPY chains; int64-ns lookups |
+| Costs | `costs/model.py` | bid data: buys pay spread; slippage market vs stop-type (x2); news hook; total-cost stress; swap stress |
+| Historical swap | `costs/swap.py`, `data/rates.py` | overnight rates + fitted markup; previous-month rates; gold zero-yield (`docs/SWAP_FUSION.md`) |
+| Sizing | `risk/sizing.py` | research (fractional) / realistic (round down, min-lot + margin skips, account needed) |
+| Risk limits | `risk/limits.py` | 2% daily, 3 open, 1 per instrument, 1% net currency (gold = USD), shadow loss pause (`docs/RISK_LIMITS.md`) |
+| Strategy | `strategy/` | causal indicators; D1 joined on close time; edge-triggered breakout; chandelier trail |
+| SimBroker | `broker/sim.py` | next-open fills; stops on bid (long) / ask (short); gap fills at open; SL before TP; swap per 17:00 NY rollover; MFE/MAE/1R; R incl. entry commission |
+| Event engine | `backtest/event.py` | shared multi-instrument timeline; limits + sizing at bar close; order for next open |
+| Metrics | `backtest/metrics.py` | SUCCESS_CRITERIA §3 definitions; cost lines incl. swap separate; blind mode |
+| Experiment log | `experiments/log.py` | row before run; failures kept; variant hash; `variants_used/80`; DB versioned |
+| CLI | `tradealgo backtest`, `swap-model` | runner shared with Phase 5 |
+
+## Verification evidence
+
+- **125 unit tests**, hand-computed values for fills, gaps, costs, swap, sizing, limits, FX.
+- **Lookahead:** truncation test at every signal bar and the bar before it (row k on full history
+  == row k with nothing after bar k); engine perturbation test (scramble the future, the past
+  must not change); D1 timestamp-shift test; D1-invisible-until-close test.
+  *Power check:* three planted leaks were all caught. A first, weaker version of the test caught
+  none of them; it was rewritten (see the test docstring).
+- **Oracle (backtesting.py):** identical trades, prices and P&L per unit on two cases: a gapped
+  market (201 trades, gap fills) and a gapless market with tight stops (585 trades, 149 bars with
+  stop AND target inside; both engines take the stop).
+- **No phantom edge:** on driftless random walks (9,990 trades) the 2R-target hit rate is 0.347,
+  matching discrete-monitoring theory (~0.345).
+- **Cost sanity (blind):** EURUSD H1 costs 2.7% of R per trade (spread 0.8, slippage 1.1,
+  commission 0.8), H4 1.4%: in line with the Phase 1 estimate (~3% H1). Cost stress x1.5 scales
+  costs by exactly 1.5.
+- **Bug found by the tests during optimisation:** pandas can store microseconds; the new FX fast
+  path compared them with nanoseconds and returned future rates. Caught by
+  `test_rate_uses_only_closed_bars`; fixed, regression test added. Real data are ns (not affected).
+
+## Profiling (BACKTESTER_CHOICE §2)
+
+Full H1 run, 5 instruments, 2010-01 to 2024-12 (93k timeline bars, ~4,400 trades): **15 s**
+(95 s before caching the spread hour-of-week and the FX lookup; trades identical). Phase 5
+estimate: 1,000 random-entry runs ≈ 4 h on one core, < 1 h on 12 cores with multiprocessing.
+**Decision: no vectorised fast path** (not needed; avoids a second implementation).
+
+## Blindness
+
+Every run before Phase 5 covers periods that later become walk-forward OOS segments. Looking at
+P&L now and adjusting anything would be data snooping. So `ENGINE_CHECK` runs report only
+counts, skip reasons, cost lines and runtime; `--unblind` is refused for them. The trade files in
+`reports/` contain outcomes and are not to be analysed before the Phase 5 protocol runs.
+
+## Engine-check observations (blind; for review)
+
+1. **USD exposure limit dominates skips:** in the full H1 run 2,002 of 2,093 risk-limit skips are
+   `currency_exposure:USD` (all five instruments carry USD; gold counts as USD as decided). With
+   1.0% cap and 0.5% per trade, at most two same-direction USD positions can be open. This is the
+   approved rule, but it shapes which trades are taken (about 2,000 skipped vs 4,387 taken).
+2. **Realistic mode, gold:** 11.6% of gold entries skipped below min lot (99), median account
+   needed A$6,630 (p90 A$8,251), clustered in 2011, 2020, 2024. FX skips are negligible (≤ 0.3%).
+   Phase 1 expected "most gold trades" to be skipped: H1 3xATR stops are smaller than assumed.
+   Gold's higher 2025-26 price will raise this in the holdout.
+3. **Duplicate signals:** 5,380 fresh breakouts occurred while a position on the same instrument
+   was open (no pyramiding). Expected with edge-triggered breakouts and a trailing exit.
+4. **Gold halt:** 3 gold entries cancelled (`MARKET_CLOSED`): HistData has 2011/2014 bars inside
+   the 17:00-18:00 NY halt where the cost model has no quote; a live order would be rejected too.
+5. Trade frequency ~58 per instrument per year on H1 (HYPOTHESES estimated 24-60): at the high end.
+
+## Deferred (by design)
+
+- HTML report (`backtest/report.py`): Phase 5, when there are unblinded results to show.
+- News multiplier input: Phase 4 supplies `in_news`; the hook is wired and tested.
+- Monte Carlo, DSR, WFO, regimes, random-entry benchmark: Phase 5 (`validation/`).
+- Consecutive-loss threshold for realistic/live: after Phase 5 Monte Carlo.
+
+## Open items for your decision
+
+1. Approve Phase 3 (engine, verification, blindness rule).
+2. Independent review subagent (see below): approve or skip.
+3. Observation 1 (USD exposure cap shaping trade selection): keep as approved, or revisit
+   **now**, before any performance is seen. After Phase 5 starts it cannot change.
