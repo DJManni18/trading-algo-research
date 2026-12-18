@@ -73,10 +73,15 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - Never write code that sends live orders, or point any config at a live account, without the
   user's explicit approval in that session.
 - Never hardcode credentials or print them in logs.
-- At these points, propose using subagents and create them if useful, after checking with me:
-  (1) Phase 2 data download and validation, one per instrument; (2) independent code reviews,
-  e.g. a separate agent checking the backtester for lookahead bias and cost-model errors.
-  Phase 5 parameter sweeps should use in-code multiprocessing, not agents.
+- Subagents (save Pro usage). Only for self-contained, high-volume work whose raw output isn't
+  needed here (log scans, test runs, data validation, code searches, long-doc summaries); never
+  for small tasks, decisions or design. Models: haiku to search/summarise, sonnet to validate or
+  read code, opus only for gate-reviewer and judgment on lookahead, costs or safety. They return
+  a short summary (findings, numbers, paths), never raw output. Reusable agents in
+  `.claude/agents/`: few, no near-duplicates, minimal (read-only) tools, cheapest model; propose
+  recurring ones, show the file, save only with approval. At the start of each phase, say which
+  agents you plan to use and why (the user approves new ones up front). At every gate, propose
+  gate-reviewer and wait. Phase 5 sweeps use in-code multiprocessing, not agents.
 - Blindness: no performance figure for any run before Phase 5 is approved (`--unblind` refused;
   `research.blind_until_phase5`, only the user flips it). See `docs/SUCCESS_CRITERIA.md`.
 - Never read historical git versions of `experiments/experiments.sqlite` or deleted `reports/`

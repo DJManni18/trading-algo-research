@@ -110,10 +110,10 @@ def gaps(
 def outliers(df: pd.DataFrame, k: float = 25.0, window: int = 1440) -> dict[str, pd.DataFrame]:
     """Flag suspicious prices.
 
-    - ``spikes``: a close-to-close move > k × robust scale that reverses by > k × scale in the
+    - ``spikes``: a close-to-close move > k x robust scale that reverses by > k x scale in the
       very next bar (classic bad print).
-    - ``large_moves``: one-bar moves > k × scale that do not reverse (may well be genuine news).
-    - ``wick_spikes``: high or low further than k × scale from both the bar's open and close
+    - ``large_moves``: one-bar moves > k x scale that do not reverse (may well be genuine news).
+    - ``wick_spikes``: high or low further than k x scale from both the bar's open and close
       (a single bad tick inside a bar).
     The robust scale is the rolling median of |log return| over ``window`` bars.
     """
