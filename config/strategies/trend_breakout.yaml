@@ -7,3 +7,10 @@ filter_tf: D1
 params: {trend_lookback: 100, breakout_bars: 48, atr_mult: 3.0}
 # Fixed, not tuned (not part of the variant budget).
 fixed: {atr_period: 14}
+# Pre-registered grid per entry TF: an exact copy of docs/HYPOTHESES.md (declared ad21f80,
+# FROZEN 2026-12-18). The runner refuses any parameter value outside it, so a run can never
+# log an off-grid variant by accident (added 2026-12-18 after one did: --tf H4 kept the H1
+# breakout_bars default of 48).
+grid:
+  H1: {trend_lookback: [50, 100, 200], breakout_bars: [24, 48, 96], atr_mult: [2.0, 3.0, 4.0]}
+  H4: {trend_lookback: [50, 100, 200], breakout_bars: [6, 12, 24], atr_mult: [2.0, 3.0, 4.0]}

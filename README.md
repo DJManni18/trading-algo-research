@@ -4,7 +4,7 @@ Research system for one question: is there a real, robust edge in a simple trend
 EURUSD, GBPUSD, USDJPY, AUDUSD and XAUUSD, after realistic costs? It is built in phases, research
 first. Nothing trades live. See `CLAUDE.md` for the rules and `docs/` for each phase.
 
-- Python 3.11, `pip install -e .`, tests: `python -m pytest python/tests`
+- Python 3.11, `pip install -e python`, tests: `python -m pytest python/tests`
 - Config: `config/*.yaml` (no parameters in code)
 - Data: `data/` (downloaded and derived; **not in git**)
 

@@ -92,15 +92,70 @@ BoJ 2011-03-14 was the scheduled meeting shortened to one day after the earthqua
 verified against official lists (FOMC, BoJ) or meeting frequency (ECB, BoE, RBA, data releases).
 Times come from official rules, confirmed by the archive's own timed rows.
 
-## Open points
+## Decisions on the open points (user, 2026-12-18)
 
-1. **BoJ has no fixed announcement time.** Over 173 timed decisions the median is 12:25 JST
-   (5th–95th percentile 11:41–13:58). A live filter cannot know the minute in advance. Proposal:
-   treat the decision as an 11:00–14:00 JST window, so with ±30 min the blackout is 10:30–14:30 JST.
-   That window covers 96.5% of historical releases; the misses are 2008–2012 or emergency meetings.
-2. **Holdout gap.** The archive ends 2025-04-07. The holdout (2025-01-01 to 2026-11-30) needs
-   2025-04 to 2026-11 from the official 2025/26 calendars (FOMC and BoJ are already parsed to
-   2026). This is not needed before Phase 5's end; it is proposed as a holdout blocker.
-3. **Live consistency.** The live ForexFactory feed labels impact its own way. The live filter
-   should match the same fixed core list by event name, not ForexFactory's "High" label, so that
-   backtest and live block the same events.
+1. **BoJ window.** Each decision is treated as an 11:00-14:00 JST window, so the blackout runs
+   10:30-14:30 JST and the news cost window 10:55-14:15 JST. Backtest and live use the identical
+   window (`config/news.yaml`; live windows come from the same rule, not from the feed's time).
+   Coverage over the 173 timed decisions in the archive (2007-2025):
+
+   | Range | Releases inside |
+   |---|---|
+   | 11:00-14:00 window itself | 164 / 173 (94.8%) |
+   | 10:30-14:30 blackout | **167 / 173 (96.5%)** |
+
+   The six outside the blackout: 2008-10-14 21:38 (emergency), 2008-12-02 14:34 and
+   2009-12-01 15:38 (extraordinary meetings), **2011-03-14 14:48** (scheduled meeting shortened
+   after the earthquake: kept), **2012-10-30 14:46** (scheduled), 2020-05-22 10:00 (unscheduled:
+   excluded anyway). Inside the research period (2010-2024), only the two scheduled meetings in
+   bold are missed. Three more fall inside the blackout but outside the window (2008-12-19
+   14:05, 2012-03-13 14:07, 2020-03-16 14:06): for those, entries are blocked but the cost
+   window (to 14:15) only partly covers the release.
+2. **Holdout gap.** "News calendar 2025-04-08 to 2026-11-30" is a holdout blocker
+   (`history.holdout_open_blockers`). The runner also refuses any run whose data go past the
+   calendar's coverage (currently 2025-04-07). **When we get there**, I will give the user a
+   short checklist of official calendar pages to open in a browser and save into
+   `data/news/raw/official/` for parsing: ECB, BoE, ONS (UK CPI), RBA, BLS (payrolls and CPI)
+   and ABS (CPI, labour force). ONS is needed too, for UK CPI. FOMC and BoJ parse automatically.
+   Each event then gets an `official_file` in `config/news.yaml` that extends it past the
+   archive.
+3. **Live filter.** It matches the same fixed list by (currency, title) through the alias table
+   in `config/news.yaml`. Tested: aliases are unique per currency, so the JPY and EUR
+   "Monetary Policy Statement" rows go to the right events. Safety nets:
+   - **MISSING_IN_FEED** (alert): the official schedule expects a core event this week, but
+     the feed doesn't have it. The blackout is still applied from the schedule.
+   - **NO_SCHEDULE** (alert): no official schedule is loaded for an event this week, so the
+     check cannot run. Until the official calendars are loaded, this fires every week for every
+     event except FOMC (see the live check below).
+   - **NOT_ON_LIST** (warning, logged, never blocks): a high-impact feed row for a mapped currency
+     that is not on the list and not inside a core event's blackout. Rows inside one (press
+     conferences, vote splits, unemployment rate next to employment) are logged as
+     **COMPANION** at info level.
+   - Also **TIME_MISMATCH** (the feed time is outside the rule window by more than 5 min; the
+     live window is widened to include it) and **UNSCHEDULED_IN_FEED** (a core event on a date
+     the schedule lacks; it is blocked anyway).
+   Alerts are returned and logged by `tradealgo news-live` (exit code 1 on any alert). Sending
+   them to Telegram, and blocking on a stale feed, are Phase 6.
+4. **Licensing.** The archive and every file derived from it (`data/news/calendar.parquet`, the
+   live cache) stay gitignored under `data/`. The README's licensing section says so, in case
+   the repo is ever made public.
+
+## Live check on 2026-12-18 (week 14-20 Dec)
+
+`tradealgo news-live` (one cached request) matched 5 core events by name: UK CPI, AU labour
+force, BoE, ECB and BoJ. Each got its rule window; the BoJ's feed time (12:30 JST, tentative)
+fell inside its window. Nine NO_SCHEDULE alerts were raised: every archive-based event, plus
+BoJ (official list loaded only to 2025). Drift log: US PPI, Core PPI, Retail Sales, Core Retail
+Sales, GBP Unemployment Rate and the BOJ Press Conference (15:30 JST, after the blackout) are
+high impact on ForexFactory but not on the list. Logged as COMPANION: ECB Press Conference, MPC
+votes, BoE summary, AU unemployment rate.
+
+## Open points (for the Phase 4 gate)
+
+1. **Australian CPI.** The ABS moved to a complete monthly CPI in late 2025. The fixed list has
+   the quarterly CPI ("CPI q/q"). Whether a quarterly release still exists in 2026, and whether
+   the monthly one should count, matters only for the holdout and live. Decide when the official
+   calendars are loaded; the MISSING_IN_FEED / NOT_ON_LIST nets will show what the feed lists.
+2. **Non-core high-impact events.** US PPI and retail sales, and UK unemployment, are high impact
+   on ForexFactory and not on the list. The list was fixed before any result. Changing it is
+   the user's call, and only before Phase 5.

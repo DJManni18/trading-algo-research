@@ -230,6 +230,15 @@ class StrategyCfg(_Strict):
     filter_tf: Literal["D1"]
     params: dict[str, float | int]
     fixed: dict[str, float | int] = {}
+    grid: dict[str, dict[str, list[float | int]]] = {}   # pre-registered values per entry TF
+
+    def off_grid(self) -> list[str]:
+        """Parameters whose value is not in the pre-registered grid for ``entry_tf``."""
+        g = self.grid.get(self.entry_tf)
+        if g is None:
+            return [f"no grid for {self.entry_tf}"]
+        return [f"{k}={v} (grid {g.get(k)})" for k, v in self.params.items()
+                if v not in g.get(k, [])]
 
 
 def load_strategy(name: str, config_dir: Path = CONFIG_DIR) -> StrategyCfg:

@@ -131,6 +131,10 @@ def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
     if not blind and base.research.blind_until_phase5:
         raise BlindnessError("performance is hidden until Phase 5 is approved "
                              "(config/base.yaml research.blind_until_phase5)")
+    bad = spec.strategy.off_grid()
+    if bad:
+        raise ValueError("refused: parameters outside the pre-registered grid (docs/HYPOTHESES.md"
+                         "): " + "; ".join(bad) + ". For H4 pass e.g. --set breakout_bars=12.")
     risk = base.risk.model_copy(update={"friday_cutoff_ny_hour": spec.friday_cutoff_ny_hour})
     ctx = load_context(base, broker, spec)
     starts = [d.entry.index[0] for d in ctx["data"].values()]
