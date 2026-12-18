@@ -129,3 +129,12 @@ def test_ma_cross_reverses_at_the_next_d1_open() -> None:
         assert h1[h1.searchsorted(c)] == x.exit_time
     # entries only on D1 closes, never mid-day
     assert set(t.signal_time) <= d1_closes
+
+
+def test_a_none_leg_ends_new_entries_but_manages_open_positions() -> None:
+    mk = _markets()
+    stop = pd.Timestamp("2021-08-01", tz="UTC")
+    r = run_legs(legs=[Leg(TrendBreakout(20, 24, 3.0))], schedule=[(T0, 0), (stop, None)],
+                 data=_data(mk), **_kw())
+    assert (pd.to_datetime(r.decisions.signal_time_utc) < stop).all()
+    assert (r.trades.exit_reason != "END_OF_DATA").all() or (r.trades.exit_time > stop).any()

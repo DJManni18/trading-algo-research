@@ -113,6 +113,13 @@ class ExperimentLog:
         with self._con() as c:
             return int(c.execute(q, tuple(where.values())).fetchone()[0])
 
+    def variants(self) -> list[tuple[str, dict[str, Any]]]:
+        """Distinct variants logged: (hypothesis, variant) pairs (DSR trial list)."""
+        with self._con() as c:
+            rows = c.execute("SELECT hypothesis, variant_json FROM runs GROUP BY variant_hash "
+                             "ORDER BY MIN(started_utc)").fetchall()
+        return [(h, json.loads(v)) for h, v in rows]
+
     def variants_used(self) -> int:
         with self._con() as c:
             return int(c.execute("SELECT COUNT(DISTINCT variant_hash) FROM runs").fetchone()[0])

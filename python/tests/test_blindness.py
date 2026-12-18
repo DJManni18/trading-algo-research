@@ -83,3 +83,17 @@ def test_blind_decision_files_hold_no_equity_derived_values() -> None:
     assert out["values"].iloc[3] == d["values"].iloc[3]
     assert list(out["explanation"]) == list(d["reason_code"])
     assert d["values"].iloc[0]["risk_aud"] == 25.4        # input untouched
+
+
+def test_full_validation_is_refused_while_blind(monkeypatch) -> None:
+    """Phase 5: `tradealgo validate` computes outcomes; refused before any data is loaded."""
+    from tradealgo import cli
+    from tradealgo.validation import pipeline
+
+    assert load_base().research.blind_until_phase5, "test assumes the blind flag is set"
+
+    def boom(*a, **k):
+        raise AssertionError("data must not be loaded while blind")
+
+    monkeypatch.setattr(pipeline, "load_real_context", boom)
+    assert cli.main(["validate"]) == 2

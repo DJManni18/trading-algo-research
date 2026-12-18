@@ -271,6 +271,66 @@ def _cmd_spread_model(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_validate(args: argparse.Namespace) -> int:
+    """Phase 5 walk-forward validation (docs/VALIDATION_PROTOCOL.md). The full run computes and
+    shows outcomes, so it is refused while research.blind_until_phase5 is true. ``--smoke``
+    runs the same chain on the two grid centres with few random/MC runs, and prints only
+    diagnostics (timing, counts): allowed while blind, to catch real-data crashes early."""
+    import json
+    from datetime import UTC, datetime
+
+    from tradealgo.backtest.runner import EXPERIMENT_DB
+    from tradealgo.config import REPO_ROOT, load_base, load_instruments, load_strategy
+    from tradealgo.experiments.log import ExperimentLog
+    from tradealgo.validation import pipeline as pl
+    from tradealgo.validation import report
+    from tradealgo.validation import run as vr
+
+    base = load_base()
+    if not args.smoke and base.research.blind_until_phase5:
+        logging.error("refused: the full validation shows outcomes, and research."
+                      "blind_until_phase5 is true (only the user flips it). Use --smoke for a "
+                      "blind mechanics check.")
+        return 2
+    vc = pl.load_vcfg()
+    grid = load_strategy("trend_breakout").grid
+    instruments = list(load_instruments().traded)
+    elog = ExperimentLog(EXPERIMENT_DB, REPO_ROOT)
+    workers = args.workers if args.workers is not None else int(vc["workers"])
+    if args.smoke:
+        grid = {tf: {k: [v[len(v) // 2]] for k, v in g.items()} for tf, g in grid.items()}
+    ctx = pl.load_real_context(args.broker)
+    out = vr.run_validation(
+        ctx=ctx, vc=vc, grid=grid, instruments=instruments,
+        runner=lambda cfgs: pl.run_many(cfgs, workers, broker_name=args.broker),
+        stress_ctx=lambda k: pl.load_real_context(args.broker, cost_stress=k),
+        elog=None if args.smoke else elog, parallel=True, workers=workers,
+        random_runs=5 if args.smoke else None, mc_runs=100 if args.smoke else None)
+    if args.smoke:
+        summary = vr.blind_summary(out)
+        rid = elog.start(hypothesis="SMOKE", timeframe="WF",
+                         variant={"smoke": "phase5 pipeline mechanics, blind"},
+                         config={"grid": grid}, data_start=None, data_end=None,
+                         sample="SMOKE_BLIND", cost_model=f"{args.broker} x1.0",
+                         sizing_mode="research", notes="blind: diagnostics only")
+        elog.finish(rid, summary)
+        print(json.dumps(summary, indent=2, default=str))
+        return 0
+    stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%S}"
+    out_dir = base.paths.resolve().reports_dir / "phase5" / stamp
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fr = out.pop("_frames")
+    fr["trades"].to_parquet(out_dir / "oos_trades.parquet")
+    fr["equity"].to_frame().to_parquet(out_dir / "oos_equity.parquet")
+    (out_dir / "results.json").write_text(json.dumps(out, indent=2, default=str), "utf-8")
+    out["_frames"] = fr
+    (out_dir / "report.html").write_text(report.render(out), "utf-8")
+    print(f"OOS verdict: {out['verdict_oos']}   tripwires: "
+          f"{[k for k, v in out['tripwires'].items() if v is True]}")
+    print(f"report: {out_dir / 'report.html'}")
+    return 0
+
+
 def _cmd_backtest(args: argparse.Namespace) -> int:
     """Run one backtest from stored data. Blind by default (no performance figures)."""
     import json
@@ -746,6 +806,12 @@ def main(argv: list[str] | None = None) -> int:
     cm = sub.add_parser("cost-model", help="modelled spread table + COSTS report (offline)")
     cm.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     cm.set_defaults(func=_cmd_cost_model)
+    va = sub.add_parser("validate", help="Phase 5 walk-forward validation (refused while "
+                        "blind; --smoke = blind mechanics check)")
+    va.add_argument("--smoke", action="store_true")
+    va.add_argument("--broker", default="fusion", choices=["fusion"])
+    va.add_argument("--workers", type=int, default=None)
+    va.set_defaults(func=_cmd_validate)
     bt = sub.add_parser("backtest", help="run a backtest from stored data (blind by default)")
     bt.add_argument("--strategy", default="trend_breakout")
     bt.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])

@@ -122,9 +122,15 @@ def run_cfg(ctx: Context, c: wf.Cfg, mode: Mode = "research") -> Result:
     return run_legs_ctx(ctx, [leg(c, ctx.cutoff_hour)], [(ctx.warmup_end, 0)], mode)
 
 
+def daily(equity: pd.Series) -> pd.Series:
+    """End-of-FX-day equity with a DatetimeIndex of FX dates (what walkforward expects)."""
+    d = daily_equity(equity, NY)
+    d.index = pd.DatetimeIndex(pd.to_datetime(d.index))
+    return d
+
+
 def to_run(res: Result) -> wf.Run:
-    daily = daily_equity(res.equity, NY)
-    daily.index = pd.DatetimeIndex(pd.to_datetime(daily.index))
+    daily_eq = daily(res.equity)
     t = res.trades
     if t.empty:
         ent = pd.DataFrame({"instrument": pd.Series(dtype=str),
@@ -132,7 +138,7 @@ def to_run(res: Result) -> wf.Run:
     else:
         ent = pd.DataFrame({"instrument": t["instrument"].to_numpy(),
                             "date": fx_date(t["signal_time"])})
-    return wf.Run(daily, ent)
+    return wf.Run(daily_eq, ent)
 
 
 _CTX: Context | None = None
@@ -206,7 +212,9 @@ def stitched(ctx: Context, picks: list[wf.Pick], mode: Mode = "research") -> Res
     oos = picks
     cfgs = list(dict.fromkeys(p.cfg for p in oos))
     legs = [leg(c, ctx.cutoff_hour) for c in cfgs]
-    sched = [(p.window.oos_start, cfgs.index(p.cfg)) for p in oos]
+    sched: list[tuple[pd.Timestamp, int | None]] = [(p.window.oos_start, cfgs.index(p.cfg))
+                                                    for p in oos]
+    sched.append((oos[-1].window.oos_end, None))       # no new entries after the last OOS year
     return run_legs_ctx(ctx, legs, sched, mode, run_id="oos_stitched")
 
 

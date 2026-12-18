@@ -132,12 +132,13 @@ def prepare_leg(leg: Leg, d: InstrumentData, tf: pd.Timedelta) -> pd.DataFrame:
     return map_rows(leg.strategy.prepare(bars, d.filt), bars, d.entry.index, tf)
 
 
-def run_legs(*, legs: list[Leg], schedule: list[tuple[pd.Timestamp, int]],
+def run_legs(*, legs: list[Leg], schedule: list[tuple[pd.Timestamp, int | None]],
              data: dict[str, InstrumentData], specs: dict[str, SymbolSpec], costs: CostModel,
              fx: AudConverter, risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
              tf: pd.Timedelta = H1, news: NewsCalendar | None = None) -> Result:
     """One account on the ``tf`` timeline; ``schedule`` = sorted (signal time from, leg index).
-    Signals before the first schedule entry are not generated (warm-up)."""
+    Signals before the first schedule entry are not generated (warm-up); a ``None`` leg ends
+    new entries from then on (open positions are still managed)."""
     t0 = time.perf_counter()
     if any(lg.news_filter for lg in legs) and news is None:
         raise ValueError("a leg uses the news filter but no calendar was given")
