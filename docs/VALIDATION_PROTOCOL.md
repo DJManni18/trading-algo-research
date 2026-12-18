@@ -1,8 +1,7 @@
 # Phase 5 validation protocol
 
-Status: **DRAFT for user approval** (2026-12-18). Written while still blind: no performance figure
-of any run exists for the user or the agent. Once approved, this protocol is frozen like
-`docs/SUCCESS_CRITERIA.md`. Changing it after any Phase 5 result exists is not allowed. A
+Status: **FROZEN 2026-12-18** (user-approved with amendments, while still blind: no performance
+figure of any run exists for the user or the agent). Frozen like `docs/SUCCESS_CRITERIA.md`. Changing it after any Phase 5 result exists is not allowed. A
 fix for a demonstrable code defect is allowed: it is shown by a test that does not depend on
 results, everything is rerun, and both runs are recorded.
 
@@ -106,12 +105,15 @@ All of these are decided from that window's IS data only, in a fixed order:
 2. **Add-ons, on the picked configuration only:** two extra continuous runs, pick + news filter
    and pick + Friday cutoff. Each is scored with the unsmoothed IS Sharpe of the same window (an
    add-on run exists only for the picked point, so it has no neighbours).
-   - An add-on is adopted only if it raises IS Sharpe by at least **+0.10** over the pick
-     without it, and still meets the floor.
+   - An add-on is adopted only if **both** hold: it raises IS Sharpe by at least **+0.10** over
+     the pick without it, **and** the improvement is positive in at least **3 of the 4** IS
+     calendar years (each year's Sharpe of daily returns, add-on vs without; window 1 counts
+     its partial first year as one of its 4). It must also still meet the floor.
    - If both qualify, only the one with the larger gain is adopted. At most one add-on per window.
    - Reasons: fewer rules are preferred. The two add-on runs differ from the base run in only a
      few percent of trades, so their paired difference is far less noisy than the 0.5 standard
-     error of a single 4-year Sharpe. 0.10 is a deliberate bias towards "off". Allowing only
+     error of a single 4-year Sharpe. 0.10 is a deliberate bias towards "off". The 3-of-4-years
+     condition (user amendment) stops one lucky year from carrying the decision. Allowing only
      one add-on keeps the variant count bounded (§8).
 3. **Applied in the OOS year:** new entries dated in OOS year Y use window Y's final
    configuration (timeframe, parameters, add-on). That year's IS data are 4 years older than Y
@@ -169,7 +171,8 @@ All of these are decided from that window's IS data only, in a fixed order:
   - Initial stop 3 x ATR(14, D1) for sizing at 0.5% risk. Exit on the opposite cross (reversing)
     or the stop. After a stop, stay flat until the next cross.
   - Same instruments, costs, swap, risk limits and research mode, on 2014-2024 OOS dates. No
-    parameter is chosen from results.
+    parameter is chosen from results. Its trade count is reported alongside its results
+    (user amendment: a slow crossover trades rarely, so its figures are noisy).
 - **Buy-and-hold gold:** long XAUUSD from the first bar of 2014 to the last bar of 2024, at a
   constant 1x notional (unleveraged), in AUD, with entry and exit spread and historical swap.
   It reports return, CAGR, volatility, Sharpe and max drawdown.
@@ -207,15 +210,15 @@ All of these are decided from that window's IS data only, in a fixed order:
 
 ## 8. Variant budget
 
-At this point 6 of 80 variants are logged. The full grid adds 52 new variants (the two centre
-points are already logged), making 58. Add-on runs add at most 2 per distinct picked
-configuration, and the centre points' news-filter variants are already logged. Worst case:
-every one of the 12 windows (11 OOS plus the holdout window) picks a different point, which
-adds 24 and gives 82, two over the budget. In that case the existing rule applies: a written
-justification in `docs/HYPOTHESES.md` before those runs, with the DSR counting all of them.
-Adjacent windows usually share a pick, so the expected total is well below 80. If a fix in
-step 2 or 3 forces a strategy-logic change, it draws from the reserve and is justified in
-`docs/HYPOTHESES.md` before the runs, under the existing rule.
+At this point 6 variants are logged. The full grid adds 52 new variants (the two centre points
+are already logged), making 58. Add-on runs add at most 2 per distinct picked configuration.
+Worst case: all 12 windows (11 OOS plus the holdout window) pick different points, adding 24
+and giving 82.
+
+**Budget raised from 80 to 90 on 2026-12-18 (user decision, before any results; recorded in
+`docs/HYPOTHESES.md` and the SUCCESS_CRITERIA changelog).** The walk-forward add-on tests can add up to 24 variants (2 per window, 12 windows including the holdout window); worst case 82. Budget raised to 90 before any results exist. The deflated Sharpe uses the true trial count regardless. No further budget changes after
+this. If a fix forces a strategy-logic change, it draws from the reserve and is justified in
+`docs/HYPOTHESES.md` before the runs.
 
 ## 9. Commitments (to approve before unblinding)
 

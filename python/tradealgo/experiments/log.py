@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS runs (
     notes TEXT
 );
 """
-VARIANT_BUDGET = 80
+VARIANT_BUDGET = 90  # raised from 80 on 2026-12-18 (docs/HYPOTHESES.md)
 
 
 def _hash(obj: Any) -> str:

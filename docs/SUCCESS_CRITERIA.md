@@ -130,3 +130,7 @@ implies triggers a lookahead/bug investigation **before** any verdict.
   engine-check run also stored the maximum losing streak and shadow-pause count, also seen only
   by the agent. All these fields are redacted from `experiments/experiments.sqlite`; the six
   run folders in `reports/` were deleted. Details: `docs/PHASE3_GATE.md`.
+- 2026-12-18 (Phase 5 protocol approval; user-approved; still blind, no performance figure
+  exists; no threshold or definition changed): variant budget in `docs/HYPOTHESES.md` raised
+  from 80 to 90. The walk-forward add-on tests can add up to 24 variants (2 per window, 12 windows including the holdout window); worst case 82. Budget raised to 90 before any results exist. The deflated Sharpe uses the true trial count regardless. Measurement procedure for these criteria: `docs/VALIDATION_PROTOCOL.md`
+  (frozen 2026-12-18).

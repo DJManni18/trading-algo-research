@@ -129,6 +129,10 @@ after filters.
 since they were declared in commit `ad21f80` (Phase 1 approval, 2026-12-05). They do not change
 from here on; exceeding the budget follows the written-justification rule below.
 
+**Budget raised from 80 to 90 (2026-12-18, user decision, Phase 5 protocol approval; still
+blind, no performance figure exists).** The walk-forward add-on tests can add up to 24 variants (2 per window, 12 windows including the holdout window); worst case 82. Budget raised to 90 before any results exist. The deflated Sharpe uses the true trial count regardless. The grid itself is unchanged. The extra 10 variants
+go to the reserve. No further budget changes after this.
+
 A *variant* is a distinct strategy configuration (config hash, excluding cost-model and
 sizing-mode fields). Re-running an identical config, for example after a bug fix, is a new *run*
 but not a new variant. The bug fix itself is recorded in the run notes.
@@ -138,7 +142,7 @@ but not a new variant. The bug fix itself is recorded in the run notes.
 | H1 core grid | 54 | `trend_lookback` ∈ {50, 100, 200} D1 × `breakout_bars` ∈ {3 values per TF} × `atr_mult` ∈ {2, 3, 4} × 2 entry TFs. Breakout values: H1 {24, 48, 96} bars; H4 {6, 12, 24} bars (≈1, 2, 4 days in both cases). |
 | H1 add-ons | 6 | news filter on/off (Phase 4), Friday cutoff on/off, ±1 refinement on the chosen config |
 | Reserve | 20 | unplanned fixes to strategy logic, or partial use if H2/H3 is activated |
-| **Total budget** | **80** | |
+| **Total budget** | **90** (raised from 80 on 2026-12-18; see below) | |
 
 Rules:
 - Walk-forward re-optimisation picks from the same 27-point grid per TF, so it adds no variants.
