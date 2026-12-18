@@ -1,0 +1,113 @@
+"""Phase 5 pipeline on synthetic markets: no IS leakage, stitched schedule, variant identity."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import pytest
+from helpers import EUR, GBP, d1_from_h1, flat_costs, flat_fx, random_market
+from test_lookahead import _scramble_after
+
+from tradealgo.backtest.event import InstrumentData
+from tradealgo.backtest.runner import RunSpec
+from tradealgo.config import load_base, load_news, load_strategy
+from tradealgo.data.resample import resample
+from tradealgo.news.calendar import NewsCalendar
+from tradealgo.validation import pipeline as pl
+from tradealgo.validation import walkforward as wf
+
+GRID = {"H1": {"trend_lookback": [20, 40], "breakout_bars": [24], "atr_mult": [2.0, 3.0]},
+        "H4": {"trend_lookback": [20, 40], "breakout_bars": [6], "atr_mult": [2.0, 3.0]}}
+VC = pl.load_vcfg() | {
+    "walk_forward": {"first_oos_year": 2011, "last_oos_year": 2012, "is_years": 1,
+                     "holdout_window": {"is_years": [2012, 2012], "oos": ["2013-01-01",
+                                                                         "2013-03-31"]}},
+}
+VC["selection"] = VC["selection"] | {"min_trades_total": 6, "min_trades_per_instrument": 2}
+INST = ["EURUSD", "GBPUSD"]
+
+
+def _ctx(h1s: dict[str, pd.DataFrame]) -> pl.Context:
+    data = {}
+    for n, h1 in h1s.items():
+        d1 = d1_from_h1(h1)
+        data[n] = InstrumentData(h1, d1, n[:3], n[3:], "fx",
+                                 by_tf={pl.TF["H4"]: resample(h1[["open", "high", "low",
+                                                                  "close"]], "H4"),
+                                        pl.TF["D1"]: d1})
+    risk = load_base().risk.model_copy(update={"friday_cutoff_ny_hour": None})
+    # one synthetic USD release every Wednesday 13:30 UTC (blocks both pairs)
+    days = pd.date_range("2010-01-06 13:30", "2014-12-31", freq="7D", tz="UTC")
+    ev = pd.DataFrame({"event": "x", "name": "x", "currency": "USD", "local_date": days.date,
+                       "start_utc": days, "end_utc": days})
+    cal = NewsCalendar(ev, load_news().event_map, (30, 30), (5, 15), date(2030, 1, 1))
+    return pl.Context(data, {"EURUSD": EUR, "GBPUSD": GBP}, flat_costs(), flat_fx(), cal,
+                      risk, pl.warmup_end(data, 40), 12)
+
+
+@pytest.fixture(scope="module")
+def market() -> dict[str, pd.DataFrame]:
+    return {"EURUSD": random_market(21, start="2010-01-04", days=1110)[0],
+            "GBPUSD": random_market(22, start="2010-01-04", days=1110)[0]}
+
+
+def _wf(ctx: pl.Context):
+    VC["add_ons"] = VC["add_ons"] | {"min_sharpe_gain": -99.0, "min_positive_years": 0}
+    return pl.walk_forward(VC, GRID, INST, ctx.warmup_end,
+                           lambda cfgs: pl.run_many(cfgs, 1, ctx=ctx))
+
+
+def test_scrambling_prices_after_the_is_end_changes_no_is_score(market) -> None:
+    """Protocol §7 step 2: no IS score may change when OOS-period prices are replaced."""
+    ctx = _ctx(market)
+    w1 = pl.windows(VC, ctx.warmup_end)[0]
+    cut = pd.Timestamp(f"{w1.is_end:%Y-%m-%d} 17:00", tz="America/New_York").tz_convert("UTC")
+    scr = _ctx({n: _scramble_after(h, cut, 5 + i) for i, (n, h) in enumerate(market.items())})
+    pts = wf.grid_points(GRID, ["H1", "H4"])
+    ra = {c: r for c, (r, _) in pl.run_many(pts, 1, ctx=ctx).items()}
+    rb = {c: r for c, (r, _) in pl.run_many(pts, 1, ctx=scr).items()}
+    a = wf.select(ra, w1, GRID, INST, VC["selection"])
+    b = wf.select(rb, w1, GRID, INST, VC["selection"])
+    assert a.cfg == b.cfg
+    for c in pts:
+        assert a.scores[c]["sharpe"] == b.scores[c]["sharpe"], c
+        assert a.scores[c]["entries"] == b.scores[c]["entries"], c
+    # power: the scramble does change the runs after the cut
+    assert any(not ra[c].daily.equals(rb[c].daily) for c in pts)
+
+
+def test_stitched_account_follows_the_yearly_picks(market) -> None:
+    ctx = _ctx(market)
+    picks, runs, _ = _wf(ctx)
+    assert len(picks) == 3                                  # 2 OOS windows + holdout window
+    assert all(p.add_ons["adopted"]["name"] is not None for p in picks)  # forced on (gain -99)
+    res = pl.stitched(ctx, picks[:-1])
+    t = res.trades
+    assert not t.empty and (t.signal_time >= picks[0].window.oos_start).all()
+    labels = [lg for lg in dict.fromkeys(p.cfg for p in picks[:-1])]
+    for p in picks[:-1]:
+        inyr = t[(t.signal_time >= p.window.oos_start) & (t.signal_time < p.window.oos_end)]
+        assert (inyr["leg"] == labels.index(p.cfg)).all()
+    # every add-on run the picks needed was made
+    for p in picks:
+        assert all(c in runs for c in (p.cfg.base,))
+
+
+def test_variant_identity_matches_phase3_and_phase4_runs() -> None:
+    s = load_strategy("trend_breakout").model_copy(update={
+        "entry_tf": "H4", "params": {"trend_lookback": 100, "breakout_bars": 12,
+                                     "atr_mult": 3.0}})
+    assert pl.variant(wf.Cfg("H4", 100, 12, 3.0), 12) == RunSpec(s).variant()
+    assert pl.variant(wf.Cfg("H4", 100, 12, 3.0, news_filter=True), 12) == RunSpec(
+        s, news_filter=True).variant()
+    v = pl.variant(wf.Cfg("H1", 50, 24, 2.0, friday_cutoff=True), 12)
+    assert v["friday_cutoff_ny_hour"] == 12
+    assert pl.cfg_from_variant(v) == wf.Cfg("H1", 50, 24, 2.0, friday_cutoff=True)
+
+
+def test_warmup_is_common_to_every_configuration(market) -> None:
+    ctx = _ctx(market)
+    r = {c: pl.run_cfg(ctx, c) for c in (wf.Cfg("H1", 20, 24, 2.0), wf.Cfg("H4", 40, 12, 3.0))}
+    for res in r.values():
+        assert (res.trades.signal_time >= ctx.warmup_end).all()
