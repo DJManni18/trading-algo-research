@@ -30,8 +30,11 @@ def test_blind_summary_has_no_performance_fields() -> None:
               "sharpe_daily", "pnl_lines_aud", "by_instrument"}
     assert not hidden & set(s)
     assert s["costs"]["spread_per_trade_R"] == pytest.approx(1 / 25)
+    # swap grows with nights held: a holding-time proxy, hidden when blind (gate review)
+    assert "swap_per_trade_R" not in s["costs"]
     full = summarize(t, pd.DataFrame(), eq, {"seconds": 1.0}, blind=False)
     assert full["pnl_lines_aud"]["swap"] == pytest.approx(-0.1)
+    assert full["costs"]["swap_per_trade_R"] == pytest.approx(-0.1 / 25)
 
 
 def _trades(reasons: list[str], nets: list[float]) -> pd.DataFrame:

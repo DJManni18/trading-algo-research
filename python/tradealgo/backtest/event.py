@@ -12,8 +12,9 @@ Timeline per entry-bar open time T (bar covers [T, T+tf)):
 
 News filter (Phase 4, optional variant): a signal whose entry time C (= the next bar's open) is
 inside a scheduled release's blackout for that instrument is SKIPPED with NEWS_BLACKOUT before
-the risk checks, so it uses no exposure. Open positions are untouched (no tightening, no
-flattening).
+the risk checks, so it uses no exposure. If a data gap pushes the actual fill later, the fill
+time is checked again (CANCELLED, NEWS_BLACKOUT). Open positions are untouched (no tightening,
+no flattening).
 
 Competing signals: an earlier bar close always wins (its order is already pending or filled
 and counts toward exposure); at the same bar close the instrument earlier in
@@ -133,8 +134,15 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
             _, o, h, lo, _ = arr[n]
             if n in pending:
                 order, rec = pending.pop(n)
-                p = broker.fill_entry(order, t, o[i])
-                if p is None:
+                # After a data gap the fill comes later than the signal's bar close: re-check
+                # the blackout at the actual entry time (gate review 2026-12-18).
+                late = news.blackout(n, t) if news is not None else None
+                p = None if late is not None else broker.fill_entry(order, t, o[i])
+                if late is not None:
+                    decisions.remove(rec)
+                    record(order.signal_time, n, _SigView(order), Status.CANCELLED,
+                           ReasonCode.NEWS_BLACKOUT, late)
+                elif p is None:
                     decisions.remove(rec)
                     record(order.signal_time, n, _SigView(order), Status.CANCELLED,
                            ReasonCode.MARKET_CLOSED, {"symbol": n})

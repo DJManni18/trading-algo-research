@@ -6,6 +6,7 @@ import json
 from datetime import date
 
 import pandas as pd
+import pytest
 
 from tradealgo.config import load_news
 from tradealgo.news.calendar import release_window
@@ -123,3 +124,40 @@ def test_fetch_is_cached_and_rate_limited(tmp_path) -> None:
     assert calls[0] == CFG.live.user_agent
     fetch_feed(CFG, tmp_path, now=1000.0 + CFG.live.min_interval_s + 1, opener=opener)
     assert len(calls) == 2
+
+
+def test_feed_date_one_day_off_never_removes_the_scheduled_blackout() -> None:
+    """Gate review 2026-12-18 (HIGH): a feed row one local day off the schedule used to count as
+    'seen' via the +-1 day match, so the scheduled date got no window and no alert."""
+    boj = parse_feed([_row("BOJ Policy Rate", "JPY", "2026-12-17T00:00:00-05:00")])  # 12-17 JST
+    wk = build_week(CFG, boj, _schedule([("boj", date(2026, 12, 18))]), FULL, *WEEK)
+    got = {(r.event, str(r.local_date), r.source) for r in wk.windows.itertuples()}
+    assert got == {("boj", "2026-12-18", "schedule"), ("boj", "2026-12-17", "feed")}
+    assert [(a.level, a.kind) for a in wk.alerts if a.values.get("event") == "boj"] == [
+        ("ALERT", "DATE_MISMATCH")]
+    nfp = parse_feed([_row("Non-Farm Employment Change", "USD", "2026-12-17T08:30:00-05:00")])
+    wk = build_week(CFG, nfp, _schedule([("nfp", date(2026, 12, 18))]), FULL, *WEEK)
+    assert {str(d) for d in wk.windows["local_date"]} == {"2026-12-17", "2026-12-18"}
+    assert "DATE_MISMATCH" in [a.kind for a in wk.alerts]
+    assert "UNSCHEDULED_IN_FEED" not in [a.kind for a in wk.alerts]
+
+
+def test_every_scheduled_date_gets_a_window_even_when_the_feed_is_empty() -> None:
+    wk = build_week(CFG, parse_feed([]), SCHED, FULL, *WEEK)
+    assert len(wk.windows) == len(SCHED)
+    assert set(wk.windows["source"]) == {"schedule"}
+    assert sum(a.kind == "MISSING_IN_FEED" for a in wk.alerts) == len(SCHED)
+
+
+def test_alias_collision_raises() -> None:
+    ev = dict(CFG.events)
+    ev["dup"] = ev["boe"].model_copy(update={"name": "dup"})
+    with pytest.raises(ValueError, match="maps to both"):
+        alias_index(CFG.model_copy(update={"events": ev}))
+
+
+def test_feed_week_starting_sunday_belongs_to_the_next_week() -> None:
+    feed = parse_feed([_row("X", "AUD", "2026-12-13T18:00:00-05:00"),   # Sunday evening NY
+                       _row("Y", "USD", "2026-12-18T10:00:00-05:00")])
+    assert feed_week(feed) == WEEK
+    assert feed_week(parse_feed([_row("X", "AUD", "2026-12-13T18:00:00-05:00")])) == WEEK

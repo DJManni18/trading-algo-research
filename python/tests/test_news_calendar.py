@@ -209,3 +209,36 @@ def test_news_config_is_consistent() -> None:
     for ev in EV.values():
         assert ev.times and ev.times[0].since <= CFG.archive.start
     assert (REPO_ROOT / ".gitignore").read_text().count("/data/") == 1
+
+
+def test_coverage_guard_refuses_data_outside_the_calendar() -> None:
+    """Gate review 2026-12-18: the guard existed but no test caught it being disabled."""
+    from tradealgo.news.calendar import check_coverage
+
+    cal = NewsCalendar(pd.DataFrame(columns=["event", "name", "currency", "local_date",
+                                             "start_utc", "end_utc"]),
+                       CFG.event_map, (30, 30), (5, 15), date(2025, 4, 7), date(2010, 1, 1))
+    check_coverage(cal, U("2010-01-03 22:00"), U("2025-04-07 23:00"))          # boundary ok
+    with pytest.raises(ValueError, match="covers only to 2025-04-07"):
+        check_coverage(cal, U("2010-01-03 22:00"), U("2025-04-08 00:00"))
+    with pytest.raises(ValueError, match="calendar starts 2010-01-01"):
+        check_coverage(cal, U("2009-12-31 22:00"), U("2024-01-01"))
+
+
+@real
+def test_runner_applies_the_coverage_guard(monkeypatch) -> None:
+    from tradealgo.backtest import runner
+    from tradealgo.config import load_broker, load_strategy
+
+    orig = NewsCalendar.from_config.__func__
+
+    def short(cls, *a, **k):
+        cal = orig(cls, *a, **k)
+        cal.covered_until = date(2015, 1, 1)
+        return cal
+
+    monkeypatch.setattr(NewsCalendar, "from_config", classmethod(short))
+    spec = runner.RunSpec(strategy=load_strategy("trend_breakout"), instruments=("EURUSD",),
+                          start="2014-06-01", end="2015-06-01")
+    with pytest.raises(ValueError, match="covers only to 2015-01-01"):
+        runner.load_context(load_base(), load_broker("fusion"), spec)

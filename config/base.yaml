@@ -25,6 +25,10 @@ history:
       ABS; FOMC and BoJ parse automatically) from the browser-saved pages, rebuild with
       `tradealgo news-build`, and check coverage; checklist in docs/NEWS_DATA.md. The runner also
       refuses any run past the calendar's coverage."
+    - "Australian CPI (user decision 2026-12-18, Phase 4 gate): the ABS moved to a complete monthly
+      CPI in late 2025; the fixed news list has the quarterly release only. Decide and document in
+      docs/NEWS_DATA.md, once the official holdout calendars are loaded, whether the core list
+      uses the quarterly release, the monthly one or both from that date."
 
 research:
   # Blindness rule (user decision 2026-12-17, Phase 3 gate): no performance figure may be shown

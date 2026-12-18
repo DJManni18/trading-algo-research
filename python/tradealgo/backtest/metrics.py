@@ -54,14 +54,38 @@ def sharpe(daily_eq: pd.Series) -> float:
     return float(r.mean() / r.std() * np.sqrt(DAYS_PER_YEAR))
 
 
-def _cost_lines(t: pd.DataFrame) -> dict[str, float]:
-    """Mean cost per trade as a fraction of R (blind-safe: costs, not outcomes)."""
+def _cost_lines(t: pd.DataFrame, blind: bool = True) -> dict[str, float]:
+    """Mean cost per trade as a fraction of R (blind-safe: costs, not outcomes). Swap grows with
+    nights held, so it is a holding-time proxy (holding time tracks outcome in trend following):
+    shown only unblinded (gate review 2026-12-18)."""
     r = t["r_aud"]
-    return {f"{c}_per_trade_R": float((t[f"{c}_aud"] / r).mean())
-            for c in ("spread", "slippage", "commission")} | {
-        "swap_per_trade_R": float((t["swap_aud"] / r).mean()),
+    out = {f"{c}_per_trade_R": float((t[f"{c}_aud"] / r).mean())
+           for c in ("spread", "slippage", "commission")} | {
         "total_trading_cost_per_trade_R": float(
             ((t["spread_aud"] + t["slippage_aud"] + t["commission_aud"]) / r).mean())}
+    if not blind:
+        out["swap_per_trade_R"] = float((t["swap_aud"] / r).mean())
+    return out
+
+
+# Decision values that do not depend on equity or outcomes. Everything else (lots, risk_aud,
+# free/required margin, daily-loss %, loss streak) is equity- or outcome-derived: in research
+# mode risk_aud = 0.5% of current equity, so the equity curve could be rebuilt from it.
+BLIND_VALUE_KEYS = {"event", "impact", "minutes_from_event", "limit", "max", "symbol",
+                    "stop_dist", "min_lot", "min_lot_risk_aud", "account_needed_aud"}
+
+
+def blind_decisions(d: pd.DataFrame) -> pd.DataFrame:
+    """Copy of the decision records safe to write in a blind run (gate review 2026-12-18):
+    values reduced to ``BLIND_VALUE_KEYS``; the explanation text (which quotes lots and risk)
+    is replaced by the reason code."""
+    out = d.copy()
+    if out.empty:
+        return out
+    out["values"] = out["values"].map(lambda v: {k: x for k, x in v.items()
+                                                 if k in BLIND_VALUE_KEYS})
+    out["explanation"] = out["reason_code"]
+    return out
 
 
 def summarize(trades: pd.DataFrame, decisions: pd.DataFrame, equity: pd.Series,
@@ -93,7 +117,7 @@ def summarize(trades: pd.DataFrame, decisions: pd.DataFrame, equity: pd.Series,
         reasons = reasons.replace({"TRAIL_STOP": "STOP"})
     out["exit_reasons"] = reasons.value_counts().to_dict()
     out["gap_fills"] = int(trades["gap_fill"].sum())
-    out["costs"] = _cost_lines(trades)
+    out["costs"] = _cost_lines(trades, blind)
     if blind:
         assert set(out) <= BLIND_KEYS, set(out) - BLIND_KEYS
         return out

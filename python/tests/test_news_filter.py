@@ -110,3 +110,18 @@ def test_holiday_and_news_stack() -> None:
     ev = pd.Timestamp("2024-12-27 08:30", tz="America/New_York").tz_convert("UTC")
     cm = _cm(_cal([("X", "USD", ev, ev)]))
     assert cm.spread("EURUSD", ev) == pytest.approx(0.0001 * 2 * 3)
+
+
+def test_late_fill_after_a_data_gap_is_rechecked_at_the_actual_entry_time() -> None:
+    """Gate review 2026-12-18: the blackout was only checked at the signal's bar close. After a
+    gap the fill comes later; an event at the real fill time must cancel the entry."""
+    h1, _ = random_market(7, days=200)
+    t = _run(h1, None).decisions.query("status == 'EXECUTED'")["signal_time_utc"].iloc[0]
+    gapped = h1.drop(index=[t, t + pd.Timedelta(hours=1)])      # next bar opens at t + 2h
+    base = _run(gapped, None).decisions.set_index("signal_time_utc")
+    assert base.loc[t, "status"] == "EXECUTED"
+    ev = t + pd.Timedelta(hours=2, minutes=10)                   # 130 min after the signal
+    res = _run(gapped, _cal([("NFP", "USD", ev, ev)])).decisions.set_index("signal_time_utc")
+    row = res.loc[t]
+    assert (row["status"], row["reason_code"]) == ("CANCELLED", "NEWS_BLACKOUT")
+    assert row["values"]["minutes_from_event"] == -10.0

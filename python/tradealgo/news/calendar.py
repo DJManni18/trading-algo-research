@@ -120,9 +120,10 @@ class NewsCalendar:
 
     def __init__(self, events: pd.DataFrame, event_map: dict[str, list[str]],
                  blackout_min: tuple[int, int], cost_min: tuple[int, int],
-                 covered_until: date) -> None:
+                 covered_until: date, covered_from: date = date.min) -> None:
         self.events = events
         self.covered_until = covered_until
+        self.covered_from = covered_from
         m = pd.Timedelta(minutes=1).value
         self._bo = (blackout_min[0] * m, blackout_min[1] * m)
         self._cost = (cost_min[0] * m, cost_min[1] * m)
@@ -141,7 +142,7 @@ class NewsCalendar:
                     cost_after_min: int) -> NewsCalendar:
         events, cov = build_calendar(cfg, data_dir)
         return cls(events, cfg.event_map, (cfg.blackout.before_min, cfg.blackout.after_min),
-                   (cost_before_min, cost_after_min), min(cov.values()))
+                   (cost_before_min, cost_after_min), min(cov.values()), cfg.archive.start)
 
     def _first_hit(self, inst: str, lo: int, hi: int, pad: tuple[int, int]) -> int | None:
         """Index of the first window with [start - pre, end + post] meeting [lo, hi]."""
@@ -176,3 +177,14 @@ class NewsCalendar:
         lo = ts.value
         hi = lo + max(span.value - 1, 0)
         return self._first_hit(inst, lo, hi, self._cost) is not None
+
+
+def check_coverage(cal: NewsCalendar, first_bar: pd.Timestamp, last_close: pd.Timestamp) -> None:
+    """Refuse data outside the calendar's coverage (no silent missing events at either end).
+    A bar closing on ``covered_until`` itself is allowed; a day later is refused."""
+    if first_bar.date() < cal.covered_from:
+        raise ValueError(f"news calendar starts {cal.covered_from}, data start "
+                         f"{first_bar.date()} (docs/NEWS_DATA.md)")
+    if last_close.date() > cal.covered_until:
+        raise ValueError(f"news calendar covers only to {cal.covered_until}, data run to "
+                         f"{last_close.date()} (docs/NEWS_DATA.md; holdout blocker)")

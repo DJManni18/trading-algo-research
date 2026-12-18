@@ -1,6 +1,6 @@
 # Phase 4 gate: news integration
 
-Status: **built, awaiting user approval** (2026-12-18). Decisions, sources and calendar coverage
+Status: **closed 2026-12-18** (user-approved after the gate review below). Decisions, sources and calendar coverage
 are in `docs/NEWS_DATA.md`. All figures here are blind: decision counts and costs only, no
 performance.
 
@@ -168,13 +168,46 @@ Variant tally: **6/80**:
 
 The filter variants are the budgeted Phase 4 add-ons, now run blind.
 
-## Questions for the gate
+## Gate decisions (user, 2026-12-18)
 
-1. Approve Phase 4 as built (filter, cost inputs, live checks, blind figures above)?
-2. **Off-grid rows:** keep them in the tally (my recommendation: the conservative choice), or
-   exclude them from the DSR trial count by note?
-3. **Non-core high-impact events** in the live drift log: US PPI and retail sales, UK
-   unemployment. Keep the list as locked (my recommendation: the list was fixed before any
-   result, and adding events is a new filter definition), or add them now, before Phase 5?
-4. **Australian CPI** moved to monthly in late 2025 (NEWS_DATA open point 1). Decide when the
-   official calendars are loaded for the holdout gap?
+1. Run gate-reviewer on the Phase 4 code first; fix only confirmed findings, each with a
+   regression test.
+2. The two off-grid H4 variants stay in the tally (6 of 80). The grid guard stays.
+3. The event list stays as locked: US PPI, retail sales and UK unemployment stay out; the drift
+   log keeps tracking them.
+4. Australian monthly CPI: deferred until the holdout calendars are loaded, but it must be
+   decided and documented before the holdout opens. Added to the holdout blockers.
+5. ONS (UK CPI) added to the save-in-browser checklist (`docs/NEWS_DATA.md`).
+
+## Gate review (2026-12-18, gate-reviewer, opus, read-only)
+
+Scope: calendar builder and timezone conversion, the NEWS_BLACKOUT filter and its order before
+the risk limits, the news and holiday cost multipliers, the live feed and its safety nets, and
+the coverage, grid and holdout guards. 18 leaks were planted in memory; 15 were caught by the
+existing tests.
+
+| # | Sev | Finding | Status | Regression test |
+|---|---|---|---|---|
+| 1 | HIGH | Live: a feed row one local day off the schedule counted as "seen" (±1 day match), so the scheduled date got no blackout and no alert | Fixed: the schedule is authoritative, so every scheduled date gets a window; a feed date that differs raises DATE_MISMATCH (alert) and both dates are blocked | `test_feed_date_one_day_off_never_removes_the_scheduled_blackout`, `test_every_scheduled_date_gets_a_window_even_when_the_feed_is_empty` |
+| 2 | MED | Coverage guard untested (disabling it passed every test); it checked only the end | Fixed: `check_coverage` also checks the start; boundary tested; runner wiring tested on real data | `test_coverage_guard_refuses_data_outside_the_calendar`, `test_runner_applies_the_coverage_guard` |
+| 3 | MED (since Phase 3) | Blind runs wrote `decisions.parquet` with `risk_aud`/`lots` (0.5% of equity in research mode), so the equity curve could be rebuilt. Nothing was read or shown | Fixed: blind decision files keep only equity-independent values (`BLIND_VALUE_KEYS`); the explanation text is replaced by the reason code. The 9 existing Phase 4 decision files were redacted in place, without reading them | `test_blind_decision_files_hold_no_equity_derived_values` |
+| 4 | LOW | The blackout was checked at the signal's bar close; after a data gap the fill comes later | Fixed: re-checked at the actual fill time (CANCELLED, NEWS_BLACKOUT) | `test_late_fill_after_a_data_gap_is_rechecked_at_the_actual_entry_time` |
+| 5 | LOW | Alias collisions were never tested | Test added (the code already raised) | `test_alias_collision_raises` |
+| 6 | LOW | `feed_week` was taken from the middle row; a Sunday gave the previous week | Fixed: taken from the earliest row; Sunday belongs to the next week | `test_feed_week_starting_sunday_belongs_to_the_next_week` |
+| 7 | LOW | The calendar hash ignored news.yaml and the cost-window settings | Fixed: the hash now also covers news.yaml and the broker's news settings | (provenance only) |
+| 8 | LOW (since Phase 3) | `swap_per_trade_R` in blind summaries grows with nights held, so it is a holding-time proxy | Fixed: shown only unblinded. Removed from the 9 report summaries and the 15 experiment-log rows that held it | `test_blind_summary_has_no_performance_fields` (extended) |
+| 9 | LOW | Nothing checked the config grid against HYPOTHESES.md | Test added | `test_preregistered_grid_in_config_matches_hypotheses_doc` |
+
+The six tests for changed behaviour (1-4, 6, 8) fail on the pre-fix code and pass after it.
+The others guard behaviour that was already correct. Tests: 193 pass; ruff is clean.
+
+Two of the blind-safety issues (3 and 8) were already present in Phase 3. No figure from those
+fields was opened by me or shown to the user. The swap line was printed once in my own tool
+output for the Phase 4 cost comparison (seen only by the agent, not used for any decision), so
+I am recording it here.
+
+## Phase 4 closed (2026-12-18)
+
+The news filter (a Phase 5 add-on variant), the news and holiday cost inputs and the live
+checks are in place. The calendar covers 2010-01-01 to 2025-04-07. The holdout gap and the
+Australian CPI decision are holdout blockers. Variant tally: 6/80.

@@ -123,7 +123,9 @@ Times come from official rules, confirmed by the archive's own timed rows.
    in `config/news.yaml`. Tested: aliases are unique per currency, so the JPY and EUR
    "Monetary Policy Statement" rows go to the right events. Safety nets:
    - **MISSING_IN_FEED** (alert): the official schedule expects a core event this week, but
-     the feed doesn't have it. The blackout is still applied from the schedule.
+     the feed doesn't have it. **DATE_MISMATCH** (alert): the feed has it on a neighbouring
+     date. The schedule is authoritative: every scheduled date always gets its blackout, and
+     dates seen only in the feed are blocked as well (gate review fix, 2026-12-18).
    - **NO_SCHEDULE** (alert): no official schedule is loaded for an event this week, so the
      check cannot run. Until the official calendars are loaded, this fires every week for every
      event except FOMC (see the live check below).
@@ -140,6 +142,21 @@ Times come from official rules, confirmed by the archive's own timed rows.
    live cache) stay gitignored under `data/`. The README's licensing section says so, in case
    the repo is ever made public.
 
+## Save-in-browser checklist for the holdout gap (to use when we get there)
+
+Official pages the user opens in a browser and saves (complete page, or PDF where offered) into
+`data/news/raw/official/`, covering 2025-04-08 to 2026-11-30. The final URLs will be checked and
+given at that point:
+
+- [ ] ECB: monetary policy meeting calendar (Governing Council decisions)
+- [ ] BoE: Monetary Policy Committee dates
+- [ ] **ONS: Consumer price inflation release calendar (UK CPI)** (added at the Phase 4 gate)
+- [ ] RBA: Monetary Policy Board meeting dates
+- [ ] BLS: Employment Situation (payrolls) release schedule
+- [ ] BLS: Consumer Price Index release schedule
+- [ ] ABS: CPI release dates (quarterly and monthly; see open point 1) and Labour Force release dates
+- FOMC and BoJ: parsed automatically (Fed calendar already to 2027; BoJ 2026 page to fetch)
+
 ## Live check on 2026-12-18 (week 14-20 Dec)
 
 `tradealgo news-live` (one cached request) matched 5 core events by name: UK CPI, AU labour
@@ -150,12 +167,12 @@ Sales, GBP Unemployment Rate and the BOJ Press Conference (15:30 JST, after the 
 high impact on ForexFactory but not on the list. Logged as COMPANION: ECB Press Conference, MPC
 votes, BoE summary, AU unemployment rate.
 
-## Open points (for the Phase 4 gate)
+## Open points (decided at the Phase 4 gate)
 
 1. **Australian CPI.** The ABS moved to a complete monthly CPI in late 2025. The fixed list has
-   the quarterly CPI ("CPI q/q"). Whether a quarterly release still exists in 2026, and whether
-   the monthly one should count, matters only for the holdout and live. Decide when the official
-   calendars are loaded; the MISSING_IN_FEED / NOT_ON_LIST nets will show what the feed lists.
+   the quarterly CPI ("CPI q/q"). **Gate decision (2026-12-18):** deferred until the official
+   holdout calendars are loaded, but it must be decided and documented here before the holdout
+   opens; it is a holdout blocker in `config/base.yaml`.
 2. **Non-core high-impact events.** US PPI and retail sales, and UK unemployment, are high impact
-   on ForexFactory and not on the list. The list was fixed before any result. Changing it is
-   the user's call, and only before Phase 5.
+   on ForexFactory and not on the list. **Gate decision (2026-12-18):** the list stays as locked;
+   the live drift log (NOT_ON_LIST) keeps tracking them.

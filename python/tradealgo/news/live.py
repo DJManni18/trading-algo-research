@@ -8,7 +8,9 @@ by the feed's impact label.
 Safety nets (user decision 2026-12-18):
 
 1. **MISSING_IN_FEED** (alert): the official schedule expects a core event this week but the feed
-   has no matching row. The blackout is still applied from the schedule; the alert says so.
+   has no matching row. **DATE_MISMATCH** (alert): the feed has it on a neighbouring date. The
+   schedule is authoritative: every scheduled date always gets its blackout, and feed dates are
+   blocked as well.
    **NO_SCHEDULE** (alert): there is no official schedule loaded for an event this week, so
    the check cannot run; the user must load the official calendar (docs/NEWS_DATA.md).
 2. **NOT_ON_LIST** (warning, logged, no block): the feed shows a high-impact event for a mapped
@@ -116,7 +118,6 @@ def build_week(cfg: NewsCfg, feed: pd.DataFrame, schedule: pd.DataFrame,
     """
     idx = alias_index(cfg)
     tol = pd.Timedelta(minutes=cfg.live.time_tolerance_min)
-    pad = pd.Timedelta(days=cfg.live.match_days)
     alerts: list[Alert] = []
     windows: list[dict] = []
     matched_rows: set[int] = set()
@@ -130,28 +131,27 @@ def build_week(cfg: NewsCfg, feed: pd.DataFrame, schedule: pd.DataFrame,
         matched_rows.add(i)
         d = r["time_utc"].tz_convert(ZoneInfo(cfg.events[key].tz)).date()
         seen.setdefault((key, d), []).append(r["time_utc"])
-    sched = schedule[(schedule["local_date"] >= week_start - pad.to_pytimedelta())
-                     & (schedule["local_date"] <= week_end + pad.to_pytimedelta())]
-    for (key, d), times in sorted(seen.items()):
+
+    def window(key: str, d: date, times: list[pd.Timestamp] | None, source: str) -> None:
+        """Rule window on local date d, widened to include the feed times if they differ."""
         ev = cfg.events[key]
         s, e = release_window(ev, d)
-        lo, hi = min(times), max(times)
-        if lo < s - tol or hi > e + tol:
-            alerts.append(Alert("WARN", "TIME_MISMATCH",
-                                f"{ev.name} {d}: feed time {lo:%H:%M} UTC outside rule window "
-                                f"{s:%H:%M}-{e:%H:%M} UTC; window widened",
-                                {"event": key, "date": str(d)}))
-            s, e = min(s, lo), max(e, hi)
-        near = sched[(sched["event"] == key)
-                     & (abs(pd.to_datetime(sched["local_date"]) - pd.Timestamp(d)) <= pad)]
-        if near.empty and coverage.get(key, date.min) >= d:
-            alerts.append(Alert("WARN", "UNSCHEDULED_IN_FEED",
-                                f"{ev.name} on {d} is in the feed but not in the official "
-                                "schedule; blocked anyway", {"event": key, "date": str(d)}))
+        if times:
+            lo, hi = min(times), max(times)
+            if lo < s - tol or hi > e + tol:
+                alerts.append(Alert("WARN", "TIME_MISMATCH",
+                                    f"{ev.name} {d}: feed time {lo:%H:%M} UTC outside rule "
+                                    f"window {s:%H:%M}-{e:%H:%M} UTC; window widened",
+                                    {"event": key, "date": str(d)}))
+                s, e = min(s, lo), max(e, hi)
         windows.append({"event": key, "name": ev.name, "currency": ev.currency,
-                        "local_date": d, "start_utc": s, "end_utc": e, "source": "feed"})
+                        "local_date": d, "start_utc": s, "end_utc": e, "source": source})
 
-    # 2. safety net 1: expected by the schedule but not in the feed (or no schedule at all)
+    # 2. the official schedule is authoritative: every scheduled date this week gets a window,
+    #    whatever the feed says. The feed only confirms (same date), widens (time mismatch) or
+    #    adds dates. Gate review 2026-12-18: a feed row one day off used to satisfy the +-1 day
+    #    match and leave the scheduled date without any blackout.
+    near_sched: set[tuple[str, date]] = set()
     for key, ev in cfg.events.items():
         if coverage.get(key, date.min) < week_end:
             alerts.append(Alert("ALERT", "NO_SCHEDULE",
@@ -161,17 +161,39 @@ def build_week(cfg: NewsCfg, feed: pd.DataFrame, schedule: pd.DataFrame,
             continue
         exp = schedule[(schedule["event"] == key) & (schedule["local_date"] >= week_start)
                        & (schedule["local_date"] <= week_end)]
-        for _, x in exp.iterrows():
-            hit = [d for (k, d) in seen if k == key
-                   and abs((d - x["local_date"]).days) <= cfg.live.match_days]
-            if not hit:
+        for d in exp["local_date"]:
+            if (key, d) in seen:
+                window(key, d, seen[(key, d)], "schedule+feed")
+                continue
+            window(key, d, None, "schedule")
+            off = [fd for (k, fd) in seen if k == key
+                   and 0 < abs((fd - d).days) <= cfg.live.match_days]
+            if off:
+                near_sched.update((key, fd) for fd in off)
+                alerts.append(Alert("ALERT", "DATE_MISMATCH",
+                                    f"{ev.name} scheduled {d} but the feed has it on "
+                                    f"{', '.join(map(str, off))}; both dates blocked",
+                                    {"event": key, "date": str(d)}))
+            else:
                 alerts.append(Alert("ALERT", "MISSING_IN_FEED",
-                                    f"{ev.name} expected {x['local_date']} (official schedule) "
-                                    "but not in the live feed; blackout applied from the "
-                                    "schedule", {"event": key, "date": str(x["local_date"])}))
-                windows.append({**{c: x[c] for c in ("event", "name", "currency", "local_date",
-                                                     "start_utc", "end_utc")},
-                                "source": "schedule"})
+                                    f"{ev.name} expected {d} (official schedule) but not in the "
+                                    "live feed; blackout applied from the schedule",
+                                    {"event": key, "date": str(d)}))
+
+    # feed dates not on the schedule: always blocked
+    done = {(w["event"], w["local_date"]) for w in windows}
+    for (key, d), times in sorted(seen.items()):
+        if (key, d) in done:
+            continue
+        window(key, d, times, "feed")
+        covered = coverage.get(key, date.min) >= d
+        in_sched = not schedule[(schedule["event"] == key)
+                                & (schedule["local_date"] == d)].empty
+        if covered and not in_sched and (key, d) not in near_sched:
+            alerts.append(Alert("WARN", "UNSCHEDULED_IN_FEED",
+                                f"{cfg.events[key].name} on {d} is in the feed but not in the "
+                                "official schedule; blocked anyway",
+                                {"event": key, "date": str(d)}))
 
     # 3. safety net 2: high-impact feed rows not on the list (drift log; never blocks)
     bo = (pd.Timedelta(minutes=cfg.blackout.before_min),
@@ -201,9 +223,10 @@ def build_week(cfg: NewsCfg, feed: pd.DataFrame, schedule: pd.DataFrame,
 
 
 def feed_week(feed: pd.DataFrame) -> tuple[date, date]:
-    """Monday..Sunday (New York dates) spanned by the feed (ForexFactory weeks start Sunday NY;
-    the Sunday-evening rows belong to the trading week that follows)."""
-    ny = feed["time_utc"].dt.tz_convert("America/New_York")
-    mid = ny.iloc[len(ny) // 2].date()
-    mon = mid - timedelta(days=mid.weekday())
+    """Monday..Sunday (New York dates) of the trading week the feed covers. ForexFactory weeks
+    run Sunday to Saturday (New York); Sunday-evening rows belong to the week that follows.
+    Taken from the earliest row (gate review: the middle row could be a Sunday)."""
+    first = feed["time_utc"].min().tz_convert("America/New_York").date()
+    mon = first + timedelta(days=1) if first.weekday() == 6 else (
+        first - timedelta(days=first.weekday()))
     return mon, mon + timedelta(days=6)

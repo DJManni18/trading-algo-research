@@ -41,3 +41,45 @@ def test_runner_refuses_parameters_outside_the_preregistered_grid() -> None:
         run(base, load_broker("fusion"), RunSpec(strategy=h4), blind=True, reports=False)
     ok = h4.model_copy(update={"params": {**h4.params, "breakout_bars": 12}})
     assert ok.off_grid() == []
+
+
+def test_preregistered_grid_in_config_matches_hypotheses_doc() -> None:
+    """Gate review 2026-12-18: the config copy of the frozen grid is checked against the doc."""
+    import re
+
+    from tradealgo.config import REPO_ROOT
+
+    doc = (REPO_ROOT / "docs" / "HYPOTHESES.md").read_text("utf-8")
+    sets = lambda s: [float(x) for x in s.split(",")]  # noqa: E731
+    tl = sets(re.search(r"`trend_lookback` ∈ \{([^}]*)\}", doc).group(1))
+    am = sets(re.search(r"`atr_mult` ∈ \{([^}]*)\}", doc).group(1))
+    h1 = sets(re.search(r"H1 \{([^}]*)\} bars", doc).group(1))
+    h4 = sets(re.search(r"H4 \{([^}]*)\} bars", doc).group(1))
+    g = load_strategy("trend_breakout").grid
+    for tf, bo in (("H1", h1), ("H4", h4)):
+        assert [float(x) for x in g[tf]["trend_lookback"]] == tl
+        assert [float(x) for x in g[tf]["atr_mult"]] == am
+        assert [float(x) for x in g[tf]["breakout_bars"]] == bo
+
+
+def test_blind_decision_files_hold_no_equity_derived_values() -> None:
+    """Gate review 2026-12-18: risk_aud = 0.5% of equity in research mode, so blind decision
+    files could rebuild the equity curve. Only BLIND_VALUE_KEYS survive; no explanation text."""
+    import pandas as pd
+
+    from tradealgo.backtest.metrics import BLIND_VALUE_KEYS, blind_decisions
+
+    d = pd.DataFrame({"reason_code": ["OK", "RISK_LIMIT", "INSUFFICIENT_MARGIN", "NEWS_BLACKOUT"],
+                      "values": [{"lots": 0.31, "risk_aud": 25.4, "stop_dist": 0.004},
+                                 {"limit": "daily_loss", "current": "1.90%", "max": "2%"},
+                                 {"lots": 1.0, "margin_required_aud": 9.0,
+                                  "free_margin_aud": 4000.0},
+                                 {"event": "NFP", "impact": "high", "minutes_from_event": -5.0}],
+                      "explanation": ["Order placed: long 0.31 lots at risk A$25.40."] * 4})
+    out = blind_decisions(d)
+    assert all(set(v) <= BLIND_VALUE_KEYS for v in out["values"])
+    assert out["values"].iloc[0] == {"stop_dist": 0.004}
+    assert out["values"].iloc[1] == {"limit": "daily_loss", "max": "2%"}
+    assert out["values"].iloc[3] == d["values"].iloc[3]
+    assert list(out["explanation"]) == list(d["reason_code"])
+    assert d["values"].iloc[0]["risk_aud"] == 25.4        # input untouched

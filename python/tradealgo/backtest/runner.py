@@ -14,8 +14,9 @@ from typing import Any
 import pandas as pd
 
 from tradealgo.backtest.event import InstrumentData, Result, run_backtest
-from tradealgo.backtest.metrics import summarize
+from tradealgo.backtest.metrics import blind_decisions, summarize
 from tradealgo.config import (
+    CONFIG_DIR,
     REPO_ROOT,
     BaseConfig,
     BrokerCfg,
@@ -29,7 +30,7 @@ from tradealgo.data import rates
 from tradealgo.data.loader import load_bars
 from tradealgo.experiments.log import VARIANT_BUDGET, ExperimentLog
 from tradealgo.fx.convert import AudConverter
-from tradealgo.news.calendar import NewsCalendar
+from tradealgo.news.calendar import NewsCalendar, check_coverage
 from tradealgo.risk.sizing import Mode
 from tradealgo.strategy.trend_breakout import TrendBreakout
 
@@ -115,12 +116,15 @@ def load_context(base: BaseConfig, broker: BrokerCfg, spec: RunSpec) -> dict[str
         f = _slice(load_bars(n, spec.strategy.filter_tf, data_dir, h), None, spec.end)
         i = insts_cfg[n]
         data[n] = InstrumentData(e, f, i.base, i.quote, i.kind)
-    last = max(d.entry["close_time"].iloc[-1] for d in data.values())
-    if last.date() > news.covered_until:
-        raise ValueError(f"news calendar covers only to {news.covered_until}, data run to "
-                         f"{last.date()} (docs/NEWS_DATA.md; holdout blocker)")
-    cal_sha = hashlib.sha256(pd.util.hash_pandas_object(news.events, index=False)
-                             .to_numpy().tobytes()).hexdigest()[:12]
+    check_coverage(news, min(d.entry.index[0] for d in data.values()),
+                   max(d.entry["close_time"].iloc[-1] for d in data.values()))
+    # Provenance (gate review): the event table AND the settings that turn it into windows
+    # (config/news.yaml, the broker's news cost minutes and multiplier).
+    ev_hash = pd.util.hash_pandas_object(news.events, index=False).to_numpy().tobytes()
+    prov = hashlib.sha256(ev_hash)
+    prov.update((CONFIG_DIR / "news.yaml").read_bytes())
+    prov.update(nw.model_dump_json().encode())
+    cal_sha = prov.hexdigest()[:12]
     return {"data": data, "specs": {n: specs[n] for n in names}, "costs": costs, "fx": fx,
             "news": news, "calendar_sha": cal_sha}
 
@@ -173,7 +177,7 @@ def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
         if not blind:  # trade and equity files carry outcomes: not written in blind runs
             res.trades.to_parquet(out / "trades.parquet")
             res.equity.to_frame().to_parquet(out / "equity.parquet")
-        d = res.decisions.copy()
+        d = blind_decisions(res.decisions) if blind else res.decisions.copy()
         d["values"] = d["values"].map(lambda v: json.dumps(v, default=str))
         d.to_parquet(out / "decisions.parquet")
         (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str), "utf-8")
