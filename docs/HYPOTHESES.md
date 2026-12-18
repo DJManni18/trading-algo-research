@@ -125,6 +125,10 @@ after filters.
 
 ## Variant budget (logged against in the experiment log)
 
+**FROZEN 2026-12-18** (Phase 3 close, user-approved): the grid and budget below are unchanged
+since they were declared in commit `ad21f80` (Phase 1 approval, 2026-12-05). They do not change
+from here on; exceeding the budget follows the written-justification rule below.
+
 A *variant* is a distinct strategy configuration (config hash, excluding cost-model and
 sizing-mode fields). Re-running an identical config, for example after a bug fix, is a new *run*
 but not a new variant. The bug fix itself is recorded in the run notes.

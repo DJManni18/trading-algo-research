@@ -126,4 +126,7 @@ implies triggers a lookahead/bug investigation **before** any verdict.
     CAGR, loss streaks) is shown for any run until the user approves the start of Phase 5.
     Enforced in code (`research.blind_until_phase5`; `--unblind` refused). Before Phase 5 only
     counts, skip reasons, costs and runtimes may be reported.
-
+- 2026-12-18 (contamination note, Phase 3 close; no criteria changed): During Phase 3 engine checks, the AI agent saw a win-rate proxy for the base H1 variant. The user did not. No parameters, grids or rules were changed as a result. The first
+  engine-check run also stored the maximum losing streak and shadow-pause count, also seen only
+  by the agent. All these fields are redacted from `experiments/experiments.sqlite`; the six
+  run folders in `reports/` were deleted. Details: `docs/PHASE3_GATE.md`.

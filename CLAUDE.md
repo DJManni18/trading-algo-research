@@ -79,6 +79,8 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
   Phase 5 parameter sweeps should use in-code multiprocessing, not agents.
 - Blindness: no performance figure for any run before Phase 5 is approved (`--unblind` refused;
   `research.blind_until_phase5`, only the user flips it). See `docs/SUCCESS_CRITERIA.md`.
+- Never read historical git versions of `experiments/experiments.sqlite` or deleted `reports/`
+  folders (redacted 2026-12-18 after a blindness leak; `docs/PHASE3_GATE.md`).
 - Every signal gets a DecisionRecord (shared reason codes, backtest and live); see
   `docs/ARCHITECTURE.md` § Decision log. Variant budget: `docs/HYPOTHESES.md` (log against it).
 

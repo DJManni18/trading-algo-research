@@ -124,5 +124,18 @@ holding times.
 **Disclosure:** before fix 1, the six ENGINE_CHECK runs printed the STOP/TRAIL_STOP split and
 median holding time (also in `experiments.sqlite` `metrics_json` and `reports/*/summary.json`).
 Claude saw them for the base H1 variant; they approximate its win rate, not its payoff or
-expectancy. Nothing was or will be tuned on it. Older `reports/<run_id>/` folders still hold
-trade files from before the fix.
+expectancy. The first run's row also held the maximum losing streak and shadow-pause count.
+
+**Contamination note (user-approved wording, 2026-12-18):** During Phase 3 engine checks, the AI agent saw a win-rate proxy for the base H1 variant. The user did not. No parameters, grids or rules were changed as a result.
+
+Clean-up (user-approved, 2026-12-18): the six `reports/<run_id>/` folders were deleted; the six
+runs stay in `experiments.sqlite` (they count toward the variant tally) with the stop-type
+split merged into STOP and `median_holding_hours`, `max_loss_streak`, `shadow_loss_pauses`
+removed (each row carries a `redacted` note; database vacuumed). Git history was not
+rewritten; CLAUDE.md forbids reading old versions of the log or deleted reports.
+
+## Phase 3 closed (2026-12-18)
+
+Approved by the user. Variant grid and budget (`docs/HYPOTHESES.md`) confirmed unchanged since
+commit `ad21f80` (Phase 1 approval, 2026-12-05) and frozen. Variants used: 2 of 80, both grid
+points (H1 100/48/3.0, H4 100/12/3.0).
