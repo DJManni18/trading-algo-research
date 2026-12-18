@@ -92,4 +92,5 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - `docs/PHASE2_GATE.md` — Phase 2 gate summary; `docs/DATA_FINDINGS.md`, `docs/RESEARCH_DATA.md`,
   `docs/COSTS_FUSION.md`, `docs/SWAP_FUSION.md` — Phase 2/3 results; `docs/RISK_LIMITS.md` — risk rules
 - `docs/PHASE3_GATE.md` — engine as built, verification evidence, blindness rule
+- `docs/NEWS_DATA.md` — Phase 4 decisions, core event list, historical calendar coverage
 - `docs/GO_NO_GO.md` — Phase 5 verdict (later)
