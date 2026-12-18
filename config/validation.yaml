@@ -38,3 +38,13 @@ criteria:
   wfe: 0.5
   sharpe_tripwire: 2.0
   holdout: {min_trades: 40, profit_factor: 1.0}
+# Regimes: a copy of docs/SUCCESS_CRITERIA.md §3 (labels for reporting; inclusive dates, UTC).
+regimes:
+  er_days: 60                     # Kaufman efficiency ratio on D1 closes
+  atr_days: 60                    # D1 ATR / price
+  high_vol_top: 0.20
+  dated:
+    covid_shock: ["2020-02-17 00:00", "2020-06-30 23:59:59"]
+    rate_hikes_2022: ["2022-03-01 00:00", "2022-12-31 23:59:59"]
+# Bug-hunt tripwires (CLAUDE.md, protocol §7): any one means investigate before a verdict.
+tripwires: {sharpe: 2.0, win_rate: 0.65, equity_log_r2: 0.98}

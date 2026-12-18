@@ -170,7 +170,7 @@ def select(runs: dict[Cfg, Run], w: Window, grid: dict[str, dict[str, list]],
     wt, fill = float(sel["own_weight"]), float(sel["ineligible_neighbour_sharpe"])
     for c in pts:
         nb = [info[x]["sharpe"] if info[x]["eligible"] else fill for x in neighbours(c, grid)]
-        info[c]["neigh_mean"] = float(np.mean(nb))
+        info[c]["neigh_mean"] = float(np.mean(nb)) if nb else fill   # 1-point grids (smoke)
         info[c]["score"] = wt * info[c]["sharpe"] + (1 - wt) * info[c]["neigh_mean"]
     cands = [c for c in pts if info[c]["eligible"]]
     if not cands:

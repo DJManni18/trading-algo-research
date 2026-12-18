@@ -124,6 +124,14 @@ def map_rows(prepared: pd.DataFrame, coarse: pd.DataFrame,
     return out
 
 
+def prepare_leg(leg: Leg, d: InstrumentData, tf: pd.Timedelta) -> pd.DataFrame:
+    """The leg's prepared rows on the ``tf`` timeline (``act`` marks the leg's bar closes)."""
+    if leg.tf == tf:
+        return leg.strategy.prepare(d.entry, d.filt).assign(act=True)
+    bars = d.by_tf[leg.tf]
+    return map_rows(leg.strategy.prepare(bars, d.filt), bars, d.entry.index, tf)
+
+
 def run_legs(*, legs: list[Leg], schedule: list[tuple[pd.Timestamp, int]],
              data: dict[str, InstrumentData], specs: dict[str, SymbolSpec], costs: CostModel,
              fx: AudConverter, risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
@@ -146,12 +154,7 @@ def run_legs(*, legs: list[Leg], schedule: list[tuple[pd.Timestamp, int]],
     for n, d in data.items():
         prep[n] = []
         for lg in legs:
-            if lg.tf == tf:
-                pf = lg.strategy.prepare(d.entry, d.filt)
-                pf = pf.assign(act=True)
-            else:
-                bars = d.by_tf[lg.tf]
-                pf = map_rows(lg.strategy.prepare(bars, d.filt), bars, d.entry.index, tf)
+            pf = prepare_leg(lg, d, tf)
             prep[n].append({c: pf[c].to_numpy() for c in pf.columns})
     arr = {n: (d.entry.index, d.entry["open"].to_numpy(), d.entry["high"].to_numpy(),
                d.entry["low"].to_numpy(), d.entry["close"].to_numpy()) for n, d in data.items()}
