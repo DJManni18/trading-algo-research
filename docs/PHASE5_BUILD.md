@@ -48,3 +48,30 @@ the protocol and of SUCCESS_CRITERIA thresholds). Code: `python/tradealgo/valida
 Two grid centres, 5 random runs, 100 MC runs, 3 workers: completed end to end in 189 s.
 Printed diagnostics only (timings, run and trade counts); no outcome, no pick identity.
 Memory: about 3 GB free, so the full run uses `--workers 3` (estimated 30-40 min).
+
+## Gate review (gate-reviewer, opus, 2026-12-18, synthetic data only)
+Verdict: no High or Medium finding. No lookahead, no IS/OOS leakage, no holdout load.
+25+ errors planted in memory; 8 were missed (test gaps), now closed with tests that catch them:
+
+| Finding | Fix |
+|---|---|
+| OOS trade selection untested (criteria 1-4, MC, random K) | test: by signal time, END_OF_DATA kept; criteria count = OOS trades |
+| Add-on floor never exercised; gain vs score untested | tests: floor-failing add-on rejected; gain is against base Sharpe |
+| Raw-Sharpe tie-break untested | `rank_key` extracted; equal-score test |
+| MC permutation untested | ordered-sequence test |
+| `fx_date` -1 ns boundary; WFE on final (add-on) config untested | unit tests |
+| Scramble cut before a weekend; add-on decisions not scrambled | weekday IS end (window 3), add-on gains and year counts unchanged |
+| Floor by exit date (protocol deviation, not a leak) | test: `to_run` dates entries by signal |
+| Random benchmark ignored a non-int cutoff hour | numeric comparison |
+| Smoke summary printed strategy trade counts (hint at the H1/H4 pick split) | removed from `blind_summary`; the logged smoke row redacted |
+
+**Disclosure:** the smoke run's total OOS trade count was seen once in the agent's tool output
+before the redaction (not shown to the user). On a one-centre-per-timeframe grid it hints at how
+many windows chose H1 vs H4. Nothing is tuned from it: the protocol was frozen before the smoke
+run.
+
+**Note:** the OOS span for DSR/WFE ends with the FX day of 2025-01-01, which holds only the two
+research hours 22:00-24:00 UTC on 2024-12-31 and the END_OF_DATA mark (no holdout bar).
+
+**Open (user decision before unblinding):** a window where no grid point meets the floor. The
+protocol does not cover it; the code currently aborts the whole run (nothing shown).

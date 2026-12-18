@@ -285,11 +285,12 @@ def run_validation(*, ctx: pl.Context, vc: dict[str, Any], grid: dict[str, dict[
 
 
 def blind_summary(out: dict[str, Any]) -> dict[str, Any]:
-    """Diagnostics only (no outcome, no pick identity): for the smoke run while blind."""
+    """Diagnostics only (no outcome, no pick identity): for the smoke run while blind. Strategy
+    trade counts are left out: on a one-point-per-timeframe smoke grid they reveal how many
+    windows picked H1 vs H4, an outcome-derived ranking (gate review 2026-12-18)."""
     return {"timing_s": out["timing_s"], "n_continuous_runs": out["n_continuous_runs"],
-            "n_windows": len(out["picks"]), "n_oos_trades": len(out["_frames"]["trades"]),
+            "n_windows": len(out["picks"]),
             "ma_cross_trades": out["ma_cross"].get("trades"),
-            "random_unique_trades": out["random"]["unique_trades"],
             "random_runs": out["random"]["runs"],
             "random_cells_short": len(out["random"]["cells_with_fewer_bars_than_entries"]),
             "mc_runs": out["monte_carlo"]["runs"]}

@@ -157,6 +157,13 @@ def eligible(entries: pd.DataFrame, w: Window, instruments: list[str], min_total
     return ok, counts
 
 
+def rank_key(c: Cfg, info: dict[Cfg, dict[str, Any]], grid: dict[str, dict[str, list]],
+             tf_rank: dict[str, int]) -> tuple:
+    """Pick order (smallest first): higher score, then higher raw S, then nearer the grid
+    centre, then the earlier timeframe in the config list (H1 before H4)."""
+    return (-info[c]["score"], -info[c]["sharpe"], centre_distance(c, grid), tf_rank[c.tf], c)
+
+
 def select(runs: dict[Cfg, Run], w: Window, grid: dict[str, dict[str, list]],
            instruments: list[str], sel: dict[str, Any]) -> Pick:
     """§3: neighbourhood-smoothed Sharpe over both timeframes; floor; deterministic ties."""
@@ -176,8 +183,7 @@ def select(runs: dict[Cfg, Run], w: Window, grid: dict[str, dict[str, list]],
     if not cands:
         raise RuntimeError(f"window {w.n}: no eligible grid point (floor not met anywhere)")
     tf_rank = {tf: i for i, tf in enumerate(sel["timeframes"])}
-    best = min(cands, key=lambda c: (-info[c]["score"], -info[c]["sharpe"],
-                                     centre_distance(c, grid), tf_rank[c.tf], c))
+    best = min(cands, key=lambda c: rank_key(c, info, grid, tf_rank))
     return Pick(w, best, info[best]["score"], info[best]["sharpe"], info)
 
 

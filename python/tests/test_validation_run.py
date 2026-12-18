@@ -6,7 +6,6 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 
-import numpy as np
 import pytest
 from helpers import random_market
 from test_pipeline import GRID, INST, VC, _ctx
@@ -55,14 +54,13 @@ def test_every_step_produces_its_output(out) -> None:
 
 def test_blind_summary_has_no_outcome(out) -> None:
     b = vr.blind_summary(out)
-    allowed = {"timing_s", "n_continuous_runs", "n_windows", "n_oos_trades", "ma_cross_trades",
-               "random_unique_trades", "random_runs", "random_cells_short", "mc_runs"}
+    allowed = {"timing_s", "n_continuous_runs", "n_windows", "ma_cross_trades",
+               "random_runs", "random_cells_short", "mc_runs"}
     assert set(b) == allowed
     flat = str(b)
     for word in ("sharpe", "profit", "return", "dd", "cfg", "expectancy", "pick"):
         assert word not in flat.lower()
     assert all(isinstance(v, (int, float, dict, type(None))) for v in b.values())
-    assert np.isfinite(b["n_oos_trades"])
 
 
 def test_report_renders(out) -> None:
@@ -89,3 +87,26 @@ def test_investor_fee_is_about_point_four_percent_a_year() -> None:
     nofee = vr.buy_and_hold(ctx, "EURUSD", a, b, 1.0, 0.0)
     years = (h1.index[h1.index < b][-1] - a).days / 365.25
     assert nofee["total_return"] - inv["total_return"] == pytest.approx(0.004 * years, rel=0.02)
+
+
+def test_oos_trades_are_selected_by_signal_time_and_keep_end_of_data() -> None:
+    """Gate review: which trades count as OOS (criteria 1-4, MC, random K)."""
+    import pandas as pd
+
+    from tradealgo.backtest.event import Result
+
+    s = pd.Timestamp("2014-01-01", tz="UTC")
+    t = pd.DataFrame({"signal_time": [s - pd.Timedelta(hours=1), s, s + pd.Timedelta(days=9)],
+                      "exit_time": [s + pd.Timedelta(days=30), s + pd.Timedelta(hours=5),
+                                    s + pd.Timedelta(days=10)],
+                      "exit_reason": ["STOP", "STOP", "END_OF_DATA"]})
+    res = Result(t, pd.DataFrame(), pd.Series(dtype=float), [], 0)
+    got = vr.oos_trades(res, s)
+    assert got["signal_time"].tolist() == [s, s + pd.Timedelta(days=9)]
+    assert "END_OF_DATA" in got["exit_reason"].tolist()
+
+
+def test_criteria_count_exactly_the_oos_trades(out) -> None:
+    t = out["_frames"]["trades"]
+    assert out["criteria"][0]["value"]["total"] == len(t)
+    assert out["monte_carlo"]["runs"] == 200

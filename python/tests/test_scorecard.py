@@ -130,3 +130,10 @@ def test_report_metrics_basic() -> None:
     assert m["trades"] == 4 and m["win_rate"] == 0.5 and m["longest_losing_streak"] == 2
     assert m["expectancy_r"] == pytest.approx(0.75)
     assert m["max_drawdown"] == pytest.approx(50 / 5050)
+
+
+def test_mc_permutes_the_order() -> None:
+    """Gate review: ordered wins then losses; without permutation every run is identical."""
+    r = np.r_[np.full(10, 1.0), np.full(10, -1.0)]
+    dd = sc.mc_drawdowns(r, 500, 0.0, 0.005, 1)
+    assert dd.std() > 0 and dd.min() < 1 - 0.995 ** 10

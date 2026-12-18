@@ -111,3 +111,50 @@ def test_warmup_is_common_to_every_configuration(market) -> None:
     r = {c: pl.run_cfg(ctx, c) for c in (wf.Cfg("H1", 20, 24, 2.0), wf.Cfg("H4", 40, 12, 3.0))}
     for res in r.values():
         assert (res.trades.signal_time >= ctx.warmup_end).all()
+
+
+def test_fx_date_boundary_is_the_1700_new_york_close() -> None:
+    """Gate review: a mark at exactly 17:00 NY ends that FX day (-1 ns rule)."""
+    d = pl.fx_date(pd.DatetimeIndex([pd.Timestamp("2013-12-31 22:00", tz="UTC"),
+                                     pd.Timestamp("2013-12-31 22:00:00.000000001", tz="UTC"),
+                                     pd.Timestamp("2013-12-31 23:00", tz="UTC")]))
+    assert list(d) == [pd.Timestamp("2013-12-31"), pd.Timestamp("2014-01-01"),
+                       pd.Timestamp("2014-01-01")]
+
+
+def test_scramble_on_a_weekday_is_end_changes_no_score_or_add_on_decision(market) -> None:
+    """Gate review: the first scramble cut sat before a weekend. Window 3's IS ends on a
+    Monday (2012-12-31); add-on gains and positive-year counts must not move either."""
+    ctx = _ctx(market)
+    w3 = pl.windows(VC, ctx.warmup_end)[2]
+    assert w3.is_end.day_of_week == 0
+    cut = pd.Timestamp(f"{w3.is_end:%Y-%m-%d} 17:00", tz="America/New_York").tz_convert("UTC")
+    scr = _ctx({n: _scramble_after(h, cut, 7 + i) for i, (n, h) in enumerate(market.items())})
+    pts = wf.grid_points(GRID, ["H1", "H4"])
+    ra = {c: r for c, (r, _) in pl.run_many(pts, 1, ctx=ctx).items()}
+    a = wf.select(ra, w3, GRID, INST, VC["selection"])
+    extra = [wf.Cfg(**{**a.cfg.__dict__, "news_filter": True}),
+             wf.Cfg(**{**a.cfg.__dict__, "friday_cutoff": True})]
+    ra |= {c: r for c, (r, _) in pl.run_many(extra, 1, ctx=ctx).items()}
+    rb = {c: r for c, (r, _) in pl.run_many(pts + extra, 1, ctx=scr).items()}
+    b = wf.select(rb, w3, GRID, INST, VC["selection"])
+    assert a.cfg == b.cfg
+    assert all(a.scores[c]["sharpe"] == b.scores[c]["sharpe"] for c in pts)
+    xa = wf.decide_add_ons(a, ra, INST, VC["selection"], VC["add_ons"]).add_ons
+    xb = wf.decide_add_ons(b, rb, INST, VC["selection"], VC["add_ons"]).add_ons
+    for k in ("news_filter", "friday_cutoff"):
+        assert xa[k]["gain"] == xb[k]["gain"] and xa[k]["positive_years"] == xb[k][
+            "positive_years"]
+    assert any(not ra[c].daily.equals(rb[c].daily) for c in pts)
+
+
+def test_floor_counts_entries_by_signal_date_not_exit_date() -> None:
+    from tradealgo.backtest.event import Result
+
+    eq = pd.Series([5000.0, 5000.0], index=pd.DatetimeIndex(
+        [pd.Timestamp("2013-12-30 22:00", tz="UTC"), pd.Timestamp("2014-01-02 22:00", tz="UTC")]))
+    t = pd.DataFrame({"instrument": ["EURUSD"],
+                      "signal_time": [pd.Timestamp("2013-12-30 15:00", tz="UTC")],
+                      "exit_time": [pd.Timestamp("2014-01-02 10:00", tz="UTC")]})
+    run = pl.to_run(Result(t, pd.DataFrame(), eq, [], 0))
+    assert run.entries["date"].tolist() == [pd.Timestamp("2013-12-30")]

@@ -144,3 +144,46 @@ def test_wfe_fails_when_is_return_is_not_positive() -> None:
     out = wf.wfe(runs[p.cfg].daily, pd.Timestamp("2014-01-01"), pd.Timestamp("2014-12-31"),
                  [p], runs, 0.5)
     assert out["is_ann_return_mean"] < 0 and not out["passed"] and np.isnan(out["wfe"])
+
+
+# --- gate review 2026-12-18: test gaps ------------------------------------------------------
+def test_tie_break_prefers_higher_raw_sharpe_at_equal_score() -> None:
+    a, b = wf.Cfg("H1", 50, 24, 2.0), wf.Cfg("H1", 100, 48, 3.0)   # b is the centre
+    info = {a: {"score": 1.0, "sharpe": 1.4}, b: {"score": 1.0, "sharpe": 1.2}}
+    key = lambda c: wf.rank_key(c, info, GRID, {"H1": 0, "H4": 1})  # noqa: E731
+    assert min([a, b], key=key) == a          # raw S beats centre distance
+
+
+def test_add_on_gain_is_against_the_base_sharpe_not_the_score() -> None:
+    base = wf.Cfg("H1", 100, 48, 3.0)
+    runs = _runs(default=0.0)                  # flat neighbours: score << S(base)
+    runs[base] = _run(0.0006)
+    mu = np.full(len(DAYS), 0.0006) + 0.00001  # tiny, steady improvement
+    eq = pd.Series(5000 * np.cumprod(1 + mu + NOISE), index=DAYS)
+    runs[replace(base, news_filter=True)] = wf.Run(eq, runs[base].entries)
+    runs[replace(base, friday_cutoff=True)] = runs[base]
+    p = wf.select(runs, W, GRID, INST, SEL)
+    assert p.cfg == base and p.base_score < p.base_sharpe - 0.10
+    p = wf.decide_add_ons(p, runs, INST, SEL, ADD)
+    assert p.add_ons["news_filter"]["gain"] < 0.10 and p.add_ons["adopted"]["name"] is None
+
+
+def test_add_on_must_meet_the_floor() -> None:
+    base = wf.Cfg("H1", 100, 48, 3.0)
+    runs = _with_add_ons(base, dict.fromkeys(range(2010, 2014), 0.0006), {})
+    nf = replace(base, news_filter=True)
+    runs[nf] = wf.Run(runs[nf].daily, runs[nf].entries.iloc[::12])    # 10 IS entries
+    p = wf.decide_add_ons(wf.select(runs, W, GRID, INST, SEL), runs, INST, SEL, ADD)
+    assert p.add_ons["news_filter"]["gain"] >= 0.10 and not p.add_ons["news_filter"]["floor"]
+    assert p.add_ons["adopted"]["name"] is None
+
+
+def test_wfe_uses_the_final_configuration_with_its_add_on() -> None:
+    base = wf.Cfg("H1", 100, 48, 3.0)
+    runs = _with_add_ons(base, dict.fromkeys(range(2010, 2014), 0.0006), {})
+    p = wf.decide_add_ons(wf.select(runs, W, GRID, INST, SEL), runs, INST, SEL, ADD)
+    assert p.cfg.news_filter
+    out = wf.wfe(runs[base].daily, pd.Timestamp("2014-01-01"), pd.Timestamp("2014-12-31"),
+                 [p], runs, 0.5)
+    exp = wf.ann_return(wf.returns(runs[p.cfg].daily, W.is_start, W.is_end))
+    assert out["is_ann_return_mean"] == pytest.approx(exp)

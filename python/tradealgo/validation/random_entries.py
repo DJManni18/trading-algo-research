@@ -111,9 +111,9 @@ def eligible_bars(ctx: pl.Context, leg: Leg, n: str, prep: dict[str, np.ndarray]
         if leg.news_filter and (ctx.news.blackout(n, close[i]) is not None
                                 or ctx.news.blackout(n, t_fill) is not None):
             continue
-        if isinstance(cut, int):
+        if cut is not None and cut != "cfg":
             ny = close[i].tz_convert("America/New_York")
-            if ny.day_of_week == 4 and ny.hour >= cut:
+            if ny.day_of_week == 4 and ny.hour >= float(cut):
                 continue
         keep.append(i)
     return np.array(keep, dtype=int)
