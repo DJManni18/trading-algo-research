@@ -1,0 +1,139 @@
+# News filter and event calendar (Phase 4). Decisions locked 2026-12-18 before any news result;
+# see docs/NEWS_DATA.md. Times are LOCAL wall-clock in each event's tz (quoted: YAML 1.1 would
+# read 14:15 as a number). All paths are relative to paths.data_dir.
+
+# Filter (decision B): no NEW entries from before_min before a release to after_min after it,
+# inclusive at both ends. Open positions are never tightened or flattened. The filter is the
+# budgeted Phase 5 add-on variant (RunSpec.news_filter); the news COST widening (broker config
+# spread_model.news) applies to every run once this calendar exists.
+blackout: {before_min: 30, after_min: 30}
+
+# Which instruments an event's currency blocks (decision C). China data excluded.
+event_map:
+  USD: [EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD]
+  EUR: [EURUSD]
+  GBP: [GBPUSD]
+  JPY: [USDJPY]
+  AUD: [AUDUSD]
+
+# Historical dates for data releases and ECB/BoE/RBA decisions: ForexFactory archive scrape
+# (Hugging Face Tropstan/Forex_Factory_Calendar). RESEARCH USE ONLY: the archive and every file
+# derived from it stay under data/ (gitignored) and are never redistributed. Only the DATE is
+# taken from it (raw local date string); times come from the official rules below.
+archive:
+  path: news/raw/ff_hf/core_all_impacts.json
+  start: "2010-01-01"
+  end: "2025-04-07"            # last day in the archive; later dates need official calendars
+
+# The fixed core list: "high impact" means exactly these events, matched by name (aliases =
+# ForexFactory titles, used for the archive AND the live feed). A release is the window
+# [start, end]; end = start except for the BoJ, which has no fixed announcement time.
+# times: rule segments, each valid from `since` (local date) until the next segment.
+# unscheduled: excluded on purpose (a live filter could not have known them in advance).
+events:
+  fomc:
+    name: FOMC decision
+    currency: USD
+    tz: America/New_York
+    dates_from: official
+    official_file: news/raw/official/fomc_dates.json
+    times:
+      - {since: "2010-01-01", start: "14:15"}
+      - {since: "2013-02-01", start: "14:00"}   # last 14:15 on 2013-01-30, first 14:00 2013-03-20
+    time_overrides:                              # 2011-12 SEP press-conference days: 12:30 ET
+      "2011-04-27": "12:30"
+      "2011-06-22": "12:30"
+      "2011-11-02": "12:30"
+      "2012-01-25": "12:30"
+      "2012-04-25": "12:30"
+      "2012-06-20": "12:30"
+      "2012-09-13": "12:30"
+      "2012-12-12": "12:30"
+    aliases: ["FOMC Statement", "Federal Funds Rate"]
+    unscheduled: ["2020-03-03", "2020-03-15", "2020-03-16"]
+  nfp:
+    name: Non-farm payrolls
+    currency: USD
+    tz: America/New_York
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "08:30"}]
+    aliases: ["Non-Farm Employment Change"]
+  us_cpi:
+    name: US CPI
+    currency: USD
+    tz: America/New_York
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "08:30"}]
+    aliases: ["CPI m/m", "CPI y/y", "Core CPI m/m"]
+  ecb:
+    name: ECB decision
+    currency: EUR
+    tz: Europe/Berlin
+    dates_from: archive
+    times:
+      - {since: "2010-01-01", start: "13:45"}
+      - {since: "2022-07-01", start: "14:15"}   # last 13:45 on 2022-06-09, first 14:15 2022-07-21
+    aliases: ["Main Refinancing Rate", "Monetary Policy Statement"]
+  boe:
+    name: BoE decision
+    currency: GBP
+    tz: Europe/London
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "12:00"}]
+    aliases: ["Official Bank Rate"]
+    unscheduled: ["2020-03-11", "2020-03-19"]
+  uk_cpi:
+    name: UK CPI
+    currency: GBP
+    tz: Europe/London
+    dates_from: archive
+    times:
+      - {since: "2010-01-01", start: "09:30"}
+      - {since: "2020-03-01", start: "07:00"}   # last 09:30 on 2020-02-19, first 07:00 2020-03-25
+    aliases: ["CPI y/y"]
+  boj:
+    name: BoJ decision
+    currency: JPY
+    tz: Asia/Tokyo
+    dates_from: official
+    official_file: news/raw/official/boj_dates.json
+    # No fixed time. User decision 2026-12-18: an 11:00-14:00 JST window (blackout 10:30-14:30),
+    # identical in backtest and live. Covers 96.5% of 173 timed historical decisions.
+    times: [{since: "2010-01-01", start: "11:00", end: "14:00"}]
+    aliases: ["BOJ Policy Rate", "Monetary Policy Statement", "Overnight Call Rate"]
+    unscheduled: ["2010-05-10", "2010-08-30", "2011-11-30", "2020-03-16", "2020-05-22"]
+  rba:
+    name: RBA decision
+    currency: AUD
+    tz: Australia/Sydney
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "14:30"}]
+    aliases: ["Cash Rate", "RBA Rate Statement"]
+    unscheduled: ["2020-03-19"]
+  au_cpi:
+    name: Australian CPI (quarterly)
+    currency: AUD
+    tz: Australia/Sydney
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "11:30"}]
+    aliases: ["CPI q/q"]
+  au_emp:
+    name: Australian labour force
+    currency: AUD
+    tz: Australia/Sydney
+    dates_from: archive
+    times: [{since: "2010-01-01", start: "11:30"}]
+    aliases: ["Employment Change"]
+
+# Live ForexFactory weekly feed (read-only). Polite: at most one request per min_interval_s,
+# cached on disk. Feed-staleness blocking is Phase 6. Feed events are matched to the core list
+# by (currency, title) via the aliases above, never by the feed's own impact label.
+live:
+  url: "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+  user_agent: "research-client/0.1"
+  min_interval_s: 3600
+  timeout_s: 30
+  cache_file: news/live/ff_thisweek.json
+  high_label: High                 # feed label checked only for the drift log
+  time_tolerance_min: 5            # feed time vs rule window; larger = TIME_MISMATCH warning
+  match_days: 1                    # an expected date matches a feed event within +-1 local day

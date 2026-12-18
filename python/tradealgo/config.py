@@ -152,6 +152,15 @@ class NewsWidening(_Strict):
     after_min: int
 
 
+class HolidayWidening(_Strict):
+    """Spread x ``mult`` on New York calendar dates ``start``..``end`` (MM-DD, inclusive; may
+    wrap past New Year). A cost ASSUMPTION (user decision 2026-12-18), not a strategy variant."""
+
+    mult: float
+    start: str
+    end: str
+
+
 class Recalibration(_Strict):
     allowed: int
     used: int
@@ -163,6 +172,7 @@ class BrokerSpreadModel(_Strict):
     floor_with_measured: bool
     measured: list[str]
     news: NewsWidening
+    holiday: HolidayWidening
     slippage_pts: dict[str, float]
     stop_fill_mult: float
     recalibration: Recalibration
@@ -225,3 +235,57 @@ class StrategyCfg(_Strict):
 def load_strategy(name: str, config_dir: Path = CONFIG_DIR) -> StrategyCfg:
     """Load ``strategies/<name>.yaml``."""
     return StrategyCfg.model_validate(_read_yaml(config_dir / "strategies" / f"{name}.yaml"))
+
+
+# --- news calendar and filter (config/news.yaml, Phase 4) -------------------------------------
+class TimeRule(_Strict):
+    since: date
+    start: str                   # "HH:MM" local
+    end: str | None = None       # window end (BoJ); None = start
+
+
+class NewsEvent(_Strict):
+    name: str
+    currency: str
+    tz: str
+    dates_from: Literal["official", "archive"]
+    official_file: str | None = None
+    times: list[TimeRule]
+    time_overrides: dict[date, str] = {}
+    aliases: list[str]
+    unscheduled: list[date] = []
+
+
+class Blackout(_Strict):
+    before_min: int
+    after_min: int
+
+
+class NewsArchive(_Strict):
+    path: str
+    start: date
+    end: date
+
+
+class NewsLive(_Strict):
+    url: str
+    user_agent: str
+    min_interval_s: float
+    timeout_s: float
+    cache_file: str
+    high_label: str
+    time_tolerance_min: float
+    match_days: int
+
+
+class NewsCfg(_Strict):
+    blackout: Blackout
+    event_map: dict[str, list[str]]
+    archive: NewsArchive
+    events: dict[str, NewsEvent]
+    live: NewsLive
+
+
+def load_news(config_dir: Path = CONFIG_DIR) -> NewsCfg:
+    """Load ``news.yaml``."""
+    return NewsCfg.model_validate(_read_yaml(config_dir / "news.yaml"))

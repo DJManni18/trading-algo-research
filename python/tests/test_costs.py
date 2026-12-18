@@ -48,7 +48,7 @@ def test_spread_lookup_uses_new_york_hours() -> None:
 
 
 def test_news_multiplies_spread_and_slippage() -> None:
-    cm = CostModel(BROKER, {"EURUSD": EUR}, _table(), in_news=lambda i, t: True)
+    cm = CostModel(BROKER, {"EURUSD": EUR}, _table(), in_news=lambda i, t, s: True)
     assert cm.spread("EURUSD", T) == pytest.approx(3 * 0.000024)
     assert cm.slippage("EURUSD", T, FillType.MARKET) == pytest.approx(3 * 0.00001)
 

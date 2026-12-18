@@ -7,8 +7,14 @@ Prices in our bars are **bid** prices (HistData and MT5 both quote bid). So:
 
 Spread comes from the hour-of-week table built in Phase 2 (``cost_model.parquet``, New York
 weekday x hour). Slippage is per fill type: market fills use ``slippage_pts``; stop-type fills
-(breakout entries and stop-loss exits, user decision 2026-12-17) use x ``stop_fill_mult``. The news
-multiplier applies to spread and slippage inside news windows (Phase 4 supplies ``in_news``).
+(breakout entries and stop-loss exits, user decision 2026-12-17) use x ``stop_fill_mult``.
+
+News (Phase 4): spread and slippage x ``news.mult`` inside news cost windows. ``in_news(inst, ts,
+span)`` is asked about the interval [ts, ts + span): span 0 for fills at a known instant (bar-open
+entries, market closes), the bar length for stop/TP fills inside a bar, because the fill could be
+anywhere in it. So a stop hit in the bar containing a release always pays the news cost
+(conservative). Holiday (Phase 4 assumption): spread x ``holiday.mult`` on New York dates in
+the holiday range. All multipliers stack.
 
 Cost stress (SUCCESS_CRITERIA §3, amended 2026-12-17) multiplies **spread + slippage +
 commission**; swap stays at actual rates.
@@ -68,7 +74,13 @@ class SymbolSpec:
                    volume_max=d["volume_max"])
 
 
-NewsFn = Callable[[str, pd.Timestamp], bool]
+NewsFn = Callable[[str, pd.Timestamp, pd.Timedelta], bool]
+INSTANT = pd.Timedelta(0)
+
+
+def _mmdd(s: str) -> tuple[int, int]:
+    m, d = s.split("-")
+    return int(m), int(d)
 
 
 class CostModel:
@@ -77,7 +89,8 @@ class CostModel:
     def __init__(self, broker: BrokerCfg, specs: dict[str, SymbolSpec],
                  spread_table: pd.DataFrame, stress: float = 1.0,
                  in_news: NewsFn | None = None, tz: str = "America/New_York",
-                 swap_model: SwapModel | None = None, swap_stress: float = 0.0) -> None:
+                 swap_model: SwapModel | None = None, swap_stress: float = 0.0,
+                 holiday: bool = True) -> None:
         if broker.spread_model is None:
             raise ValueError(f"{broker.name}: no spread_model in config")
         self.cfg = broker.spread_model
@@ -86,39 +99,53 @@ class CostModel:
         self.stress = stress
         self.swap_model = swap_model
         self.swap_stress = swap_stress
-        self.in_news = in_news or (lambda inst, ts: False)
+        self.in_news = in_news or (lambda inst, ts, span: False)
         self.tz = tz
+        self.holiday = holiday
+        self._hol = (_mmdd(self.cfg.holiday.start), _mmdd(self.cfg.holiday.end))
         # 7 x 24 array per instrument (NY weekday x hour); missing cells = NaN.
         self._spread: dict[str, np.ndarray] = {}
         for inst, g in spread_table.groupby("instrument"):
             a = np.full((7, 24), np.nan)
             a[g["dow"].to_numpy(), g["hour"].to_numpy()] = g["spread"].to_numpy()
             self._spread[inst] = a
-        self._how: dict[int, tuple[int, int]] = {}  # cache: ns timestamp -> (NY dow, hour)
+        # cache: ns timestamp -> (NY dow, hour, holiday multiplier)
+        self._how: dict[int, tuple[int, int, float]] = {}
 
-    def _hour_of_week(self, ts: pd.Timestamp) -> tuple[int, int]:
+    def _is_holiday(self, month: int, day: int) -> bool:
+        (m0, d0), (m1, d1) = self._hol
+        md = (month, day)
+        if (m0, d0) <= (m1, d1):
+            return (m0, d0) <= md <= (m1, d1)
+        return md >= (m0, d0) or md <= (m1, d1)   # range wraps past New Year
+
+    def _hour_of_week(self, ts: pd.Timestamp) -> tuple[int, int, float]:
         k = ts.value
         hw = self._how.get(k)
         if hw is None:
             local = ts.tz_convert(self.tz)
-            hw = self._how[k] = (local.day_of_week, local.hour)
+            hol = (self.cfg.holiday.mult
+                   if self.holiday and self._is_holiday(local.month, local.day) else 1.0)
+            hw = self._how[k] = (local.day_of_week, local.hour, hol)
         return hw
 
-    def _news_mult(self, inst: str, ts: pd.Timestamp) -> float:
-        return self.cfg.news.mult if self.in_news(inst, ts) else 1.0
+    def _news_mult(self, inst: str, ts: pd.Timestamp, span: pd.Timedelta) -> float:
+        return self.cfg.news.mult if self.in_news(inst, ts, span) else 1.0
 
-    def spread(self, inst: str, ts: pd.Timestamp) -> float:
-        """Spread in price units at ``ts`` (NaN where the market doesn't quote, e.g. gold halt)."""
-        dow, hour = self._hour_of_week(ts)
+    def spread(self, inst: str, ts: pd.Timestamp, span: pd.Timedelta = INSTANT) -> float:
+        """Spread in price units at ``ts`` (NaN where the market doesn't quote, e.g. gold halt).
+        ``span`` > 0: the fill may be anywhere in [ts, ts + span) (news check only)."""
+        dow, hour, hol = self._hour_of_week(ts)
         base = float(self._spread[inst][dow, hour])
-        return base * self._news_mult(inst, ts) * self.stress
+        return base * hol * self._news_mult(inst, ts, span) * self.stress
 
-    def slippage(self, inst: str, ts: pd.Timestamp, fill_type: FillType) -> float:
-        """Adverse slippage in price units for one fill."""
+    def slippage(self, inst: str, ts: pd.Timestamp, fill_type: FillType,
+                 span: pd.Timedelta = INSTANT) -> float:
+        """Adverse slippage in price units for one fill (no holiday multiplier)."""
         pts = self.cfg.slippage_pts[inst]
         if fill_type is FillType.STOP:
             pts *= self.cfg.stop_fill_mult
-        return pts * self.specs[inst].point * self._news_mult(inst, ts) * self.stress
+        return pts * self.specs[inst].point * self._news_mult(inst, ts, span) * self.stress
 
     def fill_price(self, inst: str, side: Side, bid: float, ts: pd.Timestamp,
                    fill_type: FillType) -> float:

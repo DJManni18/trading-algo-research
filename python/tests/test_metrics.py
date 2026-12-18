@@ -37,7 +37,8 @@ def test_blind_summary_has_no_performance_fields() -> None:
 def _trades(reasons: list[str], nets: list[float]) -> pd.DataFrame:
     n = len(reasons)
     return pd.DataFrame({"instrument": ["EURUSD"] * n, "exit_reason": reasons,
-                         "gap_fill": [False] * n, "holding_hours": [5.0 + 40 * (x > 0) for x in nets],
+                         "gap_fill": [False] * n,
+                         "holding_hours": [5.0 + 40 * (x > 0) for x in nets],
                          "r_aud": [25.0] * n, "spread_aud": [1.0] * n, "slippage_aud": [0.5] * n,
                          "commission_aud": [0.3] * n, "swap_aud": [-0.1] * n, "net_aud": nets,
                          "r": [x / 25 for x in nets], "pnl_price_aud": nets})

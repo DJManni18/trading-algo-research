@@ -296,11 +296,90 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     spec = RunSpec(strategy=strat, mode=args.mode,
                    instruments=tuple(args.instruments) if args.instruments else None,
                    start=args.start, end=args.end, cost_stress=args.cost_stress,
-                   swap_stress=args.swap_stress, sample=args.sample, notes=args.notes or "")
+                   swap_stress=args.swap_stress, sample=args.sample,
+                   news_filter=args.news_filter, news_costs=not args.no_news_costs,
+                   holiday_costs=not args.no_holiday_costs, notes=args.notes or "")
     run_id, _, summary = run(base, load_broker(args.broker), spec,
                              blind=not args.unblind)
     print(f"run {run_id}")
     print(json.dumps(summary, indent=2, default=str))
+    return 0
+
+
+def _cmd_news_build(args: argparse.Namespace) -> int:
+    """Build the historical news calendar (offline) and print releases per year."""
+    from tradealgo.config import load_news
+    from tradealgo.news.calendar import build_calendar
+    from tradealgo.news.report import coverage_table
+
+    data_dir = load_base().paths.resolve().data_dir
+    cal, cov = build_calendar(load_news(), data_dir)
+    out = data_dir / "news" / "calendar.parquet"   # derived from the archive: gitignored
+    cal.to_parquet(out)
+    print(coverage_table(cal).to_string())
+    print("coverage (last known date per event):",
+          {k: str(v) for k, v in sorted(cov.items())})
+    print(f"{len(cal)} releases -> {out}")
+    return 0
+
+
+def _cmd_news_live(args: argparse.Namespace) -> int:
+    """Fetch the live weekly feed (cached, read-only), match it, print windows and alerts.
+    Exit code 1 if any ALERT (user action needed)."""
+    from tradealgo.config import load_news
+    from tradealgo.news.calendar import build_calendar
+    from tradealgo.news.live import build_week, feed_week, fetch_feed, parse_feed
+
+    cfg = load_news()
+    data_dir = load_base().paths.resolve().data_dir
+    feed = parse_feed(fetch_feed(cfg, data_dir))
+    sched, cov = build_calendar(cfg, data_dir)
+    mon, sun = feed_week(feed)
+    wk = build_week(cfg, feed, sched, cov, mon, sun)
+    print(f"week {mon}..{sun}: {len(wk.windows)} blackout windows")
+    print(wk.windows.to_string(index=False))
+    for a in wk.alerts:
+        print(f"[{a.level}] {a.kind}: {a.message}")
+    return 1 if any(a.level == "ALERT" for a in wk.alerts) else 0
+
+
+def _cmd_news_report(args: argparse.Namespace) -> int:
+    """Blind Phase 4 report: signals blocked per instrument/year (from the decision files of the
+    given runs) and the change in cost inputs. Prints markdown."""
+    import json
+
+    import pandas as pd
+
+    from tradealgo.backtest.runner import RunSpec, load_context
+    from tradealgo.config import load_broker, load_news, load_strategy
+    from tradealgo.costs.model import CostModel
+    from tradealgo.news.calendar import build_calendar
+    from tradealgo.news.report import blocked_table, cost_input_table, coverage_table
+
+    base = load_base()
+    rep = base.paths.resolve().reports_dir
+    data_dir = base.paths.resolve().data_dir
+    cal, _ = build_calendar(load_news(), data_dir)
+    print("## Calendar releases per year\n")
+    print(coverage_table(cal).to_markdown())
+    for rid in args.runs:
+        d = pd.read_parquet(rep / rid / "decisions.parquet")
+        summ = json.loads((rep / rid / "summary.json").read_text("utf-8"))
+        print(f"\n## Run {rid}: signals blocked / signals\n")
+        print(blocked_table(d).to_markdown())
+        print("\ndecisions_by_reason:", summ.get("decisions_by_reason"))
+        print("costs:", summ.get("costs"))
+    broker = load_broker("fusion")
+    for tf in ("H1", "H4"):
+        strat = load_strategy("trend_breakout").model_copy(update={"entry_tf": tf})
+        ctx = load_context(base, broker, RunSpec(strategy=strat))
+        on = ctx["costs"]
+        off = CostModel(broker, on.specs, pd.read_parquet(
+            data_dir / "spreads" / broker.name / "cost_model.parquet"), holiday=False)
+        bars = {n: d.entry for n, d in ctx["data"].items()}
+        span = pd.Timedelta(hours=1 if tf == "H1" else 4)
+        print(f"\n## Cost inputs, {tf} bars, 2010-2024 (with news + holiday vs without)\n")
+        print(cost_input_table(on, off, bars, span).to_markdown())
     return 0
 
 
@@ -460,9 +539,14 @@ def _cmd_cost_model(args: argparse.Namespace) -> int:
         "measured demo mean): the measured rollover widening (16:50-18:10 NY) wins there.",
         f"- **Measured** ({', '.join(cfg.measured)}): the demo tick profile itself (mean per "
         "cell). No value during the 17:00 NY trading halt.",
-        f"- **News** (Phase 4, needs the event calendar): spread and slippage x{cfg.news.mult} "
-        f"from {cfg.news.before_min} min before to {cfg.news.after_min} min after high-impact "
-        "events.",
+        f"- **News** (Phase 4, `config/news.yaml` calendar): spread and slippage "
+        f"x{cfg.news.mult} from {cfg.news.before_min} min before to {cfg.news.after_min} min "
+        "after each core high-impact release (BoJ: around its 11:00-14:00 JST window). Stop/TP "
+        "fills inside a bar pay it if the window touches any part of the bar (fill time "
+        "unknown, conservative); bar-open fills only if the open is inside the window.",
+        f"- **Holiday** (Phase 4 ASSUMPTION, not measured): spread x{cfg.holiday.mult:g} on New "
+        f"York dates {cfg.holiday.start} to {cfg.holiday.end} (MM-DD, inclusive), for thin "
+        "year-end liquidity. Spread only; stacks with the session and news multipliers.",
         "- **Slippage:** "
         + ", ".join(f"{k} {v:g} pts" for k, v in cfg.slippage_pts.items())
         + f" per market fill, adverse, on top of the spread; x{cfg.stop_fill_mult:g} for "
@@ -472,7 +556,8 @@ def _cmd_cost_model(args: argparse.Namespace) -> int:
         "(it moves with AUDUSD). **UNCONFIRMED for "
         + ", ".join(broker.commission_unconfirmed or ["-"])
         + "** (placeholder; MT5 specs have no commission field; awaiting Fusion support).",
-        f"- **Assumption recalibration:** the Asia and news multipliers may be recalibrated "
+        f"- **Assumption recalibration:** the Asia, news and holiday multipliers may be "
+        "recalibrated "
         f"from `log-spreads` data at most {cfg.recalibration.allowed} time(s) "
         f"(used: {cfg.recalibration.used}), documented here, and only before any Phase 5 "
         "out-of-sample result exists. After that the cost model is frozen.",
@@ -676,8 +761,20 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--sample", default="ENGINE_CHECK")
     bt.add_argument("--unblind", action="store_true",
                     help="show performance (refused before Phase 5 and for ENGINE_CHECK)")
+    bt.add_argument("--news-filter", action="store_true",
+                    help="Phase 5 add-on variant: no new entries +-30 min around core news")
+    bt.add_argument("--no-news-costs", action="store_true", help="diagnostic: drop news widening")
+    bt.add_argument("--no-holiday-costs", action="store_true",
+                    help="diagnostic: drop holiday spread widening")
     bt.add_argument("--notes")
     bt.set_defaults(func=_cmd_backtest)
+    nb = sub.add_parser("news-build", help="build the historical news calendar (offline)")
+    nb.set_defaults(func=_cmd_news_build)
+    nl = sub.add_parser("news-live", help="live ForexFactory week: windows + alerts (read-only)")
+    nl.set_defaults(func=_cmd_news_live)
+    nr = sub.add_parser("news-report", help="blind Phase 4 report (blocked signals, costs)")
+    nr.add_argument("runs", nargs="*", help="run ids under reports/")
+    nr.set_defaults(func=_cmd_news_report)
     sw = sub.add_parser("swap-model", help="historical swap from overnight rates + validation")
     sw.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     sw.add_argument("--offline", action="store_true", help="reuse downloaded rate files")

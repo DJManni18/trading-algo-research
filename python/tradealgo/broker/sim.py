@@ -27,6 +27,8 @@ import pandas as pd
 from tradealgo.costs.model import CostModel, FillType, Side
 from tradealgo.fx.convert import AudConverter
 
+ONE_HOUR = pd.Timedelta(hours=1)
+
 
 @dataclass
 class Order:
@@ -116,6 +118,7 @@ class SimBroker:
     positions: list[Position] = field(default_factory=list)
     trades: list[Trade] = field(default_factory=list)
     balance_aud: float = 0.0
+    bar: pd.Timedelta = ONE_HOUR   # entry-bar length: news span for in-bar fills
     _next_pid: int = 0
 
     # --- conversions ---------------------------------------------------------------------------
@@ -152,8 +155,9 @@ class SimBroker:
     # --- bar processing ------------------------------------------------------------------------
     def process_bar(self, inst: str, t: pd.Timestamp, o: float, h: float, lo: float,
                     just_filled: set[int]) -> list[Trade]:
-        """Check stops/TPs of ``inst`` positions inside bar [t, t+1h). Returns closed trades."""
-        spr = self.costs.spread(inst, t)
+        """Check stops/TPs of ``inst`` positions inside bar [t, t+bar). Returns closed trades.
+        Spread and slippage use the whole bar for the news check (the fill time is unknown)."""
+        spr = self.costs.spread(inst, t, self.bar)
         spr = 0.0 if not np.isfinite(spr) else spr
         closed = []
         for p in [q for q in self.positions if q.instrument == inst]:
@@ -185,7 +189,7 @@ class SimBroker:
             p.worst = (min(p.worst, exit_px) if d > 0 else max(p.worst, exit_px))
             units = self.contract[inst] * p.lots
             if reason != "TP":
-                slip = self.costs.slippage(inst, t, FillType.STOP)
+                slip = self.costs.slippage(inst, t, FillType.STOP, self.bar)
                 exit_px = exit_px - d * slip
                 p.slip_q += slip * units
             else:

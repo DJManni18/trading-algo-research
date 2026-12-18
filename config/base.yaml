@@ -20,6 +20,11 @@ history:
     - "HistData 2026-11-14..2026-11-30 missing (Nov file ends 2026-11-13). Recheck HistData in
       January 2027; if still missing, fill from Fusion M1, flagged like the 2023 fill, and
       document in docs/DATA_FINDINGS.md."
+    - "News calendar 2025-04-08 to 2026-11-30 (user decision 2026-12-18): the ForexFactory archive
+      ends 2025-04-07. Load the official calendars (ECB, BoE, ONS UK CPI, RBA, BLS payrolls/CPI,
+      ABS; FOMC and BoJ parse automatically) from the browser-saved pages, rebuild with
+      `tradealgo news-build`, and check coverage; checklist in docs/NEWS_DATA.md. The runner also
+      refuses any run past the calendar's coverage."
 
 research:
   # Blindness rule (user decision 2026-12-17, Phase 3 gate): no performance figure may be shown

@@ -15,6 +15,7 @@ CFG = BrokerSpreadModel(
     floor_with_measured=True,
     measured=["XAUUSD"],
     news={"mult": 3.0, "before_min": 5, "after_min": 15},
+    holiday={"mult": 2.0, "start": "12-24", "end": "01-02"},
     slippage_pts={"EURUSD": 1},
     stop_fill_mult=2.0,
     recalibration={"allowed": 1, "used": 0},

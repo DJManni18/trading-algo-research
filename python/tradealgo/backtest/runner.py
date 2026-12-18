@@ -6,6 +6,7 @@ run goes through the same loading path, holdout guard and experiment log.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +21,7 @@ from tradealgo.config import (
     BrokerCfg,
     StrategyCfg,
     load_instruments,
+    load_news,
 )
 from tradealgo.costs.model import CostModel, SymbolSpec
 from tradealgo.costs.swap import SwapModel
@@ -27,10 +29,13 @@ from tradealgo.data import rates
 from tradealgo.data.loader import load_bars
 from tradealgo.experiments.log import VARIANT_BUDGET, ExperimentLog
 from tradealgo.fx.convert import AudConverter
+from tradealgo.news.calendar import NewsCalendar
 from tradealgo.risk.sizing import Mode
 from tradealgo.strategy.trend_breakout import TrendBreakout
 
 EXPERIMENT_DB = REPO_ROOT / "experiments" / "experiments.sqlite"
+
+
 class BlindnessError(RuntimeError):
     """An unblinded run was requested while the blindness rule is in force."""
 
@@ -49,13 +54,17 @@ class RunSpec:
     swap_stress: float = 0.0
     sample: str = "ENGINE_CHECK"
     friday_cutoff_ny_hour: int | None = None
+    news_filter: bool = False        # Phase 5 add-on variant: blackout new entries around news
+    news_costs: bool = True          # cost input: news spread/slippage widening (diagnostics off)
+    holiday_costs: bool = True       # cost input: holiday spread widening (diagnostics off)
     notes: str = ""
 
     def variant(self) -> dict[str, Any]:
         """What makes a distinct strategy variant (HYPOTHESES.md: not costs, sizing, dates)."""
         return {"strategy": self.strategy.name, "entry_tf": self.strategy.entry_tf,
                 "params": self.strategy.params, "fixed": self.strategy.fixed,
-                "friday_cutoff_ny_hour": self.friday_cutoff_ny_hour, "news_filter": False}
+                "friday_cutoff_ny_hour": self.friday_cutoff_ny_hour,
+                "news_filter": self.news_filter}
 
 
 def build_strategy(cfg: StrategyCfg) -> TrendBreakout:
@@ -89,8 +98,14 @@ def load_context(base: BaseConfig, broker: BrokerCfg, spec: RunSpec) -> dict[str
                                {n: (i.base, i.quote) for n, i in insts_cfg.items()},
                                {n: s.point for n, s in specs.items()}, broker.swap.year_days)
         swap_model.markups.update(fit["markups"])
+    if broker.spread_model is None:
+        raise ValueError(f"{broker.name}: no spread_model in config")
+    nw = broker.spread_model.news
+    news = NewsCalendar.from_config(load_news(), data_dir, nw.before_min, nw.after_min)
     costs = CostModel(broker, specs, table, stress=spec.cost_stress, swap_model=swap_model,
-                      swap_stress=spec.swap_stress)
+                      swap_stress=spec.swap_stress,
+                      in_news=news.in_news if spec.news_costs else None,
+                      holiday=spec.holiday_costs)
     h = base.history
     fx = AudConverter(load_bars("AUDUSD", "H1", data_dir, h),
                       load_bars("USDJPY", "H1", data_dir, h))
@@ -100,7 +115,14 @@ def load_context(base: BaseConfig, broker: BrokerCfg, spec: RunSpec) -> dict[str
         f = _slice(load_bars(n, spec.strategy.filter_tf, data_dir, h), None, spec.end)
         i = insts_cfg[n]
         data[n] = InstrumentData(e, f, i.base, i.quote, i.kind)
-    return {"data": data, "specs": {n: specs[n] for n in names}, "costs": costs, "fx": fx}
+    last = max(d.entry["close_time"].iloc[-1] for d in data.values())
+    if last.date() > news.covered_until:
+        raise ValueError(f"news calendar covers only to {news.covered_until}, data run to "
+                         f"{last.date()} (docs/NEWS_DATA.md; holdout blocker)")
+    cal_sha = hashlib.sha256(pd.util.hash_pandas_object(news.events, index=False)
+                             .to_numpy().tobytes()).hexdigest()[:12]
+    return {"data": data, "specs": {n: specs[n] for n in names}, "costs": costs, "fx": fx,
+            "news": news, "calendar_sha": cal_sha}
 
 
 def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
@@ -119,14 +141,19 @@ def run(base: BaseConfig, broker: BrokerCfg, spec: RunSpec, blind: bool = True,
         config={"strategy": spec.strategy.model_dump(), "risk": risk.model_dump(),
                 "mode": spec.mode, "cost_stress": spec.cost_stress,
                 "swap_stress": spec.swap_stress, "broker": broker.name,
-                "instruments": list(ctx["data"])},
+                "instruments": list(ctx["data"]), "news_filter": spec.news_filter,
+                "news_costs": spec.news_costs, "holiday_costs": spec.holiday_costs,
+                "news_calendar_sha": ctx["calendar_sha"]},
         data_start=str(min(starts)), data_end=str(max(ends)), sample=spec.sample,
-        cost_model=f"{broker.name} x{spec.cost_stress} swap{spec.swap_stress:+}",
+        cost_model=(f"{broker.name} x{spec.cost_stress} swap{spec.swap_stress:+}"
+                    + (" +news" if spec.news_costs else "")
+                    + (" +holiday" if spec.holiday_costs else "")),
         sizing_mode=spec.mode, notes=spec.notes)
     try:
         res = run_backtest(strategy=build_strategy(spec.strategy), data=ctx["data"],
                            specs=ctx["specs"], costs=ctx["costs"], fx=ctx["fx"], risk=risk,
-                           mode=spec.mode, run_id=run_id, tf=TF_DELTA[spec.strategy.entry_tf])
+                           mode=spec.mode, run_id=run_id, tf=TF_DELTA[spec.strategy.entry_tf],
+                           news=ctx["news"] if spec.news_filter else None)
     except Exception as exc:
         elog.fail(run_id, repr(exc))
         raise

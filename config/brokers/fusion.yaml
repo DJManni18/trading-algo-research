@@ -42,6 +42,10 @@ spread_model:
   # News widening, applied once the event calendar exists (Phase 4): x mult on spread AND
   # slippage from before_min before to after_min after a high-impact event.
   news: {mult: 3.0, before_min: 5, after_min: 15}
+  # Holiday widening (user decision 2026-12-18, Phase 4; ASSUMPTION, not measured): spread x2 on
+  # New York dates 24 Dec to 2 Jan inclusive (thin liquidity). Spread only, not slippage. Stacks
+  # with the news and session multipliers. A cost input, fixed before any Phase 5 result.
+  holiday: {mult: 2.0, start: "12-24", end: "01-02"}
   # Slippage per fill, adverse, in points, on top of the spread. Market fills (entries at bar
   # open, time exits): 1 point = 0.1 pip FX, 5 points = $0.05 gold. Stop-type fills (breakout
   # stop entries, stop-loss exits): x stop_fill_mult. Gap fills are at the gap price (engine).

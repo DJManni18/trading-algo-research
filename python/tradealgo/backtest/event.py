@@ -7,7 +7,13 @@ Timeline per entry-bar open time T (bar covers [T, T+tf)):
    TPs inside the bar (gap and worst-case rules in ``broker/sim.py``).
 3. At the bar close C: mark equity; for each instrument with a bar at T, in priority order
    (``signal_order``): trail stops, then read the strategy's prepared row for this bar (data
-   closed by C only), run risk limits and sizing, and queue the order for the NEXT bar's open.
+   closed by C only), run the news filter (if on), risk limits and sizing, and queue the order
+   for the NEXT bar's open.
+
+News filter (Phase 4, optional variant): a signal whose entry time C (= the next bar's open) is
+inside a scheduled release's blackout for that instrument is SKIPPED with NEWS_BLACKOUT before
+the risk checks, so it uses no exposure. Open positions are untouched (no tightening, no
+flattening).
 
 Competing signals: an earlier bar close always wins (its order is already pending or filled
 and counts toward exposure); at the same bar close the instrument earlier in
@@ -29,6 +35,7 @@ from tradealgo.config import RiskCfg
 from tradealgo.core.decisions import DecisionRecord, ReasonCode, Status
 from tradealgo.costs.model import CostModel, SymbolSpec
 from tradealgo.fx.convert import AudConverter
+from tradealgo.news.calendar import NewsCalendar
 from tradealgo.risk.limits import OpenRisk, RiskLimits
 from tradealgo.risk.sizing import Mode, margin_per_lot_aud, size_position
 from tradealgo.strategy.base import Strategy
@@ -65,13 +72,14 @@ def signal_order(instruments: list[str], priority: list[str]) -> list[str]:
 def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                  specs: dict[str, SymbolSpec], costs: CostModel, fx: AudConverter,
                  risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
-                 tf: pd.Timedelta = H1) -> Result:
+                 tf: pd.Timedelta = H1, news: NewsCalendar | None = None) -> Result:
     t0 = time.perf_counter()
     insts = signal_order(list(data), risk.instrument_priority)
     pairs = {n: (d.base, d.quote) for n, d in data.items()}
     limits = RiskLimits(risk, mode, pairs)
     broker = SimBroker(costs, fx, {n: specs[n].contract_size for n in insts},
-                       {n: specs[n].quote_ccy for n in insts}, balance_aud=risk.account_start_aud)
+                       {n: specs[n].quote_ccy for n in insts}, balance_aud=risk.account_start_aud,
+                       bar=tf)
 
     prep = {}
     for n, d in data.items():
@@ -149,6 +157,11 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
             sig = strategy.signal_at(row)
             if sig is None:
                 continue
+            if news is not None:
+                hit = news.blackout(n, close_t)
+                if hit is not None:
+                    record(close_t, n, sig, Status.SKIPPED, ReasonCode.NEWS_BLACKOUT, hit)
+                    continue
             spec = specs[n]
             new = OpenRisk(n, sig.direction, risk.risk_per_trade)
             chk = limits.check_entry(new, open_risks(), eq, close_t)
