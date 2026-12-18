@@ -21,10 +21,21 @@ and counts toward exposure); at the same bar close the instrument earlier in
 ``risk.instrument_priority`` wins. The order never depends on how ``data`` was built.
 
 Every signal gets exactly one DecisionRecord (EXECUTED / SKIPPED / CANCELLED).
+
+Legs and schedule (Phase 5, docs/VALIDATION_PROTOCOL.md §1, §5): a *leg* is one configuration
+(strategy, signal timeframe, news filter, Friday cutoff). ``run_legs`` runs one account on the
+entry-bar timeline (H1). The *schedule* says which leg makes new entries from a given signal
+time on; an open position is trailed (and exited) by its own leg until it closes. A leg on a
+coarser timeframe (H4, D1) is prepared on its own bars, and each coarse bar's row is placed on
+the last timeline bar inside it, so it signals and trails only once that coarse bar has closed.
+Its stops are still checked on every timeline bar. ``run_backtest`` is the one-leg case.
+A strategy may define ``exit_at(direction, row) -> bool`` (signal exits, e.g. the MA crossover
+benchmark): the position is closed at the next bar open, before entries fill there.
 """
 
 from __future__ import annotations
 
+import bisect
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,6 +53,18 @@ from tradealgo.risk.sizing import Mode, margin_per_lot_aud, size_position
 from tradealgo.strategy.base import Strategy
 
 H1 = pd.Timedelta(hours=1)
+UNSET = "cfg"
+
+
+@dataclass(frozen=True)
+class Leg:
+    """One configuration: what generates and manages a position."""
+
+    strategy: Strategy
+    tf: pd.Timedelta = H1                 # bars the strategy signals and trails on
+    news_filter: bool = False
+    friday_cutoff_ny_hour: int | str | None = UNSET   # "cfg": use RiskCfg
+    label: str = ""
 
 
 @dataclass
@@ -51,6 +74,7 @@ class InstrumentData:
     base: str
     quote: str
     kind: str                 # "fx" | "metal": selects margin leverage
+    by_tf: dict[pd.Timedelta, pd.DataFrame] = field(default_factory=dict)  # coarser leg bars
 
 
 @dataclass
@@ -74,7 +98,43 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                  specs: dict[str, SymbolSpec], costs: CostModel, fx: AudConverter,
                  risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
                  tf: pd.Timedelta = H1, news: NewsCalendar | None = None) -> Result:
+    """One configuration on its own entry timeframe (Phases 3-4 engine)."""
+    leg = Leg(strategy, tf, news is not None)
+    return run_legs(legs=[leg], schedule=[(pd.Timestamp.min.tz_localize("UTC"), 0)], data=data,
+                    specs=specs, costs=costs, fx=fx, risk=risk, mode=mode, run_id=run_id,
+                    tf=tf, news=news)
+
+
+def map_rows(prepared: pd.DataFrame, coarse: pd.DataFrame,
+             timeline: pd.DatetimeIndex, tf: pd.Timedelta) -> pd.DataFrame:
+    """Place each coarse bar's prepared row on the last timeline bar inside it (timeline bars
+    of length ``tf``). Other timeline bars get signal 0 and ``act`` False. Causal: the row is
+    used at that timeline bar's close, when every timeline bar inside the coarse bar is done."""
+    opens = coarse.index
+    ends = coarse["close_time"].to_numpy()
+    j = timeline.searchsorted(ends, side="left") - 1   # last timeline bar opening before end
+    ok = (j >= 0)
+    ok[ok] = timeline[j[ok]] >= opens[ok]
+    ok[ok] = (timeline[j[ok]] + tf) <= ends[ok]
+    out = pd.DataFrame(index=timeline, columns=prepared.columns, dtype=float)
+    out.loc[timeline[j[ok]], :] = prepared.to_numpy(dtype=float)[ok]
+    out["signal"] = out["signal"].fillna(0.0)
+    out["act"] = False
+    out.loc[timeline[j[ok]], "act"] = True
+    return out
+
+
+def run_legs(*, legs: list[Leg], schedule: list[tuple[pd.Timestamp, int]],
+             data: dict[str, InstrumentData], specs: dict[str, SymbolSpec], costs: CostModel,
+             fx: AudConverter, risk: RiskCfg, mode: Mode, run_id: str = "adhoc",
+             tf: pd.Timedelta = H1, news: NewsCalendar | None = None) -> Result:
+    """One account on the ``tf`` timeline; ``schedule`` = sorted (signal time from, leg index).
+    Signals before the first schedule entry are not generated (warm-up)."""
     t0 = time.perf_counter()
+    if any(lg.news_filter for lg in legs) and news is None:
+        raise ValueError("a leg uses the news filter but no calendar was given")
+    sched_t = [s for s, _ in schedule]
+    sched_k = [k for _, k in schedule]
     insts = signal_order(list(data), risk.instrument_priority)
     pairs = {n: (d.base, d.quote) for n, d in data.items()}
     limits = RiskLimits(risk, mode, pairs)
@@ -82,10 +142,17 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                        {n: specs[n].quote_ccy for n in insts}, balance_aud=risk.account_start_aud,
                        bar=tf)
 
-    prep = {}
+    prep: dict[str, list[dict[str, Any]]] = {}
     for n, d in data.items():
-        pf = strategy.prepare(d.entry, d.filt)
-        prep[n] = {c: pf[c].to_numpy() for c in pf.columns}
+        prep[n] = []
+        for lg in legs:
+            if lg.tf == tf:
+                pf = lg.strategy.prepare(d.entry, d.filt)
+                pf = pf.assign(act=True)
+            else:
+                bars = d.by_tf[lg.tf]
+                pf = map_rows(lg.strategy.prepare(bars, d.filt), bars, d.entry.index, tf)
+            prep[n].append({c: pf[c].to_numpy() for c in pf.columns})
     arr = {n: (d.entry.index, d.entry["open"].to_numpy(), d.entry["high"].to_numpy(),
                d.entry["low"].to_numpy(), d.entry["close"].to_numpy()) for n, d in data.items()}
     timeline = sorted(set().union(*[set(d.entry.index) for d in data.values()]))
@@ -93,6 +160,8 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
     ptr = dict.fromkeys(insts, 0)
     last_close: dict[str, float] = {}
     pending: dict[str, tuple[Order, DecisionRecord]] = {}
+    leg_of: dict[str, int] = {}          # decision_id -> leg index
+    exit_next: set[int] = set()          # pids to close at their next bar open (signal exits)
     decisions: list[DecisionRecord] = []
     eq_t, eq_v = [], []
     ri, day = 0, 0
@@ -101,16 +170,21 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
         return broker.balance_aud + broker.unrealised_aud(t, last_close)
 
     def open_risks() -> list[OpenRisk]:
-        out = [OpenRisk(p.instrument, p.direction, p.order.risk_frac) for p in broker.positions]
+        out = [OpenRisk(p.instrument, p.direction, p.order.risk_frac) for p in broker.positions
+               if p.pid not in exit_next]
         out += [OpenRisk(o.instrument, o.direction, o.risk_frac) for o, _ in pending.values()]
         return out
 
     def record(t: pd.Timestamp, inst: str, sig, status: Status, code: ReasonCode,
-               values: dict[str, Any]) -> DecisionRecord:
-        rec = DecisionRecord(t, inst, "long" if sig.direction > 0 else "short", strategy.name,
+               values: dict[str, Any], name: str) -> DecisionRecord:
+        rec = DecisionRecord(t, inst, "long" if sig.direction > 0 else "short", name,
                              sig.setup, status, code, values, run_id=run_id)
         decisions.append(rec)
         return rec
+
+    def active_leg(t: pd.Timestamp) -> int | None:
+        i = bisect.bisect_right(sched_t, t) - 1
+        return sched_k[i] if i >= 0 else None
 
     for t in timeline:
         # 1. rollovers passed since the previous step
@@ -121,7 +195,7 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                 day += 1
                 limits.on_day_roll(day, equity(b))
             ri += 1
-        # 2. fills and stops
+        # 2. signal exits, fills and stops
         here = []
         for n in insts:
             idx = arr[n][0]
@@ -132,20 +206,27 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
         just: set[int] = set()
         for n, i in here:
             _, o, h, lo, _ = arr[n]
+            for p in [q for q in broker.positions if q.instrument == n and q.pid in exit_next]:
+                exit_next.discard(p.pid)
+                tr = broker.close_at(p, t, o[i], "SIGNAL_EXIT")
+                limits.on_trade_closed(tr.net_aud)
             if n in pending:
                 order, rec = pending.pop(n)
+                k = leg_of[order.decision_id]
                 # After a data gap the fill comes later than the signal's bar close: re-check
                 # the blackout at the actual entry time (gate review 2026-12-18).
-                late = news.blackout(n, t) if news is not None else None
+                late = news.blackout(n, t) if (news is not None and legs[k].news_filter) \
+                    else None
                 p = None if late is not None else broker.fill_entry(order, t, o[i])
+                name = legs[k].strategy.name
                 if late is not None:
                     decisions.remove(rec)
                     record(order.signal_time, n, _SigView(order), Status.CANCELLED,
-                           ReasonCode.NEWS_BLACKOUT, late)
+                           ReasonCode.NEWS_BLACKOUT, late, name)
                 elif p is None:
                     decisions.remove(rec)
                     record(order.signal_time, n, _SigView(order), Status.CANCELLED,
-                           ReasonCode.MARKET_CLOSED, {"symbol": n})
+                           ReasonCode.MARKET_CLOSED, {"symbol": n}, name)
                 else:
                     just.add(p.pid)
             for tr in broker.process_bar(n, t, o[i], h[i], lo[i], just):
@@ -157,25 +238,40 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
         eq = equity(close_t)
         eq_t.append(close_t)
         eq_v.append(eq)
+        k_new = active_leg(close_t)
         for n, i in here:
-            row = {c: a[i] for c, a in prep[n].items()}
             for p in broker.positions:
-                if p.instrument == n:
-                    p.stop = strategy.trail(p.direction, p.stop, p.extreme, row)
-            sig = strategy.signal_at(row)
+                if p.instrument != n:
+                    continue
+                k = leg_of[p.order.decision_id]
+                if not prep[n][k]["act"][i]:
+                    continue
+                row = {c: a[i] for c, a in prep[n][k].items()}
+                strat = legs[k].strategy
+                p.stop = strat.trail(p.direction, p.stop, p.extreme, row)
+                ex = getattr(strat, "exit_at", None)
+                if ex is not None and ex(p.direction, row):
+                    exit_next.add(p.pid)
+            if k_new is None or not prep[n][k_new]["act"][i]:
+                continue
+            leg = legs[k_new]
+            row = {c: a[i] for c, a in prep[n][k_new].items()}
+            sig = leg.strategy.signal_at(row)
             if sig is None:
                 continue
-            if news is not None:
+            name = leg.strategy.name
+            if leg.news_filter:
                 hit = news.blackout(n, close_t)
                 if hit is not None:
-                    record(close_t, n, sig, Status.SKIPPED, ReasonCode.NEWS_BLACKOUT, hit)
+                    record(close_t, n, sig, Status.SKIPPED, ReasonCode.NEWS_BLACKOUT, hit, name)
                     continue
             spec = specs[n]
             new = OpenRisk(n, sig.direction, risk.risk_per_trade)
-            chk = limits.check_entry(new, open_risks(), eq, close_t)
+            chk = limits.check_entry(new, open_risks(), eq, close_t,
+                                     friday_cutoff_ny_hour=leg.friday_cutoff_ny_hour)
             shadow = limits.shadow_active() if mode == "research" else None
             if not chk.ok:
-                record(close_t, n, sig, Status.SKIPPED, chk.reason, chk.values)
+                record(close_t, n, sig, Status.SKIPPED, chk.reason, chk.values, name)
                 continue
             px = arr[n][4][i]
             per_pt = float(fx.aud_per_point_per_lot(spec.contract_size, spec.point,
@@ -189,11 +285,12 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
                                free_margin_aud=eq - broker.used_margin_aud() - sum(
                                    o.lots * o.margin_per_lot_aud for o, _ in pending.values()))
             if not sz.ok:
-                record(close_t, n, sig, Status.SKIPPED, sz.reason, sz.values)
+                record(close_t, n, sig, Status.SKIPPED, sz.reason, sz.values, name)
                 continue
             vals = {"lots": round(sz.lots, 4), "risk_aud": sz.risk_aud,
                     "stop_dist": sig.stop_dist}
-            rec = record(close_t, n, sig, Status.EXECUTED, ReasonCode.OK, vals)
+            rec = record(close_t, n, sig, Status.EXECUTED, ReasonCode.OK, vals, name)
+            leg_of[rec.decision_id] = k_new
             if shadow is not None:
                 shadow.would_skip.append({"signal_time": close_t, "instrument": n,
                                           "decision_id": rec.decision_id})
@@ -208,11 +305,14 @@ def run_backtest(*, strategy: Strategy, data: dict[str, InstrumentData],
     for n, (order, rec) in pending.items():
         decisions.remove(rec)
         record(order.signal_time, n, _SigView(order), Status.EXPIRED, ReasonCode.MARKET_CLOSED,
-               {"symbol": n})
+               {"symbol": n}, legs[leg_of[order.decision_id]].strategy.name)
     if eq_t:
         eq_v[-1] = broker.balance_aud
+    trades = _frame(broker.trades)
+    if not trades.empty:
+        trades["leg"] = trades["decision_id"].map(leg_of)
     return Result(
-        trades=_frame(broker.trades),
+        trades=trades,
         decisions=pd.DataFrame([d.to_row() for d in decisions]),
         equity=pd.Series(eq_v, index=pd.DatetimeIndex(eq_t), name="equity_aud"),
         shadow_pauses=[{"start_day": s.start_day, "end_day": s.end_day, "streak": s.streak,

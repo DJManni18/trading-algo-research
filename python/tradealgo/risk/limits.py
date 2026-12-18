@@ -92,8 +92,11 @@ class RiskLimits:
         return dict(net)
 
     def check_entry(self, new: OpenRisk, positions: list[OpenRisk], equity_aud: float,
-                    now: pd.Timestamp) -> Check:
-        cut = self.cfg.friday_cutoff_ny_hour
+                    now: pd.Timestamp, friday_cutoff_ny_hour: int | str | None = "cfg") -> Check:
+        """``friday_cutoff_ny_hour``: "cfg" uses the config; otherwise the signal's own leg
+        setting (Phase 5: the add-on is chosen per walk-forward window)."""
+        cut = (self.cfg.friday_cutoff_ny_hour if friday_cutoff_ny_hour == "cfg"
+               else friday_cutoff_ny_hour)
         local = now.tz_convert(self.tz)
         if cut is not None and local.day_of_week == 4 and local.hour >= cut:
             return Check(ReasonCode.FRIDAY_CUTOFF, {"cutoff": f"Fri {cut:02d}:00 New York"})
