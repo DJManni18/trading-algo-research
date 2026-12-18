@@ -20,7 +20,9 @@ cost_stress: {criterion: 1.5, reported: [2.0]}
 monte_carlo: {runs: 10000, skip_frac: 0.10, seed: 20261218}
 random_entries: {runs: 1000, seed: 20261218, percentile: 95}
 ma_cross: {fast: 50, slow: 200, atr_mult: 3.0, atr_period: 14}
-buy_and_hold: {instrument: XAUUSD, notional_x_equity: 1.0}
+# Two versions (user decision 2026-12-18): cfd = as traded (swap), investor = no swap, ETF-like
+# annual holding fee accrued daily on the position's value.
+buy_and_hold: {instrument: XAUUSD, notional_x_equity: 1.0, investor_fee_annual: 0.004}
 workers: 0                       # 0 = os.cpu_count() - 1
 # Pass/fail thresholds: a copy of docs/SUCCESS_CRITERIA.md §2 and §4 (FROZEN 2026-12-05).
 criteria:

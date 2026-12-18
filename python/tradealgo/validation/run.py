@@ -27,6 +27,11 @@ from tradealgo.validation import walkforward as wf
 
 PROCEDURE = {"strategy": "trend_breakout", "procedure": "walk_forward",
              "protocol": "docs/VALIDATION_PROTOCOL.md FROZEN 2026-12-18"}
+BH_FAIRER = ("CFD version is the like-for-like test of the strategy: same instrument, "
+             "account type and cost structure (spread, commission, swap). The investor version "
+             "is the opportunity cost: what simply owning gold through a low-fee ETF would "
+             "have earned. A strategy that beats only the CFD version adds nothing for an "
+             "investor who could hold the ETF.")
 Runner = Callable[[list[wf.Cfg]], dict[wf.Cfg, tuple[wf.Run, dict[str, Any]]]]
 
 
@@ -46,9 +51,13 @@ def oos_trades(res: Result, start: pd.Timestamp) -> pd.DataFrame:
 
 
 def buy_and_hold(ctx: pl.Context, inst: str, start: pd.Timestamp, end: pd.Timestamp,
-                 notional_x: float) -> dict[str, Any]:
+                 notional_x: float, investor_fee: float | None = None) -> dict[str, Any]:
     """Long ``inst`` at a fixed size bought with notional_x x the starting equity (AUD), entry
-    at the first bar's ask, marked on bid, swap at every rollover, AUD at the time."""
+    at the first bar's ask, marked on bid, AUD at the time.
+
+    CFD version (``investor_fee`` None): swap at every rollover, as the strategy pays.
+    Investor version: no swap; instead an ETF-like holding fee of ``investor_fee`` a year,
+    accrued daily on the position's marked value (same size, dates, spread and commission)."""
     e = ctx.data[inst].entry
     e = e[(e.index >= start) & (e.index < end)]
     spec, costs, fx = ctx.specs[inst], ctx.costs, ctx.fx
@@ -71,7 +80,17 @@ def buy_and_hold(ctx: pl.Context, inst: str, start: pd.Timestamp, end: pd.Timest
     swaps = pd.Series(cum[rolls.searchsorted(e.index, side="right")], index=e.index)
     pnl_q = units * (closes - ask)
     pnl = pd.Series(fx.to_aud(pnl_q.to_numpy(), spec.quote_ccy, e["close_time"]), index=e.index)
-    eq = eq0 - comm + pnl + swaps
+    if investor_fee is None:
+        eq = eq0 - comm + pnl + swaps
+        fee_aud = 0.0
+    else:
+        # value of the holding in AUD, fee accrued per calendar day elapsed between marks
+        value = eq0 - comm + pnl
+        days = (e.index - t0).total_seconds().to_numpy() / 86400.0
+        dt = np.diff(np.r_[0.0, days])
+        fees = np.cumsum(value.to_numpy() * investor_fee * dt / 365.25)
+        eq = value - fees
+        fee_aud, swap_aud = float(fees[-1]), 0.0
     eq.iloc[-1] -= costs.commission_aud(lots)
     eq.index = e["close_time"]
     daily = daily_equity(eq)
@@ -82,7 +101,9 @@ def buy_and_hold(ctx: pl.Context, inst: str, start: pd.Timestamp, end: pd.Timest
             "cagr": float((daily.iloc[-1] / eq0) ** (sc.DAYS_PER_YEAR / n) - 1),
             "volatility": sd * np.sqrt(sc.DAYS_PER_YEAR),
             "sharpe": float(r.mean() / sd * np.sqrt(sc.DAYS_PER_YEAR)) if sd > 0 else 0.0,
-            "max_drawdown": max_drawdown(eq), "swap_aud": swap_aud,
+            "max_drawdown": max_drawdown(eq), "swap_aud": swap_aud, "fee_aud": fee_aud,
+            "version": "cfd (swap)" if investor_fee is None else
+            f"investor (no swap, {100 * investor_fee:g}%/yr fee)",
             "equity_daily": daily}
 
 
@@ -186,8 +207,10 @@ def run_validation(*, ctx: pl.Context, vc: dict[str, Any], grid: dict[str, dict[
          variant={"strategy": "ma_cross", **vc["ma_cross"]}, config=vc["ma_cross"],
          sample="BENCHMARK", cost="fusion x1.0 +news +holiday", mode="research",
          metrics={"n_trades": len(ma_t)})
-    bh = buy_and_hold(ctx, vc["buy_and_hold"]["instrument"], first, last,
-                      float(vc["buy_and_hold"]["notional_x_equity"]))
+    bcfg = vc["buy_and_hold"]
+    bh = buy_and_hold(ctx, bcfg["instrument"], first, last, float(bcfg["notional_x_equity"]))
+    bh_inv = buy_and_hold(ctx, bcfg["instrument"], first, last,
+                          float(bcfg["notional_x_equity"]), float(bcfg["investor_fee_annual"]))
     t0 = lap("benchmarks", t0)
 
     # 5. deflated Sharpe: N = every logged variant; variance across their continuous runs
@@ -245,11 +268,18 @@ def run_validation(*, ctx: pl.Context, vc: dict[str, Any], grid: dict[str, dict[
                         float(np.median(mc)), "runs": len(mc)},
         "regimes": crit[3]["value"]["regimes"],
         "random": {k: v for k, v in bench.items() if k != "run_means"},
-        "ma_cross": ma_metrics, "buy_and_hold": {k: v for k, v in bh.items()
-                                                 if k != "equity_daily"},
+        "ma_cross": ma_metrics,
+        "buy_and_hold": {"cfd": {k: v for k, v in bh.items() if k != "equity_daily"},
+                         "investor": {k: v for k, v in bh_inv.items() if k != "equity_daily"},
+                         "strategy": {"total_return": metrics["final_equity_aud"]
+                                      / ctx.risk.account_start_aud - 1,
+                                      "cagr": metrics["cagr"], "sharpe": metrics["sharpe"],
+                                      "max_drawdown": metrics["max_drawdown"]},
+                         "fairer": BH_FAIRER},
         "heatmaps": heatmaps(runs, grid, vc["selection"]["timeframes"], fx_first, fx_last),
         "timing_s": timing, "n_continuous_runs": len(runs),
         "_frames": {"trades": trades, "equity": eq, "bh_daily": bh["equity_daily"],
+                    "bh_daily_investor": bh_inv["equity_daily"],
                     "random_means": bench["run_means"], "mc": mc},
     }
 

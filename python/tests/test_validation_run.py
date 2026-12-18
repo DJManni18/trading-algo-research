@@ -19,7 +19,8 @@ from tradealgo.validation import run as vr
 def out():
     ctx = _ctx({"EURUSD": random_market(41, start="2010-01-04", days=1110)[0],
                 "GBPUSD": random_market(42, start="2010-01-04", days=1110)[0]})
-    vc = VC | {"buy_and_hold": {"instrument": "EURUSD", "notional_x_equity": 1.0},
+    vc = VC | {"buy_and_hold": {"instrument": "EURUSD", "notional_x_equity": 1.0,
+                                "investor_fee_annual": 0.004},
                "cost_stress": {"criterion": 1.5, "reported": [2.0]}}
     vc["add_ons"] = VC["add_ons"] | {"min_sharpe_gain": 0.10, "min_positive_years": 1}
 
@@ -42,7 +43,12 @@ def test_every_step_produces_its_output(out) -> None:
     assert s20["expectancy_r"] < s15["expectancy_r"]            # more cost, less edge
     assert out["random"]["runs"] == 20 and out["monte_carlo"]["runs"] == 200
     assert out["dsr"]["n_trials"] >= len(out["heatmaps"]["H1"]) + len(out["heatmaps"]["H4"])
-    assert {"total_return", "cagr", "max_drawdown"} <= set(out["buy_and_hold"])
+    bh = out["buy_and_hold"]
+    for v in ("cfd", "investor"):
+        assert {"total_return", "cagr", "max_drawdown", "version"} <= set(bh[v])
+    assert bh["investor"]["swap_aud"] == 0 and bh["investor"]["fee_aud"] > 0
+    assert bh["cfd"]["fee_aud"] == 0 and bh["cfd"]["swap_aud"] != 0
+    assert "fairer" in bh and "strategy" in bh
     assert "trades" in out["ma_cross"]
     assert out["realistic"]["by_instrument"]
 
@@ -64,5 +70,22 @@ def test_report_renders(out) -> None:
 
     h = report.render(out)
     for part in ("Criteria", "Walk-forward picks", "Deflated Sharpe", "Random entries",
-                 "MA 50/200", "Buy and hold", "heatmaps", "Realistic mode", "<svg"):
+                 "MA 50/200", "gold CFD (swap)", "gold investor", "fairer", "heatmaps",
+                 "Realistic mode", "<svg"):
         assert part in h, part
+
+
+def test_investor_fee_is_about_point_four_percent_a_year() -> None:
+    """Flat price: the investor version loses ~0.4%/yr of value (plus entry/exit costs)."""
+    import pandas as pd
+
+
+    h1 = random_market(51, start="2014-01-06", days=740)[0]
+    h1[["open", "high", "low", "close"]] = 1.1
+    ctx = _ctx({"EURUSD": h1, "GBPUSD": h1})
+    a = pd.Timestamp("2014-01-06", tz="UTC")
+    b = pd.Timestamp("2016-01-04", tz="UTC")
+    inv = vr.buy_and_hold(ctx, "EURUSD", a, b, 1.0, 0.004)
+    nofee = vr.buy_and_hold(ctx, "EURUSD", a, b, 1.0, 0.0)
+    years = (h1.index[h1.index < b][-1] - a).days / 365.25
+    assert nofee["total_return"] - inv["total_return"] == pytest.approx(0.004 * years, rel=0.02)

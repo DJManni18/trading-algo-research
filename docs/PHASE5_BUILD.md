@@ -32,9 +32,14 @@ the protocol and of SUCCESS_CRITERIA thresholds). Code: `python/tradealgo/valida
    and the blind smoke run (one entry, hypothesis SMOKE). Worst case 82 + 3 = 85 <= 90.
 4. DSR trial-Sharpe variance: trend_breakout variants only (H1 hypothesis), each from its
    continuous run over 2014-2024 daily returns; logged variants without one get a run.
-5. Tripwire thresholds (protocol: "very smooth", "implausible"): win rate > 0.65, R^2 of log
-   equity on time > 0.98, OOS Sharpe > 2 (CLAUDE.md). Any one means a bug hunt.
-6. Buy-and-hold gold: fixed size bought with 1x starting equity at the first 2014 bar's ask.
+5. Tripwire thresholds (protocol: "very smooth", "implausible"): win rate > 0.65, R^2 of a
+   straight-line fit to **log** daily equity over time > 0.98, OOS Sharpe > 2 (CLAUDE.md).
+   Any one means a bug hunt. (User-approved 2026-12-18; R^2 on log equity confirmed.)
+6. Buy-and-hold gold, two versions side by side (user decision 2026-12-18): (a) CFD: fixed
+   size bought with A$5,000 at the first 2014 bar's ask, swap at every rollover; (b) investor:
+   same size, dates, spread and commission, no swap, 0.4%/yr ETF-like fee accrued daily on the
+   holding's value. The report compares the strategy with both and states that (a) is the
+   like-for-like test (same cost structure) and (b) the investor's opportunity cost.
 7. Regime labels use the last D1 bar closed before the entry.
 8. Random entries: if a cell has fewer eligible bars than strategy entries, all bars are used
    (reported as `cells_with_fewer_bars_than_entries`; smoke run: none).
