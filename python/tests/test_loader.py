@@ -56,3 +56,39 @@ def test_holdout_refused_while_blockers_remain() -> None:
     assert not guard(bars, h).empty  # research loads still work
     with pytest.raises(HoldoutError, match="tail data missing"):
         guard(bars, h, holdout=True)
+
+
+def test_until_keeps_the_bar_closing_at_until_and_drops_the_straddler() -> None:
+    """Pre-unblinding review: walk-forward window ends will rely on `until` (close-time rule)."""
+    bars = _bars("2020-06-01 00:00", "2020-06-01 05:00")
+    out = guard(bars, H, until=pd.Timestamp("2020-06-01 03:00", tz="UTC"))
+    assert out["close_time"].max() == pd.Timestamp("2020-06-01 03:00", tz="UTC")
+    assert out.index.max() == pd.Timestamp("2020-06-01 02:00", tz="UTC")
+    d1 = pd.DataFrame({"close": [1.0, 1.0], "close_time": [
+        pd.Timestamp("2020-06-01 21:00", tz="UTC"), pd.Timestamp("2020-06-02 21:00", tz="UTC")]},
+        index=pd.DatetimeIndex([pd.Timestamp("2020-05-31 21:00", tz="UTC"),
+                                pd.Timestamp("2020-06-01 21:00", tz="UTC")]))
+    out = guard(d1, H, until=pd.Timestamp("2020-06-02 12:00", tz="UTC"))
+    assert len(out) == 1                         # opened before `until` but closes after it
+
+
+def test_load_bars_never_reads_holdout_rows(tmp_path, monkeypatch) -> None:
+    """Pre-unblinding review (design): holdout rows are filtered at read time, so they never
+    enter the process, not only filtered afterwards."""
+    from tradealgo.data import loader
+
+    d = tmp_path / "parquet" / "research" / "H1"
+    d.mkdir(parents=True)
+    _bars("2024-12-31 20:00", "2025-01-02 00:00").to_parquet(d / "EURUSD.parquet")
+    seen = {}
+    real = pd.read_parquet
+
+    def spy(path, **kw):
+        out = real(path, **kw)
+        seen["max"] = out["close_time"].max()
+        return out
+
+    monkeypatch.setattr(loader.pd, "read_parquet", spy)
+    out = loader.load_bars("EURUSD", "H1", tmp_path, H)
+    assert seen["max"] <= pd.Timestamp("2025-01-01", tz="UTC")
+    assert out["close_time"].max() == pd.Timestamp("2025-01-01", tz="UTC")

@@ -92,3 +92,28 @@ def test_rejects_naive_index() -> None:
     m1.index = m1.index.tz_localize(None)
     with pytest.raises(ValueError):
         resample(m1, "H1")
+
+
+def test_h4_aligned_to_ny_close_in_summer_and_across_dst() -> None:
+    """Pre-unblinding review: H4 was only tested in winter. July: 17:00 NY = 21:00 UTC."""
+    h4 = resample(_m1("2023-07-04 21:00", "2023-07-05 05:00"), "H4")
+    assert list(h4.index) == [pd.Timestamp("2023-07-04 21:00", tz="UTC"),
+                              pd.Timestamp("2023-07-05 01:00", tz="UTC")]
+    # Across the US spring change (Sun 2023-03-12): Friday on EST grid, Monday on EDT grid
+    fri = resample(_m1("2023-03-10 18:00", "2023-03-10 22:00"), "H4")
+    mon = resample(_m1("2023-03-13 17:00", "2023-03-13 21:00"), "H4")
+    assert fri.index[0] == pd.Timestamp("2023-03-10 18:00", tz="UTC")   # 13:00 EST
+    assert mon.index[0] == pd.Timestamp("2023-03-13 17:00", tz="UTC")   # 13:00 EDT
+    for b in (h4, fri, mon):
+        ny = b.index.tz_convert("America/New_York").hour
+        assert set(ny) <= {1, 5, 9, 13, 17, 21}
+
+
+def test_n_filled_counts_filled_source_bars() -> None:
+    """Pre-unblinding review: n_filled feeds the D1 regression check; sum, not max."""
+    m1 = _m1("2023-01-03 22:00", "2023-01-04 22:00")
+    h1 = resample(m1, "H1")
+    h1["filled"] = False
+    h1.iloc[[3, 4, 10], h1.columns.get_loc("filled")] = True
+    d1 = resample(h1, "D1")
+    assert d1["n_filled"].tolist() == [3]

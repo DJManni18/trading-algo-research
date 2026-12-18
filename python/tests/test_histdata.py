@@ -216,3 +216,22 @@ def test_parse_csv_two_segment_clock() -> None:
     # Before 2019 the same mismatch week follows New York time: FOMC 2016-03-16 14:00 EDT.
     df = parse_csv(b"20160316 140000;1;1;1;1;0\n", clock)
     assert df.index[0] == pd.Timestamp("2016-03-16 18:00", tz="UTC")
+
+
+def test_live_config_clock_switch_and_mismatch_weeks() -> None:
+    """Pre-unblinding review 2026-12-18: the real config (not a hand-built clock) must parse the
+    US/EU DST mismatch weeks on both sides of the 2019 switch correctly. Pins the switch date,
+    the Helsinki zone and the +7 h shift."""
+    from tradealgo.config import load_base
+
+    clock = load_base().histdata.source_clock
+    cases = (
+        ("20190315 100000", "2019-03-15 15:00"),   # 2019 mismatch week: Helsinki rule
+        ("20181102 100000", "2018-11-02 14:00"),   # 2018 mismatch week: New York (EDT)
+        ("20181231 235900", "2019-01-01 04:59"),   # last stamp of the New York segment
+        ("20190101 000000", "2019-01-01 05:00"),   # first stamp of the Helsinki segment
+        ("20190710 120000", "2019-07-10 16:00"),   # summer, both zones on DST
+    )
+    for stamp, utc in cases:
+        df = parse_csv(f"{stamp};1;1;1;1;0\n".encode(), clock)
+        assert df.index[0] == pd.Timestamp(utc, tz="UTC"), stamp

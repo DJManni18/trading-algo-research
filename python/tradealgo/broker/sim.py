@@ -157,8 +157,7 @@ class SimBroker:
                     just_filled: set[int]) -> list[Trade]:
         """Check stops/TPs of ``inst`` positions inside bar [t, t+bar). Returns closed trades.
         Spread and slippage use the whole bar for the news check (the fill time is unknown)."""
-        spr = self.costs.spread(inst, t, self.bar)
-        spr = 0.0 if not np.isfinite(spr) else spr
+        spr = self.costs.spread_for_marking(inst, t, self.bar)
         closed = []
         for p in [q for q in self.positions if q.instrument == inst]:
             d = p.direction
@@ -230,15 +229,13 @@ class SimBroker:
 
     def close_at(self, p: Position, t: pd.Timestamp, bid: float, reason: str) -> Trade:
         """Market close (end of data): sells at bid, buys at ask; market slippage."""
-        side = Side.SELL if p.direction > 0 else Side.BUY
-        px = self.costs.fill_price(p.instrument, side, bid, t, FillType.MARKET)
-        if not np.isfinite(px):
-            px = bid
+        slip = self.costs.slippage(p.instrument, t, FillType.MARKET)
+        spr = self.costs.spread_for_marking(p.instrument, t)   # halt hour: neighbouring spread
+        px = bid - slip if p.direction > 0 else bid + spr + slip
         units = self.contract[p.instrument] * p.lots
-        p.slip_q += self.costs.slippage(p.instrument, t, FillType.MARKET) * units
+        p.slip_q += slip * units
         if p.direction < 0:
-            spr = self.costs.spread(p.instrument, t)
-            p.spread_q += (spr if np.isfinite(spr) else 0.0) * units
+            p.spread_q += spr * units
         return self._close(p, t, px, reason, False)
 
     # --- swap and marking ----------------------------------------------------------------------
@@ -257,11 +254,7 @@ class SimBroker:
         tot = 0.0
         for p in self.positions:
             bid = last_close[p.instrument]
-            if p.direction > 0:
-                px = bid
-            else:
-                spr = self.costs.spread(p.instrument, t)
-                px = bid + (spr if np.isfinite(spr) else 0.0)
+            px = bid if p.direction > 0 else bid + self.costs.spread_for_marking(p.instrument, t)
             q = p.direction * (px - p.entry_price) * self.contract[p.instrument] * p.lots
             tot += self.quote_to_aud(p.instrument, q, t)
         return tot

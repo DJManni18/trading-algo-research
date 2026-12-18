@@ -51,3 +51,13 @@ def test_partial_edge_hours_are_replaced() -> None:
     assert bool(out.loc[all_h[2], "filled"]) and bool(out.loc[all_h[3], "filled"])
     assert not bool(out.loc[all_h[5], "filled"])
     assert len(out) == 6
+
+
+def test_fill_window_is_start_inclusive_end_exclusive() -> None:
+    """Pre-unblinding review: window edges were untested."""
+    s, e = pd.Timestamp("2023-03-01 10:00", tz="UTC"), pd.Timestamp("2023-03-01 14:00", tz="UTC")
+    all_h = pd.date_range("2023-03-01 09:00", periods=7, freq="h", tz="UTC")  # 09..15
+    hd = _h1(all_h[[0, 2, 3, 6]], 1.1)          # missing 10:00 (= start), 13:00, 14:00 (= end)
+    out, _, _ = fill_missing_hours(hd, _h1(all_h, 1.1), s, e)
+    got = set(out.index[out["filled"]])
+    assert got == {all_h[1], all_h[4]}           # start filled, end (14:00) not

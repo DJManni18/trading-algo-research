@@ -98,3 +98,29 @@ def test_cost_model_uses_historical_swap_model() -> None:
     assert cm.swap_quote_ccy("EURUSD", True, 1.0, tue, price=1.0) == pytest.approx(pts)
     with pytest.raises(ValueError, match="needs the price"):
         cm.swap_quote_ccy("EURUSD", True, 1.0, tue)
+
+
+def test_halt_hour_uses_the_wider_neighbouring_spread_for_existing_positions() -> None:
+    """Pre-unblinding audit 2026-12-18: gold's 17:00 NY cell has no quote, but HistData prints
+    thin bars there in 2010-2018. Stop checks, forced closes and marks used spread 0 (favouring
+    shorts); they now use the wider neighbouring hour. New entries still see NaN."""
+    halt = pd.Timestamp("2024-03-06 22:30", tz="UTC")       # 17:30 NY
+    assert pd.isna(CM.spread("XAUUSD", halt))
+    assert CM.spread_for_marking("XAUUSD", halt) == pytest.approx(0.08)
+    assert CM.spread_for_marking("EURUSD", T) == CM.spread("EURUSD", T)
+
+
+def test_short_stop_in_a_halt_hour_bar_sees_the_spread() -> None:
+    from helpers import flat_fx
+
+    from tradealgo.broker.sim import Order, SimBroker
+
+    b = SimBroker(CM, flat_fx(), {"XAUUSD": 100}, {"XAUUSD": "USD"}, balance_aud=5000)
+    o = Order("XAUUSD", -1, 0.1, 5.0, None, False, 0.005, 0.0, "x", "s",
+              pd.Timestamp("2024-03-06 20:00", tz="UTC"))
+    p = b.fill_entry(o, pd.Timestamp("2024-03-06 21:00", tz="UTC"), 2000.0)   # 16:00 NY
+    # bid high reaches stop - 0.05: hit only once the ask (bid + spread) is used
+    hi = p.stop - 0.05
+    closed = b.process_bar("XAUUSD", pd.Timestamp("2024-03-06 22:00", tz="UTC"),
+                           2000.0, hi, 1999.0, set())
+    assert len(closed) == 1 and closed[0].exit_reason == "STOP"

@@ -139,6 +139,23 @@ class CostModel:
         base = float(self._spread[inst][dow, hour])
         return base * hol * self._news_mult(inst, ts, span) * self.stress
 
+    def spread_for_marking(self, inst: str, ts: pd.Timestamp,
+                           span: pd.Timedelta = INSTANT) -> float:
+        """Spread for positions that already exist (stop checks, forced closes, marks) when the
+        cell has no quote, e.g. gold's 17:00 NY halt hour, which HistData still prints thinly in
+        2010-2018. Using 0 there favoured shorts; the wider neighbouring hour is used instead
+        (pre-unblinding audit 2026-12-18). New entries still see NaN and are cancelled."""
+        spr = self.spread(inst, ts, span)
+        if np.isfinite(spr):
+            return spr
+        dow, hour, hol = self._hour_of_week(ts)
+        a = self._spread[inst]
+        nb = [a[(dow + (hour + k) // 24) % 7, (hour + k) % 24] for k in (-1, 1)]
+        nb = [x for x in nb if np.isfinite(x)]
+        if not nb:
+            return 0.0
+        return float(max(nb)) * hol * self._news_mult(inst, ts, span) * self.stress
+
     def slippage(self, inst: str, ts: pd.Timestamp, fill_type: FillType,
                  span: pd.Timedelta = INSTANT) -> float:
         """Adverse slippage in price units for one fill (no holiday multiplier)."""

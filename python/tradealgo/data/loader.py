@@ -57,6 +57,12 @@ def guard(bars: pd.DataFrame, history: History, holdout: bool = False,
 
 def load_bars(instrument: str, tf: str, data_dir: Path, history: History,
               holdout: bool = False, until: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Load research bars (``data/parquet/research/<tf>/<instr>.parquet``) through the guard."""
-    bars = pd.read_parquet(data_dir / "parquet" / "research" / tf / f"{instrument}.parquet")
+    """Load research bars (``data/parquet/research/<tf>/<instr>.parquet``) through the guard.
+
+    Rows past the allowed limit are filtered at read time (Parquet row filter), so holdout bars
+    never enter the process in a research load; ``guard`` then applies the full rules."""
+    start, end = holdout_bounds(history)
+    limit = end if holdout else start
+    bars = pd.read_parquet(data_dir / "parquet" / "research" / tf / f"{instrument}.parquet",
+                           filters=[("close_time", "<=", limit)])
     return guard(bars, history, holdout, until)

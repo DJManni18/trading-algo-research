@@ -227,3 +227,53 @@ AUD (via AUDUSD) with live quotes, matched MT5's `trade_tick_value` on all five 
 (differences ≤ 0.001%, rounding). This confirms the conversion chain the engine will use,
 including the JPY cross.
 
+
+## 8. Pre-unblinding audit (2026-12-18, before Phase 5)
+
+Phase 2 had never been independently reviewed. Two read-only agents checked it: data-validator
+(sonnet) on the research bars 2010-2024, and gate-reviewer (opus) on the parsing, resampling,
+gap-fill and loader code with planted errors.
+
+**Data: no blocking defect.**
+- **Coverage:** 6,191-6,243 H1 bars per FX pair per year. Missing hours are holiday clusters.
+- **Integrity:** no duplicates, no weekend bars.
+- **D1/H4 alignment:** all bars on the 17:00 New York grid, and OHLC matches the H1 aggregate
+  (720 sampled D1 days including DST weeks, plus 300 H4 bars, per instrument).
+- **2023 fill:** flagged counts match §3 exactly. Seams sit within the normal gap distribution;
+  the one exception is the known USDJPY boundary case in §3.
+- **Timezone:** the release-hour range dominates the hours either side in both eras, for every
+  pair checked:
+
+  | Pair, NFP + US CPI | Hour before | Release hour | Hour after |
+  |---|---|---|---|
+  | XAUUSD, 2019-24 (median range) | 24 | 106 | 81 |
+  | EURUSD, 2019-24 (median range) | 10 | 39 | 24 |
+
+  There is no one-hour shift. Gold's lower "largest bar" share after 2019 comes from more
+  follow-through in the next hour, not from a clock error. For the ECB, the larger move is the
+  press conference about 45 minutes after the decision; the news list is locked and the
+  blackout ends at the press conference start.
+
+Minor items:
+- **XAUUSD 17:00-18:00 NY:** 1,161 thin bars in 2010-2018 (partial prints in the daily halt,
+  median 14 M1 bars). The cost model has no gold quote for that hour. Existing positions used
+  to get spread 0 there, which favoured shorts. **Fixed:** stop checks, forced closes and marks
+  now use the wider neighbouring hour's spread (`CostModel.spread_for_marking`). New entries in
+  that hour are still cancelled (MARKET_CLOSED).
+- **AUDUSD:** no bars 2019-05-26 21:00 to 2019-05-27 08:00 UTC, so AUD conversion is up to 60 h
+  stale there (well under 1% error). Left as is.
+- **USDJPY:** 8-hour HistData holes from 2024-10-22 16:00 and 2024-10-31 16:00 UTC (not
+  holidays). Left as is: 16 hours in a research year, no signals on missing bars.
+- **Gap fill offset:** one median over the whole Feb-Jul 2023 window, so it uses prices from
+  inside that window (about 1 point for EURUSD). Negligible for signals; documented here.
+
+**Code: no confirmed bug.** 25 errors were planted; 14 were caught. The missed ones were test
+gaps, now closed with tests:
+- the live config's 2019 switch (mismatch weeks on both sides, switch-boundary stamps);
+- H4 alignment in summer and across the DST change;
+- `n_filled` aggregation;
+- the gap-fill window edges (start inclusive, end exclusive);
+- the loader's `until` close-time rule, which walk-forward window ends will rely on.
+
+**Design change:** `load_bars` now filters rows at Parquet read time, so holdout bars never
+enter the process in a research load (`test_load_bars_never_reads_holdout_rows`).
