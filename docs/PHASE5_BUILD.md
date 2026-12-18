@@ -73,5 +73,7 @@ run.
 **Note:** the OOS span for DSR/WFE ends with the FX day of 2025-01-01, which holds only the two
 research hours 22:00-24:00 UTC on 2024-12-31 and the END_OF_DATA mark (no holdout bar).
 
-**Open (user decision before unblinding):** a window where no grid point meets the floor. The
-protocol does not cover it; the code currently aborts the whole run (nothing shown).
+**Resolved (user decision 2026-12-18, protocol §3 item 5):** a window where no grid point meets
+the floor is a flat year: no new entries, open positions managed under their own configuration,
+left out of the WFE IS mean, no random draws. Tests: `test_no_eligible_point_gives_a_flat_year`,
+`test_flat_year_makes_no_entries_but_manages_open_positions`.

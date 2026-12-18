@@ -76,7 +76,8 @@ For each window and each timeframe separately:
 4. **Pick:** the eligible point with the highest score across **both timeframes**. Ties, in
    order: higher S(p), then the lower total grid-index distance from the grid centre, then H1
    before H4.
-5. There is **no stand-aside rule**. The pick is traded in the OOS year even if its score is
+5. **No eligible point (amendment 2026-12-18, user-approved, still blind):** If no grid point meets the 100/10 minimum-trades floor in a window, that OOS year makes no new entries and is recorded as a flat year; positions already open at the start of the year are still managed and closed under their own configuration. A flat year has no IS return, so it is left out of the WFE denominator's mean but stays in the OOS return; the random benchmark draws no entries for it.
+6. There is **no stand-aside rule**. The pick is traded in the OOS year even if its score is
    negative. Choosing whether to trade at all from IS performance would be an extra
    market-timing rule that was never registered.
 
@@ -242,3 +243,11 @@ this. If a fix forces a strategy-logic change, it draws from the reserve and is 
   - No new budget is created after the fact. If nothing fits or nothing is promising, the
     documented "no edge found" is the result.
   - The holdout stays unopened unless a later hypothesis reaches an OOS GO.
+
+## Changelog
+
+All entries made while blind (no performance figure existed for anyone).
+
+- 2026-12-18: frozen, user-approved with amendments (add-on 3-of-4-years rule, MA trade count,
+  budget 80 to 90).
+- 2026-12-18 (amendment, user-approved): §3 item 5, window with no eligible grid point. If no grid point meets the 100/10 minimum-trades floor in a window, that OOS year makes no new entries and is recorded as a flat year; positions already open at the start of the year are still managed and closed under their own configuration. A flat year has no IS return, so it is left out of the WFE denominator's mean but stays in the OOS return; the random benchmark draws no entries for it.

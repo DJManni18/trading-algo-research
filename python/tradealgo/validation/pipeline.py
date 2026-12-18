@@ -196,7 +196,7 @@ def walk_forward(vc: dict[str, Any], grid: dict[str, dict[str, list]], instrumen
     runs = {c: r for c, (r, _) in got.items()}
     diag = {c: d for c, (_, d) in got.items()}
     picks = [wf.select(runs, w, grid, instruments, sel) for w in windows(vc, warm)]
-    need = sorted({replace(p.cfg, **{k: True}) for p in picks
+    need = sorted({replace(p.cfg, **{k: True}) for p in picks if p.cfg is not None
                    for k in ("news_filter", "friday_cutoff")} - set(runs))
     if need:
         got = runner(need)
@@ -210,10 +210,11 @@ def stitched(ctx: Context, picks: list[wf.Pick], mode: Mode = "research") -> Res
     """§5: one account; new entries in OOS year Y use window Y's configuration; positions keep
     their own leg. Pass the OOS windows' picks only (not the holdout window's)."""
     oos = picks
-    cfgs = list(dict.fromkeys(p.cfg for p in oos))
+    cfgs = list(dict.fromkeys(p.cfg for p in oos if p.cfg is not None))
     legs = [leg(c, ctx.cutoff_hour) for c in cfgs]
-    sched: list[tuple[pd.Timestamp, int | None]] = [(p.window.oos_start, cfgs.index(p.cfg))
-                                                    for p in oos]
+    # a flat year (no pick) is a None leg: no new entries, open positions keep their leg
+    sched: list[tuple[pd.Timestamp, int | None]] = [
+        (p.window.oos_start, None if p.cfg is None else cfgs.index(p.cfg)) for p in oos]
     sched.append((oos[-1].window.oos_end, None))       # no new entries after the last OOS year
     return run_legs_ctx(ctx, legs, sched, mode, run_id="oos_stitched")
 

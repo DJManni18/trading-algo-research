@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import pytest
 from helpers import EUR, GBP, d1_from_h1, flat_costs, flat_fx, random_market
@@ -158,3 +159,23 @@ def test_floor_counts_entries_by_signal_date_not_exit_date() -> None:
                       "exit_time": [pd.Timestamp("2014-01-02 10:00", tz="UTC")]})
     run = pl.to_run(Result(t, pd.DataFrame(), eq, [], 0))
     assert run.entries["date"].tolist() == [pd.Timestamp("2013-12-30")]
+
+
+def test_flat_year_makes_no_entries_but_manages_open_positions(market) -> None:
+    """User decision 2026-12-18: window 2 has no pick; positions opened in year 1 run on
+    under their own configuration; no new entry in year 2; benchmark skips the year."""
+    from tradealgo.validation import random_entries as rnd
+
+    ctx = _ctx(market)
+    ws = pl.windows(VC, ctx.warmup_end)
+    cfg = wf.Cfg("H4", 40, 6, 3.0)        # in this fixture two year-1 trades cross New Year
+    picks = [wf.Pick(ws[0], cfg, 0.0, 0.0), wf.Pick(ws[1], None, float("nan"), float("nan"))]
+    flat = pl.stitched(ctx, picks)
+    only = pl.stitched(ctx, picks[:1])
+    t, y2 = flat.trades, ws[1].oos_start
+    assert not t.empty and (t.signal_time < y2).all()
+    pd.testing.assert_frame_equal(t.drop(columns="decision_id"),          # same as ending
+                                  only.trades.drop(columns="decision_id"))  # after year 1
+    assert (t.exit_time > y2).any()                         # a year-1 position ran into year 2
+    out = rnd.benchmark(ctx, picks, t, runs=5, seed=1, pct=95)
+    assert np.isfinite(out["p_target"])

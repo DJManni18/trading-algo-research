@@ -174,6 +174,7 @@ def benchmark(ctx: pl.Context, picks: list[wf.Pick], trades: pd.DataFrame, runs:
               seed: int, pct: float, parallel: bool = False, workers: int = 0,
               broker_name: str = "fusion") -> dict[str, Any]:
     """Run the benchmark for the stitched OOS account (``picks`` = OOS windows only)."""
+    picks = [p for p in picks if p.cfg is not None]      # flat years: no entries to match
     cfgs = list(dict.fromkeys(p.cfg for p in picks))
     legs = [pl.leg(c, ctx.cutoff_hour) for c in cfgs]
     local = TradeSim(ctx, legs)

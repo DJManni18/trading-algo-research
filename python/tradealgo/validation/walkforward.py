@@ -67,7 +67,8 @@ class Run:
 @dataclass
 class Pick:
     window: Window
-    cfg: Cfg                    # final configuration (with the adopted add-on, if any)
+    cfg: Cfg | None             # final configuration (with the adopted add-on, if any);
+                                # None = no grid point met the floor: a flat year (§3)
     base_score: float
     base_sharpe: float
     scores: dict[Cfg, dict[str, Any]] = field(default_factory=dict)
@@ -181,7 +182,8 @@ def select(runs: dict[Cfg, Run], w: Window, grid: dict[str, dict[str, list]],
         info[c]["score"] = wt * info[c]["sharpe"] + (1 - wt) * info[c]["neigh_mean"]
     cands = [c for c in pts if info[c]["eligible"]]
     if not cands:
-        raise RuntimeError(f"window {w.n}: no eligible grid point (floor not met anywhere)")
+        # §3 (user decision 2026-12-18): no new entries in this OOS year; recorded as flat.
+        return Pick(w, None, float("nan"), float("nan"), info)
     tf_rank = {tf: i for i, tf in enumerate(sel["timeframes"])}
     best = min(cands, key=lambda c: rank_key(c, info, grid, tf_rank))
     return Pick(w, best, info[best]["score"], info[best]["sharpe"], info)
@@ -199,6 +201,9 @@ def decide_add_ons(pick: Pick, runs: dict[Cfg, Run], instruments: list[str],
                    sel: dict[str, Any], add: dict[str, Any]) -> Pick:
     """§4: each add-on alone on the picked point; adopt if gain >= min AND positive in >= k of
     the IS years AND floor met; at most one (the larger gain; ties: news filter first)."""
+    if pick.cfg is None:
+        pick.add_ons["adopted"] = {"name": None}
+        return pick
     w, base = pick.window, pick.cfg
     base_years = year_sharpes(runs[base].daily, w)
     qualified = []
@@ -230,11 +235,12 @@ def decide_add_ons(pick: Pick, runs: dict[Cfg, Run], instruments: list[str],
 def wfe(oos_daily: pd.Series, oos_start: pd.Timestamp, oos_end: pd.Timestamp,
         picks: list[Pick], runs: dict[Cfg, Run], threshold: float) -> dict[str, float]:
     """§5: annualised stitched-OOS return / mean of the picks' annualised IS returns.
-    Fails (wfe = nan, passed False) if that mean is <= 0."""
+    Fails (wfe = nan, passed False) if that mean is <= 0. Flat years (no pick) have no IS
+    return: they are left out of the mean but stay in the OOS return (as flat days)."""
     oos = ann_return(returns(oos_daily, oos_start, oos_end))
     is_r = [ann_return(returns(runs[p.cfg].daily, p.window.is_start, p.window.is_end))
-            for p in picks]
-    m = float(np.mean(is_r))
+            for p in picks if p.cfg is not None]
+    m = float(np.mean(is_r)) if is_r else 0.0
     return {"oos_ann_return": oos, "is_ann_return_mean": m,
             "wfe": oos / m if m > 0 else float("nan"),
             "passed": bool(m > 0 and oos / m >= threshold)}

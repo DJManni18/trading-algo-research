@@ -187,3 +187,17 @@ def test_wfe_uses_the_final_configuration_with_its_add_on() -> None:
                  [p], runs, 0.5)
     exp = wf.ann_return(wf.returns(runs[p.cfg].daily, W.is_start, W.is_end))
     assert out["is_ann_return_mean"] == pytest.approx(exp)
+
+
+def test_no_eligible_point_gives_a_flat_year() -> None:
+    """User decision 2026-12-18: floor not met anywhere -> no pick, no add-ons, flat year."""
+    runs = {c: _run(0.001, n_each=3) for c in wf.grid_points(GRID, SEL["timeframes"])}
+    p = wf.select(runs, W, GRID, INST, SEL)
+    assert p.cfg is None and not any(v["eligible"] for v in p.scores.values())
+    p = wf.decide_add_ons(p, runs, INST, SEL, ADD)
+    assert p.cfg is None and p.add_ons["adopted"]["name"] is None
+    ok = wf.select(_runs(default=0.0004), W, GRID, INST, SEL)
+    out = wf.wfe(runs[wf.Cfg("H1", 100, 48, 3.0)].daily, pd.Timestamp("2014-01-01"),
+                 pd.Timestamp("2014-12-31"), [p, ok], _runs(default=0.0004), 0.5)
+    exp = wf.ann_return(wf.returns(_run(0.0004).daily, W.is_start, W.is_end))
+    assert out["is_ann_return_mean"] == pytest.approx(exp)    # flat year left out of the mean

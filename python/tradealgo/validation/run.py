@@ -45,6 +45,13 @@ def _log(elog: ExperimentLog | None, *, hypothesis: str, timeframe: str, variant
     elog.finish(rid, metrics)
 
 
+FLAT = "none: floor not met (flat year)"
+
+
+def _label(p: wf.Pick) -> str:
+    return FLAT if p.cfg is None else p.cfg.label
+
+
 def oos_trades(res: Result, start: pd.Timestamp) -> pd.DataFrame:
     t = res.trades
     return t[t["signal_time"] >= start].reset_index(drop=True) if not t.empty else t
@@ -169,7 +176,7 @@ def run_validation(*, ctx: pl.Context, vc: dict[str, Any], grid: dict[str, dict[
     trades = oos_trades(res, first)
     eq = res.equity[res.equity.index >= first]
     _log(elog, hypothesis="H1", timeframe="WF", variant=PROCEDURE,
-         config={"picks": [p.cfg.label for p in oos_picks]}, sample="OOS_STITCHED",
+         config={"picks": [_label(p) for p in oos_picks]}, sample="OOS_STITCHED",
          cost="fusion x1.0 +news +holiday", mode="research", metrics={"n_trades": len(trades)})
     t0 = lap("stitched", t0)
 
@@ -258,10 +265,10 @@ def run_validation(*, ctx: pl.Context, vc: dict[str, Any], grid: dict[str, dict[
         "tripwires": trip, "criteria": crit, "metrics": metrics,
         "picks": [{"window": p.window.n, "is": [str(p.window.is_start.date()),
                                                  str(p.window.is_end.date())],
-                   "oos_year": p.window.oos_start.year, "cfg": p.cfg.label,
+                   "oos_year": p.window.oos_start.year, "cfg": _label(p),
                    "base_score": p.base_score, "base_sharpe": p.base_sharpe,
                    "add_ons": p.add_ons} for p in picks],
-        "holdout_pick": holdout_pick.cfg.label,
+        "holdout_pick": _label(holdout_pick),
         "scores": {p.window.n: {c.label: v for c, v in p.scores.items()} for p in picks},
         "wfe": w, "stress": stress, "realistic": realistic, "dsr": dsr,
         "monte_carlo": {"p95_dd": float(np.percentile(mc, 95)), "median_dd":

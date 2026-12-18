@@ -86,7 +86,8 @@ def render(res: dict[str, Any]) -> str:
               "fri gain": p["add_ons"].get("friday_cutoff", {}).get("gain", float("nan")),
               "adopted": p["add_ons"].get("adopted", {}).get("name") or "-"}
              for p in res["picks"]]
-    picked = {p["cfg"].replace(" +news", "").replace(" +fri", "") for p in res["picks"][:-1]}
+    picked = {p["cfg"].replace(" +news", "").replace(" +fri", "") for p in res["picks"][:-1]
+              if not p["cfg"].startswith("none")}
     eq = fr["equity"]
     dd = 1 - eq / eq.cummax()
     trip = res["tripwires"]
