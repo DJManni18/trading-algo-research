@@ -237,7 +237,8 @@ this. If a fix forces a strategy-logic change, it draws from the reserve and is 
     heatmaps, regimes and benchmarks say about why. The H1 hypothesis is **not** re-tuned, its
     grid is not extended and its rules are not changed to rescue it.
   - Then decide with the user whether a parked hypothesis (H2 mean reversion, H3 session breakout)
-    is worth testing within the **remaining** variant budget (80 minus those used). That
+    is worth testing within the **remaining** variant budget (90 minus those used; after the
+    Phase 5 run, 80 of 90 are used and 10 remain). That
     hypothesis gets its own pre-registered grid that fits the remainder, the same protocol, the
     same criteria, and a DSR that counts every trial so far.
   - No new budget is created after the fact. If nothing fits or nothing is promising, the
@@ -251,3 +252,7 @@ All entries made while blind (no performance figure existed for anyone).
 - 2026-12-18: frozen, user-approved with amendments (add-on 3-of-4-years rule, MA trade count,
   budget 80 to 90).
 - 2026-12-18 (amendment, user-approved): §3 item 5, window with no eligible grid point. If no grid point meets the 100/10 minimum-trades floor in a window, that OOS year makes no new entries and is recorded as a flat year; positions already open at the start of the year are still managed and closed under their own configuration. A flat year has no IS return, so it is left out of the WFE denominator's mean but stays in the OOS return; the random benchmark draws no entries for it.
+- 2026-12-19 (after unblinding; wording fix only, user-requested; no rule, threshold or
+  procedure changed): §9 said "80 minus those used", left over from before the budget was
+  raised to 90 on 2026-12-18. Corrected to 90; the experiment log holds 80 distinct variants
+  after the Phase 5 run, so 10 remain.

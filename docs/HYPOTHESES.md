@@ -147,7 +147,8 @@ but not a new variant. The bug fix itself is recorded in the run notes.
 Rules:
 - Walk-forward re-optimisation picks from the same 27-point grid per TF, so it adds no variants.
 - Cost stress, broker comparison and research-vs-realistic runs are not new variants.
-- The experiment log reports `variants_used / 80` on every run. Exceeding the budget requires a
+- The experiment log reports `variants_used / 90` on every run (was "/ 80" before the
+  2026-12-18 raise; wording fixed 2026-12-19). After the Phase 5 run: 80 / 90 used. Exceeding the budget requires a
   written justification in this file *before* the extra runs.
 - The DSR uses the **actual** number of variants logged, not the budget.
 - The grid comparison between H1 and H4 entries uses **in-sample data only**.
