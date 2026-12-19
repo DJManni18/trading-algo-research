@@ -1,0 +1,643 @@
+# Study 2 pre-registration: daily diversified trend strategy — FROZEN
+
+**Status: FROZEN, 2026-12-19.** Approved by the user. Committed and pushed to GitHub before any
+Study 2 data was loaded, any Study 2 code written or any Study 2 backtest run.
+
+This file is Study 2's pre-registration: hypothesis, universe, success criteria, deflated-Sharpe
+rule, holdout rule and variant budget.
+- **Rule:** nothing here changes after a Study 2 result exists.
+- **Before the first Study 2 backtest result is logged,** an amendment is allowed only with the
+  user's approval, recorded in the changelog at the bottom with a reason, and committed.
+- **After that, the file is read-only.**
+
+The Fusion MT5 data checks in §3 (history depth) were read-only price-history counts. They involve
+no strategy and no performance figure.
+
+Inputs: `docs/GO_NO_GO.md` (lessons §5, what must not be adopted §6, reviewer feedback §7,
+future study §8) and `docs/PROPOSAL_H1H2_PORTFOLIO.md` (deflated-Sharpe arithmetic, not pursued).
+
+**Evidence gathered for this draft (all read-only):**
+- The Fusion MT5 demo symbol list and specs (270 symbols), read with the investor login on
+  2026-12-19.
+- One last D1 close per candidate symbol, used only to size the minimum lots.
+- HistData's instrument list and FAQ.
+- Databento's CME dataset documentation.
+- Not obtained: Fusion's public pricing pages returned 404 or connection resets, so commission,
+  spreads and the roll method for indices and commodities are **unverified**. The Stooq and
+  Nasdaq CHRIS pages also failed to load.
+
+**Forking-path note (recorded up front):** this design was chosen *after* seeing H1's results:
+- "Daily bars" comes from the H4-beats-H1 heatmap.
+- "Diversified" comes from H1's concentration in two macro episodes.
+
+That is legitimate, because it is what the published evidence also says. But it means Study 2
+is not fully independent of H1. That is why a strict deflated Sharpe counting H1's trials is
+reported alongside the primary one (§4a).
+
+### Decisions taken (user, 2026-12-19, before any Study 2 data exists)
+
+First review:
+
+| # | Decision |
+|---|---|
+| D1 | **Deflated Sharpe:** the primary test counts **Study 2's own trials only**. The strict version (every trial ever run in this repo, N ≈ 84) is reported next to it, clearly labelled. This revises the earlier "count everything" rule for Study 2 only. The reasoning is in §4a. |
+| D2 | Study 2 gets **its own success criteria** for a daily diversified trend strategy. The thresholds are in §4b, frozen on approval (D11). |
+| D3 | **Data:** check Fusion's own MT5 D1 history depth before considering Databento. Results are in §3. |
+| D4 | **Costs:** list the Fusion costs still unverified for indices and commodities, and what to check (§2a). |
+| D5 | **Account size:** the A$45–50k estimate stays as a constraint on **going live**. Research proceeds in research mode regardless. |
+| D6 | **Strategy approved:** single strategy B (Clenow core model, published parameters fixed), variant budget 4, no bundle in the main test. **News filter dropped** for Study 2, so the news-related holdout blockers are **not applicable** to Study 2. |
+
+Approval and freeze (second review):
+
+| # | Decision |
+|---|---|
+| D7 | **Universe: core 10 only.** No Databento and no grains. The disclosure line is in §3. A correlation and independence check is added to the data phase. Sector caps treat AUDJPY as part of the equity-risk cluster (§3). |
+| D8 | **Cost stress:** ×1.5 on trading costs *and* the financing markup is the pass criterion. ×2.0 is reported for information only. |
+| D9 | **Live risk note:** the drawdown thresholds judge the *edge* at 0.5% research risk. Live risk per trade could be set lower (for example 0.25%) if Study 2 passes. That decision is deferred until after the verdict and affects no criterion. |
+| D10 | **Holdout blockers:** JPN225 (HistData) keeps the HistData November-2026 tail blocker. The news-related blockers stay not applicable (§4b). |
+| D11 | **Confirmed as revised:** primary/strict deflated Sharpe with the 0.15 variance floor; the 8 criteria and thresholds; the lowered tripwires; the resampled holdout pass rule; the core 10 markets on Fusion D1 (JPN225 from HistData); the 2013–2024 test period; the Clenow breakout with fixed parameters; a variant budget of 4. |
+| D12 | **Organisation (§1) approved.** Tag `study1-final` on the last H1 commit (`782b04e`). |
+
+---
+
+## 1. Organisation in the same repo
+
+Principle: **H1 is a closed record.** Its docs, config and results stay exactly where they are
+and never change. Study 2 adds new files next to them and touches shared code only in ways that
+keep H1's tests green.
+
+```
+docs/                          # H1 docs stay here, untouched (links and history intact)
+studies/
+  README.md                    # index: Study 1 (H1, closed, NO-GO), Study 2 (open)
+  s2_daily/
+    PREREGISTRATION.md         # THIS FILE (frozen): hypothesis, criteria, DSR rule, holdout, budget
+    VARIANTS.md                # running variant tally against the budget of 4
+    DATA.md                    # sources, licences, validation results
+    COSTS.md                   # spreads, commission, financing per asset class
+    GATES.md                   # gate summaries (one file, one section per phase)
+    GO_NO_GO.md                # verdict, written once
+config/
+  base.yaml, instruments.yaml, strategies/ ...   # H1 config, unchanged
+  studies/s2/                  # Study 2 config: base.yaml (own blind flag), instruments.yaml,
+                               # brokers overlay, strategies/<name>.yaml, validation.yaml, risk.yaml
+python/tradealgo/              # one shared package; Study 2 adds modules, never forks the engine
+experiments/experiments.sqlite # ONE shared log; a new `study` column; N for the DSR counts every row
+```
+
+**How H1 is frozen and the infrastructure shared:**
+
+- **Git tag `study1-final`** on the last H1 commit (`782b04e`), pushed to GitHub. It is a public, immutable
+  marker of the H1 record. The H1 verdict can always be reproduced from that tag.
+- **Config selection:**
+  - The `load_*` functions in `config.py` already take a `config_dir` argument.
+  - A CLI flag `--study s2` points them at `config/studies/s2/`.
+  - The default stays H1's config, so nothing about H1 changes.
+- **Separate blindness:** `config/studies/s2/base.yaml` has its own
+  `research.blind_until_phase5: true`. As before, only the user flips it.
+- **Shared code changes:** H1's existing tests are the regression suite.
+  - New behaviour (sector caps, financing by asset class, per-market execution hours) is added
+    behind config keys.
+  - H1's config doesn't set those keys, so its behaviour is unchanged.
+- **One experiment log:** the deflated Sharpe's N is "every row ever". A second log would make
+  undercounting easy.
+- **CLAUDE.md** gets a short "Studies" section pointing at `studies/README.md`, staying under
+  100 lines. H1's phase table moves into the Study 1 entry of that README.
+- **Public pre-registration:** this file was committed and pushed *before* any Study 2 data
+  phase work. Later frozen docs follow the same rule. The commit timestamps on GitHub are the
+  evidence.
+- **Phase status:** this file covers Study 2's Phase 0 (criteria) and Phase 1 (plan). The data
+  phase (S2-P2) starts only on the user's go.
+
+**Phase numbering:** Study 2 runs its own Phases 0–5 (S2-P0 … S2-P5) with the same gate rules.
+The prefix avoids another clash like "Phase 5b".
+
+---
+
+## 2. Reuse inventory
+
+### Works as-is
+
+| Component | Why it carries over |
+|---|---|
+| Event engine (`backtest/event.py`, `broker/sim.py`, `runner.py`) | Bar-agnostic. Already handles next-open fills, stop before target, gap fills and multi-timeframe schedules (D1 signal → H1 execution bar). |
+| Sizing (`risk/sizing.py`), research and realistic modes, min-lot skip reporting | Identical concept. Realistic mode matters *more* here (§3). |
+| Validation (`validation/*`): stitched OOS account, Monte Carlo, DSR, random entries, cost stress, regimes, benchmarks, HTML report | Works for discrete trades with stops. This is the main reason §4 recommends a stop-based trend rule. |
+| Experiment log, blindness guard, holdout guard in `loader.py`, grid guard | Governance is study-independent. |
+| DecisionRecord (`core/decisions.py`) | Shared reason codes. New codes are added for sector caps and closed markets. |
+| AUD conversion (`fx/convert.py`, `data/rates.py`) | Works for any quote currency once conversion symbols are configured (EUR, GBP, JPY and HKD; HKD is pegged). |
+| Resampling and UTC/DST handling (`resample.py`, `align.py`, `gap_fill.py`, `validate.py`) | M1 → D1 on the 17:00 NY grid already exists. Index and commodity sessions need checks (below). |
+| Agents: gate-reviewer, test-runner, data-validator, summariser | Generic enough. data-validator is given new expectations (sessions, rolls) in its prompt, not a new agent. |
+
+### Needs adapting
+
+| Area | What changes |
+|---|---|
+| **Data pipeline** | New sources (§3): Fusion MT5 D1 history as the main source (already readable with `mt5_source.py`) and HistData for JPN225. New checks: **correlation and independence** (§3),  whether Fusion's pre-2020 history is genuine, roll gaps (a jump at a roll date must not become a fake return), session and holiday gaps per exchange, and a comparison against Fusion D1 for the overlap. |
+| **Contract specs** | `instruments.yaml` gains `kind: index / energy / metal / fx`, sector, risk cluster, quote currency (USD, EUR, HKD, JPY), min lot, and execution hours. Specs come from the stored MT5 specs file, as for H1. |
+| **Financing / swap, now a first-order cost** | Holds last weeks to months, so financing can exceed spread and commission. The demo's swap fields show: US indices are interest-based at **−6.44%/yr long, +2.02%/yr short**, i.e. benchmark rate ± about 2.2% markup; AUS200 long is −10.29%; gold long is about −5.7%/yr of notional; WTI long is *positive* (+25.78 points), so the commodity swap passes through the futures basis. Model: index financing = historical benchmark rate (public central-bank or FRED series) ± a markup taken from today's swaps. Commodities: Fusion's own rolled CFD series plus its swap points. The swap history isn't available, so it is modelled from today's points scaled by the rate and basis history, with a stress margin. Index dividend adjustments must be added to price-only index series. **The cost stress should include the financing markup** (H1's stress excluded swap). |
+| **Risk limits** | H1's "max 3 positions, 1% net per currency" doesn't fit 10 markets. Replaced by the **risk-cluster caps** in §3 (fixed), one position per market, and the FX currency-exposure cap for FX only. H1's 2% daily loss limit would close trend positions on any volatile day, so it becomes a **guardian-only safety limit**, not a strategy rule. |
+| **Sessions, holidays, execution time** | Signals on the D1 close (17:00 NY) must **not** fill at the next open: the 17:00 NY rollover has the widest spreads of the day. Proposal: execute at a fixed liquid H1 bar per market, inside that market's session. HK50 and JPN225 trade in Asia. Exchange holidays come from the data's missing bars, checked against a calendar. |
+| **Cost model** | Index and commodity spreads come from demo ticks via the existing spread logger. The demo quotes FX with bid = ask, but gold quotes looked realistic. That must be checked per symbol. The open items are listed in §2a. |
+| **News filter** | **Dropped for Study 2 (D6).** A blackout shifts an entry by hours on a trade held for weeks, so it can't matter much. No news filter and no news-widened spreads in Study 2. Execution hours are fixed per market and are not chosen around releases. **The three H1 holdout blockers (all news-calendar items, `docs/PHASE4_GATE.md`) are not applicable to Study 2.** They stay open for H1's record only. Study 2's holdout needs only its own data and cost checks. |
+
+### 2a. Fusion costs still unverified for indices and commodities (D4)
+
+Fusion's public pricing pages could not be fetched (404s and connection resets). Everything below
+is unverified until it is confirmed on the website or by Fusion support. Ask for the **Zero
+account**, **AUD**, and **live versus demo**.
+
+| # | Item | What we know | What to check / ask |
+|---|---|---|---|
+| 1 | **Commission** on indices, energy, grains and softs | Nothing. FX is A$4.50 round turn per lot. Gold commission is already an open reminder. | "Does the Zero account charge commission on index, energy, soft-commodity and metal CFDs, or are they spread-only? If charged, how much per lot or per side?" |
+| 2 | **Typical spreads** per symbol, by session | Demo only. Demo FX quotes bid = ask, so demo spreads can't be trusted without a check. | Published average or minimum spreads for US500, EUSTX50, HK50, JPN225, XAUUSD, XAGUSD, XTIUSD, XNGUSD, USDJPY, AUDJPY. Ask whether demo spreads equal live spreads for indices and commodities. |
+| 3 | **Index financing formula** | Demo swap fields: US indices −6.44%/yr long, +2.02%/yr short (interest mode), AUS200 −10.29% long / −0.21% short, GER40 −4.67 / +0.42, JPN225 −3.39 / −0.81. Implies benchmark ± ~2.2%. | Which benchmark rate per index (SOFR, €STR, SONIA, RBA cash, TONA, HIBOR)? The exact markup? Why AUS200's long rate is so high. Whether demo swap rates equal live ones. |
+| 4 | **Triple-swap day** for indices and commodities | FX and metals: per the specs (`swap_rollover3days`). | Which weekday carries three days of financing for indices and for commodities? |
+| 5 | **Commodity financing / roll method** | XTIUSD swap is **positive** for longs (+25.78 points), so it seems to pass the futures basis through. The H1 work found Fusion's WTI rolls smoothly, with no gaps at expiry (`DATA_FINDINGS.md` §4). | Are energy, grain and soft CFDs cash (rolling) or tied to a dated future? How is the roll applied: a price adjustment, a cash adjustment on open positions, or the swap? On which dates? How often are the commodity swap points updated? Is a history of swap rates available? |
+| 6 | **Dividend adjustments** on index CFDs | Nothing. | Are dividends credited to longs and debited from shorts on the ex-date? Are they the gross amount? |
+| 7 | **Pre-2020 MT5 history** (only if we use it, §3) | It exists (see §3 results). | Is the D1 history before 2020 Fusion's own prices or a backfilled third-party series? How was it rolled for commodities? Is it the same roll method as the live CFD? |
+| 8 | **Trading hours, breaks and holidays** per symbol | Not yet read from the terminal. | The session times page for indices, energies, grains and softs. Needed for the per-market execution hour. |
+| 9 | **Gap and stop fills** | The engine assumes a stop fills at the gap price, the worst case. | Confirm there is no guaranteed-stop product in use, and that weekend gaps fill at the market. |
+| 10 | **Margin / leverage** | ASIC retail caps (indices 20:1, gold 20:1, other commodities 10:1, FX majors 30:1). | Confirm the caps per symbol for a retail AUD account. Margin matters for realistic mode only. |
+
+### Still unbuilt (and stays unbuilt until a documented GO)
+
+Execution engine, Telegram notifications, TradingView Pine visuals, the guardian EA, the trade
+journal and VPS deployment. Nothing in Study 2's Phases 0–5 needs them.
+
+---
+
+## 3. Market universe
+
+### What Fusion offers (MT5 demo, `.r` suffix, read 2026-12-19)
+
+| Group | Count | Symbols relevant here |
+|---|---|---|
+| Indices | 16 | US500, NAS100, US30, US2000, GER40, UK100, FRA40, EUSTX50, NETH25, E35, JPN225, AUS200, HK50, CHINAH, CA60, USDX |
+| Metals | 12 | XAUUSD, XAGUSD, XPTUSD, XPDUSD, XCUUSD (+ XAL, XNI, XPB, XZN, gold crosses) |
+| Energy | 3 | XTIUSD, XBRUSD, XNGUSD |
+| Softs / grains | 11 | CORN, WHEAT, SOYBEAN, SUGAR, SUGARRAW, COTTON, USCOCOA, UKCOCOA, COFARA, COFROB, OJ |
+| FX | 29 majors and crosses + 57 exotics | |
+| **Bonds** | **0** | **No bond or rates CFDs.** This is the biggest gap against the published TSMOM evidence, where bonds are one of the strongest sectors. |
+
+### Fusion's own MT5 D1 history (D3: measured 2026-12-19, read-only)
+
+How it was measured:
+- `copy_rates_from_pos(D1)` on the Fusion Zero demo, asking for up to 12,000 bars.
+- Only counts, dates, gaps and the three largest one-day moves were computed. No prices were
+  saved.
+- "Thin" means a year with fewer than 230 bars.
+
+| Symbol | D1 bars | First bar | Largest gap | Thin years | Largest one-day moves (abs. log return) | Verdict |
+|---|---|---|---|---|---|---|
+| XTIUSD | 4,391 | **2010-07-07** | 4 d | – | 0.476 (2020-04-21), 0.319 (2020-03-09) | **Usable from 2010.** The Apr-2020 move fits a CFD already on the June contract (H1 found the same). |
+| XNGUSD | 4,391 | 2009-11-11 | 151 d (2010-04) | 2010 | 0.256 (2026-02-02), 0.249 (2026-01-21) | **Usable from mid-2010** |
+| XAUUSD | 4,265 | **2010-06-15** | 4 d | – | 0.096 (2013-04-15) | **Usable from 2010** |
+| XAGUSD | 4,311 | **2010-06-15** | 4 d | – | 0.307 (2026-01-30) | **Usable from 2010.** The Jan-2026 crash also shows in gold that day. |
+| US500 | 4,268 | **2011-08-05** | 4 d | – | 0.113 (2020-03-12) | **Usable from 2011** |
+| NAS100 | 4,268 | 2011-05-25 | 4 d | – | 0.118 (2025-04-09) | Usable from 2011 (≈0.9 correlated with US500) |
+| HK50 | 4,163 | **2011-09-26** | 6 d | – | 0.148 (2025-04-07) | **Usable from 2011** |
+| EUSTX50 | 3,653 | **2012-08-06** | 6 d | – | 0.138 (2020-03-12) | **Usable from 2012-08** |
+| USDJPY | 4,276 | 2010-07-02 | 4 d | – | 0.039 | Usable from 2010 |
+| AUDJPY | 5,586 | 2006-03-31 | 4 d | – | 0.119 (2008-10-28) | Usable from 2006 |
+| GER40 | 3,736 | 2011-09-29 | **369 d (all of 2022 missing)** | **2025: 13 bars** | 0.197 (2025-12-09, artefact next to the gap) | **Not usable.** 2022 and most of the holdout are missing. |
+| UK100 | 3,732 | 2011-09-28 | **368 d (2022 missing)** | **2025: 15 bars** | 0.165 (2025-12-09, artefact) | **Not usable**, same defect |
+| JPN225 | 3,040 | 1998-09-06 | 35 d | **1999–2018: ~52 bars a year (weekly)** | – | **Daily only from 2019** |
+| AUS200 | 3,270 | 2014-11-21 | 5 d | – | – | From 2014-11 only |
+| XPTUSD | 2,939 | 2015-03-30 | 124 d (2016) | 2016 | – | From 2015, with a gap |
+| XBRUSD | 3,195 | 2014-08-05 | 4 d | – | – | From 2014-08 only |
+| CORN, WHEAT, SOYBEAN, SUGARRAW, COTTON | 2,410–2,596 | **2017-04/05** | 4–5 d | – | small | **Too short:** about 7.5 years before the holdout, and none before 2017 |
+
+**What the depth check shows:**
+- **The hint was right for energy, metals and the main indices.** XTIUSD, XNGUSD, XAUUSD,
+  XAGUSD, US500, HK50, EUSTX50 and both JPY pairs have clean D1 history from 2010–2012, with no
+  gaps longer than a holiday weekend.
+- **Using that history directly** is free. It is also priced and rolled the way Fusion prices the
+  CFDs, so no futures back-adjustment is needed and there is no splice.
+- **Grains and softs only start in 2017.** That is too short for the 2013–2024 stability test.
+  Databento would be the only way to include them.
+- **GER40 and UK100 have a hole:** all of 2022 and almost all of 2025 are missing. Fusion support
+  may be able to explain it. As they stand, they can't be used.
+- **JPN225 is weekly before 2019.**
+
+**Still to verify in S2-P2, before any backtest:**
+- **Is the pre-2020 history real?** Check whether it is Fusion's own prices or a backfill
+  (§2a item 7). H1 found that XTIUSD's *H1* history before 2020-07 is one bar per day. That fits
+  a daily-only backfill, which is fine for a daily strategy, but it must be confirmed.
+- **Roll behaviour for XTIUSD and XNGUSD before 2020:** test for clustering of jumps on roll
+  days, as was done for H1 after 2020.
+- **Cross-checks** against an independent source for each market: HistData, plus public daily
+  index levels.
+
+### Data per market (one source per market, never spliced)
+
+| Market | Source | Evaluation history | Notes |
+|---|---|---|---|
+| US500, EUSTX50, HK50 | **Fusion MT5 D1** | 2011–12 → | Cash-index CFDs. Price only, so dividend adjustments must be modelled (§2a item 6). |
+| XAUUSD, XAGUSD | **Fusion MT5 D1** | 2010 → | Cross-check against HistData (2009 →). |
+| XTIUSD, XNGUSD | **Fusion MT5 D1** | 2010 → | Fusion's own rolled series. Roll check pre-2020 in S2-P2. |
+| USDJPY, AUDJPY | **Fusion MT5 D1** | 2010 → | Cross-check against HistData. |
+| JPN225 | **HistData** JPX (2010-11 →), used alone | 2011 → | Fusion is weekly before 2019. One source end to end, cross-checked against Fusion D1 for 2019–2024. HistData states no licence: personal research only, no redistribution. |
+| GER40, UK100, AUS200, XBRUSD, XPTUSD, grains, softs, copper, cocoa, coffee | – | – | **Excluded before any backtest:** data defects or short history (above), or contract size (below). Grains would need Databento, which was declined (D7). |
+| Benchmark rates (financing) | Central banks / FRED (public) | decades | For the financing model. |
+
+**Evaluation period:**
+- The stitched account runs **2013-01-01 – 2024-12-31**: 12 years and four 3-year
+  sub-periods.
+- A market joins once its warm-up (about 150 D1 bars for EMA(100) and ATR(100)) is complete.
+  That is about March 2013 for EUSTX50 and earlier for the rest.
+
+### Minimum account size (the binding constraint)
+
+These are approximations: assumed typical volatilities, today's last close, and a stop of 3×
+daily ATR as in §4. Exact figures come from the data in S2-P2. Required account = min-lot risk ÷
+risk per trade.
+
+| Market | Min lot | Min-lot notional (A$) | A$ needed at 0.5% risk | at 0.25% |
+|---|---|---|---|---|
+| US500 / UK100 / EUSTX50 / JPN225 / AUS200 / HK50 | 0.01 | 40–210 | 0.5k–1.5k | 1–3k |
+| GER40 / NAS100 | 0.01 | ~420 | 3.7k–4.4k | 7.5k–8.8k |
+| FX (EURUSD, USDJPY, AUDJPY, EURGBP, USDCAD) | 0.01 | 1.0k–1.7k | 4.7k–7.3k | 9k–15k |
+| WHEAT / XNGUSD | 1.0 / 0.01 | 0.5k–0.8k | 12k–14k | 24k–28k |
+| CORN / COTTON / SOYBEAN / SUGARRAW | 1.0 | 1.3k–1.9k | 16k–19k | 31k–38k |
+| XTIUSD / XBRUSD / XPTUSD | 0.01 | 1.2k–2.1k | 20k–24k | 40k–48k |
+| **XAUUSD / XAGUSD** | 0.01 | 3.4k–5.7k | **43k–44k** | 86k–89k |
+| XCUUSD / USCOCOA / COFARA | 0.01 / 1.0 / 1.0 | 4.5k–18.6k | **74k–193k** | too large |
+
+**What this means:**
+- **A$5,000 can't hold a diversified daily set.** At A$5k, realistic mode could trade only the
+  equity indices. That makes it an equity-beta strategy, not a diversified one.
+- Daily stops are about 4–5× wider than H1's, so gold needs about A$43k here, against A$7.6k in
+  H1.
+- **Tiers:**
+  - About A$25k holds indices, FX, NG, WTI and grains.
+  - About **A$45–50k** adds gold and silver.
+  - Copper, cocoa and coffee are excluded **on contract size**. That rule is fixed now, from
+    specs, not results.
+- **Decision D5:** about A$45–50k is a practical constraint on **going live**, not on research.
+  It assumes 0.5% risk. At a live risk of 0.25% (D9) the gold and silver requirement roughly
+  doubles, to about A$90k, unless the metals are left out live.
+  Research proceeds in research mode (fractional sizing judges the criteria, as in H1).
+  Realistic mode is reported at **A$5k and A$50k**, so the account question is answered plainly.
+
+### Universe (FIXED before any backtest)
+
+**Core: 10 markets in 4 sectors.**
+
+| Sector | Markets | Source |
+|---|---|---|
+| Equity indices (4) | US500, EUSTX50, HK50, JPN225 | Fusion D1; JPN225 from HistData |
+| Metals (2) | XAUUSD, XAGUSD | Fusion D1 |
+| Energy (2) | XTIUSD, XNGUSD | Fusion D1 |
+| FX (2) | USDJPY, AUDJPY | Fusion D1 |
+
+**Why these markets:**
+- **Indices:** one per region (US, Europe, China/HK, Japan). NAS100 is about 0.9 correlated
+  with US500, so it adds almost nothing. GER40 and UK100 are replaced by EUSTX50 because of
+  their data hole.
+- **FX:** two pairs only. H1 showed that five USD pairs act like one bet. USDJPY and AUDJPY are
+  the cleanest risk-on/risk-off and carry trends.
+- **Missing sectors:** bonds aren't offered, and grains were declined (no Databento).
+  Diversification is therefore narrower than in the published studies (§5).
+
+**Disclosure.** The universe was chosen by objective rules: clean daily history from 2010–2012,
+minimum lot size and one market per region. But H1's results had already shown strong trends in
+gold (COVID 2020) and USDJPY (2022 hikes), and both markets are in the universe. They qualify on
+the rules alone. That earlier knowledge is recorded here, so readers can weigh it.
+
+**Correlation and independence check (data phase, S2-P2, before any backtest):**
+- Daily return correlations between markets and between sectors, over the full 2013–2024 period
+  and per 3-year sub-period. Rolling 1-year correlations are reported for the equity cluster.
+- The **effective number of independent bets**: (Σλ)² / Σλ² from the eigenvalues λ of the
+  market correlation matrix, plus the entropy-based version. This tells us how many genuinely
+  different bets the 10 markets represent.
+- These are price statistics only, with no strategy involved, so they don't break blindness.
+- The check may move a market between risk clusters before any backtest, with the reason
+  recorded. It cannot change the cap sizes, the universe or the strategy.
+
+**Risk-cluster caps (fixed now; strategy rules, applied in research and realistic mode):**
+
+| Cluster | Markets | Max open initial risk |
+|---|---|---|
+| Equity risk | US500, EUSTX50, HK50, JPN225, **AUDJPY** | **1.5%** (3 positions at 0.5%) |
+| Metals | XAUUSD, XAGUSD | 1.0% |
+| Energy | XTIUSD, XNGUSD | 1.0% |
+| Rates / safe-haven FX | USDJPY | 0.5% |
+
+- **Why AUDJPY counts as equity risk:** it behaves like a risk-on equity proxy. It rises with
+  stocks and falls in sell-offs, so a long AUDJPY on top of long index positions stacks the same
+  bet.
+- **The cluster caps imply a total open-risk ceiling of 4.0%.**
+- A signal that would breach a cap is skipped with reason code `CLUSTER_CAP` (it gets a
+  DecisionRecord). Skip counts are reported.
+- Same-bar ties follow a fixed instrument order: US500, EUSTX50, HK50, JPN225, AUDJPY, XAUUSD,
+  XAGUSD, XTIUSD, XNGUSD, USDJPY.
+- Clenow's published model has no such caps. This is a disclosed deviation from the publication,
+  made for safety, not tuned.
+- **Sectors for the breadth criterion** stay the four asset classes (indices, metals, energy,
+  FX). The clusters are only for risk caps.
+
+**Rule:** a market that fails data validation in S2-P2 is dropped *before any backtest*, with
+the reason recorded. No market is dropped after results.
+
+---
+
+## 4. Candidate hypotheses
+
+All parameters below are the published ones, not tuned. The test period 2012–2024 is largely
+**after publication** for each source, so it is a genuine post-publication test. McLean & Pontiff
+(2016) find published anomalies lose roughly a third to a half of their return after
+publication. That is the realistic expectation.
+
+### A. Time-series momentum (TSMOM)
+
+- **Sources:** Moskowitz, Ooi & Pedersen (2012, *JFE*), data 1985–2009; Hurst, Ooi & Pedersen
+  (2017), "A Century of Evidence on Trend-Following Investing".
+- **Rule:**
+  - Signal = sign of the trailing excess return, as an equal-weight ensemble of 1-, 3- and
+    12-month lookbacks (HOP 2017).
+  - Position sized to a constant ex-ante volatility (exponentially weighted, about 60-day
+    centre of mass).
+  - Rebalanced monthly. **No stops.**
+- **Frequency:** each market is always in a position (long or short). Sign changes run 2–6 a
+  year per lookback, and size adjusts monthly.
+- **Why it should work:**
+  - Investors under-react to news and then herd later.
+  - Hedgers pay for risk transfer (hedging pressure).
+  - Capital is slow to move.
+  - It pays most in prolonged crises ("crisis alpha").
+  - The evidence is the strongest of the three: it spans asset classes and a century.
+- **Fit with our infrastructure: poor.**
+  - It holds continuous positions, so there is no "R per trade" and no initial stop.
+  - Profit factor, R-expectancy, the trade-permutation Monte Carlo and the random-entry benchmark
+    all assume discrete trades.
+  - The criteria and parts of the engine would need redefining.
+
+### B. Long-term breakout with trend filter and ATR trailing stop
+
+- **Sources:** Donchian channel breakouts, as in the Turtle System 2 (55-day entry, 20-day exit,
+  2N stop; Faith, 2007). Clenow (2013), *Following the Trend*, core model on a diversified futures
+  universe. Hurst, Ooi & Pedersen (2017) and Baltas & Kosowski show breakout rules and TSMOM are
+  highly correlated (about 0.8+): **same premium, different implementation.**
+- **Fixed rule (Clenow core model, as published):**
+  - Trend filter: EMA(50) above EMA(100) means long only; below means short only.
+  - Entry: the close is the highest (lowest) close of the last 50 days.
+  - Exit: a trailing stop 3 × ATR(100) from the best close since entry. There is no profit
+    target.
+  - Sizing: risk 0.5% of equity per trade at the initial 3×ATR stop (our standard; Clenow's
+    0.2% ATR-risk factor gives about 0.6%).
+  - Execution: at the market's fixed liquid H1 bar after the signal.
+- **Frequency:** about 3–5 trades per market per year, holding 1–4 months, with a win rate of
+  about 35–40% and a few large winners. That gives about 10 × 12 × 4 ≈ **480 OOS trades**, about
+  45 per market. The ≥ 30 per-market floor is plausible but not certain.
+- **Why it should work:** the same mechanism as A. The trailing stop and the trend filter express
+  "cut losers, let winners run".
+- **Fit: good.** It uses discrete trades with stops, so the engine, R, PF, the Monte Carlo, the
+  random-entry benchmark and the criteria carry over almost unchanged.
+- **Honest caveat: it is the same *family* as H1** (breakout plus trend filter). It isn't a rerun:
+  it uses a different timeframe, markets, exits and parameters, and none of H1's heatmap was used
+  to pick them. But H1's lesson 5 (no trending-vs-ranging difference) is a warning about the
+  mechanism. This is one more reason the DSR counts H1's trials.
+
+### C. Daily mean reversion on equity indices (optional second leg)
+
+- **Source:** Connors & Alvarez (2009), *Short Term Trading Strategies That Work*: the RSI(2)
+  pullback.
+- **Rule:** long only, when the close is above its 200-day SMA and RSI(2) is below 10. Exit
+  when the close is above its 5-day SMA. No stop in the original; we would add a time stop of
+  10 days. Indices only.
+- **Frequency:** about 8–15 trades per index per year, holding 2–6 days, with a win rate of about
+  65–75%.
+- **Why it should work:** short-term liquidity provision in equity indices, documented across
+  many markets. But it is **equity-only and long-only**, it adds equity beta, and its edge
+  reportedly weakened after publication.
+- **Fit:** it uses discrete trades, so it fits the engine. As a bundle it needs a fixed combination
+  rule (the H1+H2 proposal's sleeve design is reusable).
+- **Its expected win rate trips the 65% tripwire by design.** That would need a pre-agreed
+  exception, which is itself a warning sign.
+
+### Comparison
+
+| | A. TSMOM | B. Breakout + trailing stop | C. RSI(2) mean reversion |
+|---|---|---|---|
+| Strength of evidence | Strongest (century, cross-asset) | Strong (same premium as A) | Moderate, equity-only, decayed |
+| Post-publication test period | 2010–2024 (data ended 2009) | 2013–2024 (Clenow's data ended about 2012) | 2010–2024 |
+| Parameters to fix | 3 lookbacks, vol window, rebalance | 4 (50, 100, 50, 3×ATR100) | 4 (200, RSI 2, 10, 5) |
+| Cost sensitivity | Low turnover, but always in a position, so **financing heavy** | Low turnover, in the market about 60–70% of the time | High turnover, short holds, little financing |
+| Fit with engine and criteria | Poor (no R, no stops) | **Good** | Good |
+| Diversification across the core universe | Full | Full | 4 indices only |
+| Main risk | Engine and criteria rework; lost decade 2011–2019 | Same lost decade; H1-family mechanism doubt | Equity beta; tripwire; decay |
+
+### Recommendation
+
+- **Design:** a **single strategy B**, with the published parameters fixed, on the core
+  universe (§3). There is **no grid and no bundle in the main test.**
+- **Why not the bundle:**
+  - The H1+H2 arithmetic still applies. A combination only helps the DSR if the second leg is
+    strong *and* uncorrelated.
+  - C covers only the 4 indices and adds equity beta.
+  - It also adds a combination rule, a tripwire exception and more variants.
+  - The reviewer's bundling idea is sound in principle, but our setup can't fund it cheaply.
+  - If B gets a GO, C can be studied later as its own pre-registered add-on.
+- **Why not A:** A is the purer test of the evidence, but it means rewriting the criteria and
+  validation around continuous positions. That is new infrastructure, which brings new bug risk.
+  B tests the same premium with the tools we have already verified.
+
+**Approved (D6):** single strategy B, published parameters fixed, variant budget 4, no bundle
+in the main test, no news filter.
+
+**Walk-forward with fixed parameters.** If nothing is selected, there is nothing to walk forward:
+in-sample windows only matter when a choice is made from them. So Study 2 runs **one continuous
+stitched account** over the whole evaluation period with the fixed rule. Walk-forward efficiency
+is replaced by a **sub-period stability test** (§4b, criterion 8). Every year is out-of-sample for
+the rule in the sense that matters: the parameters were published from data ending about 2012
+and are not fitted to ours.
+
+**Variant budget: 4.**
+
+| # | Variant | Why |
+|---|---|---|
+| 1 | B, published parameters, core universe (§3) | **The test.** The verdict is on this variant only. |
+| 2 | Sensitivity neighbour: breakout 100 days, trailing 4 × ATR (slower) | Reported only, never selected. Shows whether B sits on a plateau. |
+| 3 | Sensitivity neighbour: breakout 25 days, trailing 2 × ATR (faster) | Same |
+| 4 | Reserve for one strategy-logic bug fix | H1+H2 had no slot for this |
+
+Cost stress, realistic mode and benchmarks reuse logged configurations, so they are runs, not
+variants, as before.
+
+### 4a. Deflated Sharpe: which trials count (D1, revises the earlier rule)
+
+**The earlier rule.** `docs/SUCCESS_CRITERIA.md` (H1, frozen) counts "every variant in the
+experiment log (all hypotheses ...)". The first draft of this proposal carried that rule over
+(N ≈ 84).
+
+**The revision, for Study 2 only and made before any Study 2 data exists:**
+- **Primary (pass/fail):** N = the distinct Study 2 variants in the log (expected 3–4: variants
+  1–3, plus 4 if the reserve is used, plus any benchmark logged as a variant). The trial-Sharpe
+  variance comes from those variants' continuous-run daily Sharpes.
+- **Strict (reported, not pass/fail):** N = every distinct variant ever logged in this repo
+  (80 from H1 + Study 2's ≈ 84), with the variance from all of them. It appears in the scorecard
+  and in `GO_NO_GO.md` directly under the primary figure, labelled **"Strict DSR (all trials
+  ever run, N = …)"**, whichever way it comes out.
+
+**Why the primary count is Study 2's own trials:**
+- The deflated Sharpe corrects for **selection**: the best of N tries looks better than it is,
+  and the size of N measures how hard we searched.
+- Study 2's rule was **not selected from H1's variants**. It wasn't tuned on H1's data either.
+  Its parameters come from a publication, fixed before any Study 2 data exists. H1's 80 variants
+  are a different hypothesis family on different markets and timeframes. They are not
+  alternatives that Study 2 was picked from.
+- Counting them would treat every past project as part of every future search. Followed
+  consistently, that rule makes each new pre-registered test harder for reasons that have nothing
+  to do with its own evidence.
+
+**Why the strict figure is still reported:**
+- The design was chosen after H1 failed (the forking-path note above). Daily bars and
+  diversification were informed by H1's results, and B is in the same family as H1 (breakout plus
+  trend filter).
+- Published parameters carry the publisher's own search, which no N can count.
+- The reader should see both numbers. If only the primary passes, the GO_NO_GO doc says so
+  plainly.
+
+**Variance floor (fixed):**
+- With only 3–4 closely related variants, their Sharpe dispersion is estimated from very few
+  points. It could come out near zero, which would make the hurdle artificially low.
+- Proposal: use max(observed variance, 0.15²) in annualised Sharpe units.
+- 0.15 is about half the standard error of a 12-year Sharpe (≈ 0.29). Dispersion smaller than
+  that can't be told apart from noise.
+
+**What the threshold implies (rough arithmetic, not a criterion):**
+- With N = 4, a 0.15 dispersion and about 12 years of daily data, DSR ≥ 0.95 needs an annualised
+  OOS Sharpe of roughly **0.6–0.7**.
+- The strict version (N ≈ 84, H1's dispersion of about 0.2) needs roughly **0.9–1.0**.
+
+### 4b. Study 2 success criteria (FROZEN 2026-12-19)
+
+Measured in research mode (exactly 0.5% risk per trade at the initial stop, fractional sizing),
+net of all costs including financing, on the stitched account over the evaluation period (§3).
+**A GO needs every criterion.**
+
+| # | Criterion | Threshold | Justification |
+|---|---|---|---|
+| 1 | Trade count | ≥ 300 in total **and** ≥ 20 per market | Expected about 4 per market per year × 12 years ≈ 48, so about 480 for 10 markets. The 20 floor catches markets where the rule barely trades without failing normal slow markets. |
+| 2 | Sharpe (annualised, daily returns) | **≥ 0.40** | Published post-2010 diversified trend following delivered about 0.3–0.5 net (industry indices). 0.40 is the middle of that range: a CFD version on 10 markets below it wouldn't be worth trading. This is the economic floor. Statistical significance is criterion 6. |
+| 3 | Drawdown | Max drawdown **< 25%** **and** Monte Carlo p95 max drawdown **< 35%** | At 0.5% risk and about 9 positions open, portfolio volatility is about 9–10% a year. A strategy with Sharpe 0.4–0.5 normally sees max drawdowns of about 2–2.5× its volatility over 12 years, so 20–25%. Industry trend indices have had peak-to-trough falls in the 20s. H1's 15% would fail normal trend-following behaviour. |
+| 4 | Breadth | Positive net expectancy in **≥ 3 of 4 sectors** (indices, metals, energy, FX) **and** in **at least 5 of the 10 markets** **and** net profit still positive **after removing the single best calendar year** | Sectors replace H1's regime test: diversification is the hypothesis. Half the markets is realistic, because trend following routinely loses in some markets. The best-year test answers H1's lesson 4 (profit from one or two episodes) without banning the normal fat right tail. |
+| 5 | Cost robustness | Spread + commission + slippage **×1.5** and financing markup **×1.5** at the same time: **profit factor > 1.0 and Sharpe > 0.20**. The same at **×2.0 is reported for information only**. | With multi-week holds, financing is a first-order cost, so it is stressed too (H1 left swap unstressed). The 1.5× allows for the unverified Fusion costs (§2a). |
+| 6 | Deflated Sharpe | **Primary DSR ≥ 0.95**, N = Study 2's trials (§4a). The strict DSR (N ≈ 84) is reported next to it, not pass/fail. | Same probability bar as H1, with the trial count revised (D1). In practice it implies Sharpe ≈ 0.6–0.7, so it, not criterion 2, is likely the binding test. |
+| 7 | Beats random entries | Expectancy (R per trade) above the **95th percentile of 1,000 random-entry runs**: same markets, same number of entries per market, same trend filter state, same trailing-stop exit, sizing and costs. Direction is random 50/50. | A trailing stop alone can make random entries profitable in trending markets. This tests whether the breakout *entry* adds value beyond the exit. |
+| 8 | Stability (replaces WFE) | Net return positive in **≥ 3 of 4** non-overlapping 3-year sub-periods: **2013–15, 2016–18, 2019–21, 2022–24** | With fixed parameters there is no in-sample selection to measure efficiency against. A majority of positive 3-year periods tests that the edge isn't one episode. It allows one losing period, because 2016–18 was poor for the trend-following industry. Rolling 3-year returns are reported. |
+
+**Tripwires (bug hunt before any verdict, not criteria):** Sharpe > 1.5, win rate > 55%,
+log-equity R² > 0.95. These are lower than H1's, because a daily trend rule with a 35–40% win
+rate and 0.3–0.6 Sharpe is the realistic profile.
+
+**Reported, not pass/fail:**
+- Profit factor, CAGR, Sortino, Calmar, time under water, longest losing streak.
+- Per sector and per market tables.
+- Regimes: H1's five regimes (COVID 2020 and the 2022 hikes included).
+- The strict DSR.
+- The two sensitivity neighbours.
+- Benchmarks: buy-and-hold US500 CFD with financing, buy-and-hold gold CFD, and an equal-risk
+  buy-and-hold basket of the universe.
+- Realistic mode at A$5k and A$50k (D5).
+
+**Live risk note (D9):** the drawdown thresholds (criterion 3) judge the *edge* at the 0.5%
+research risk. If Study 2 passes, live risk per trade could be set lower (for example 0.25%,
+which roughly halves drawdowns and returns). That choice is deferred until after the verdict and
+doesn't affect any criterion.
+
+**Holdout blockers (D10):** the loader refuses to open the holdout while any blocker is listed.
+- **Applies to Study 2:** the HistData November-2026 tail. HistData ends 2026-11-13, so
+  JPN225's holdout is incomplete until 14–30 Nov 2026 is filled. Recheck HistData in January 2027,
+  else fill from Fusion D1 (flagged), as decided for H1 in `docs/PHASE2_GATE.md` item 4.
+- **Not applicable to Study 2:** the news-calendar blockers (`docs/PHASE4_GATE.md`). Study 2
+  uses no news filter.
+- **Study 2's own blocker:** the Fusion cost answers (§2a) must be in the cost model before the
+  holdout opens.
+
+**Holdout (2025-01-01 – 2026-11-30, opened once, only after an OOS GO and explicit approval):**
+- **Minimum sample:** ≥ 40 trades. With fewer, the result is INCONCLUSIVE, as before.
+- **Pass:** holdout max drawdown ≤ the OOS MC p95 drawdown **and** holdout net return ≥ the
+  **5th percentile of 23-month returns** from a block bootstrap of the OOS daily returns
+  (3-month blocks, 10,000 draws).
+- **Why not H1's "PF > 1.0":** a genuine Sharpe-0.5 trend strategy loses money over a given
+  23-month span about 25% of the time. A PF > 1.0 rule would reject a real edge one time in four.
+  The bootstrap rule fails a strategy that keeps its OOS behaviour only 5% of the time by
+  construction, while still catching one that has stopped working.
+
+## 5. Honest odds and main risks
+
+**The bar.**
+- **Primary DSR (N = Study 2's 3–4 trials):** needs an annualised OOS Sharpe of roughly
+  **0.6–0.7** (§4a). That is above the Sharpe floor of 0.40 (criterion 2), so the DSR is the
+  binding test.
+- **Strict DSR (N ≈ 84):** needs roughly **0.9–1.0**. It is reported, not pass/fail.
+
+**What diversified trend following has delivered.**
+- Industry trend-following indices (for example the SG Trend Index) had Sharpe ratios of roughly
+  **0.3–0.5 over 2011–2024**, *before* our CFD costs.
+- Returns came largely in a few years (2014, 2022), with long flat or losing stretches.
+- Those programmes run 50–150 futures markets, including bonds. We run 10 CFDs, without bonds or
+  grains, and pay a ~2% financing markup on top.
+- Hurst et al.'s century of results averages a Sharpe around 0.7–1.0 *gross* at the portfolio
+  level, over a far bigger universe.
+
+**Realistic result if it "works":**
+- Net OOS Sharpe 0.3–0.6 and CAGR roughly 3–8%.
+- Max drawdown 15–25% at 0.5% risk per trade, with 2–3-year flat periods.
+- Win rate 35–40%, with profit concentrated in 2–3 years.
+- That would be a real, modest edge. Under the frozen criteria it passes the Sharpe floor and
+  the drawdown limits only at the upper end of that range, and it passes the primary DSR only if
+  the Sharpe reaches about 0.6–0.7. The strict DSR would very likely fail.
+
+**My estimate of the odds:**
+- A GO on all criteria (primary DSR): about **10–20%**. That is up from 5–10% under the
+  count-everything rule. The DSR revision and the trend-appropriate drawdown limits explain the
+  change. The edge itself is unchanged.
+- A GO that would also pass the strict DSR: about 5%.
+- A Sharpe in the 0.3–0.6 range: about 50%.
+- A result as weak as H1: about 30–40%.
+
+**Main risks:**
+1. **The DSR bar** (above). It is still the most likely failing criterion, now together with
+   sub-period stability (2016–18).
+2. **Short sample.** There are 12 OOS years for a strategy that earns in a few episodes, so the
+   standard error of its Sharpe is about ±0.3. The sample can't separate 0.3 from 0.6.
+3. **Missing bonds.** The sector that carried TSMOM in 2000–2020 and in 2022 can't be traded at
+   Fusion.
+4. **Financing.** At ~2.2% markup on gross notional and about 6–8 open positions, the drag is
+   about 1–3% of equity a year. That could exceed the edge. Fusion's commodity swap method is
+   unverified.
+5. **Data quality.** A roll bug looks exactly like a trend. Using Fusion's own D1 history avoids that for energy, but whether
+   its pre-2020 history is genuine and how it was rolled is unverified (§3). HistData (JPN225)
+   has no licence. Index series have no dividends. Fusion's cost terms are unverified (§2a).
+6. **Account size (D5).** The diversified set needs about A$45–50k at 0.5% risk. That is a
+   practical constraint on **going live**, not on research. Research proceeds in research mode
+   regardless. At A$5k the strategy can't be traded as designed, even with a GO.
+7. **Mechanism doubt from H1.** H1 found no trending-vs-ranging difference. B is the same
+   family, and if the premium has decayed, B inherits that.
+8. **Holdout length.** 23 months contain about 10 × 4 × 2 ≈ 80 trades, which clears the
+   40-trade minimum. But trend following can easily lose over any two-year span even when an
+   edge exists, so a holdout fail is weak evidence either way.
+
+**Why it is still worth doing:**
+- It is the version of the idea that the literature actually supports, tested honestly and
+  after publication.
+- A documented NO-GO here would close the "maybe trend following works if done properly"
+  question for this account size and broker.
+
+---
+
+## Next step
+
+**The data phase (S2-P2) starts only on the user's go.** Its first tasks:
+1. Store the Fusion D1 history for the 10 markets and the HistData JPN225 series.
+2. Check whether Fusion's pre-2020 history is genuine, and test the energy rolls.
+3. Cross-check each market against an independent source.
+4. Run the correlation and independence check.
+5. Build the cost model from Fusion's support answers (§2a).
+
+## Changelog
+
+- 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
