@@ -34,7 +34,7 @@ research:
   # Blindness rule (user decision 2026-12-17, Phase 3 gate): no performance figure may be shown
   # for ANY run until the user approves the start of Phase 5 and this is set to false in that
   # session. While true, `--unblind` and runner.run(blind=False) are refused for every sample.
-  blind_until_phase5: true
+  blind_until_phase5: false
   # Whole missing H1 hours filled from broker H1 bars, flagged (`filled`), level-adjusted by
   # the median broker-HistData offset over complete shared hours. Partial "edge" hours (fewer
   # than replace_partial_edges_below_m1 M1 bars, next to a missing hour) are replaced too.
