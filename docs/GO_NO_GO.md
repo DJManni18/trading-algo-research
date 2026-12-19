@@ -153,7 +153,7 @@ Sharpe, and a test on data it has never seen.
 
 ## 7. Reviewer feedback: design inputs for a future study
 
-An external reviewer (a friend of the user) made two suggestions after seeing the results. They
+An external reviewer with trading experience made two suggestions after seeing the results. They
 are recorded as **design inputs**, not as fixes to H1:
 
 1. **Longer out-of-sample windows** of about 30–40% per walk-forward window (for example, 3 years

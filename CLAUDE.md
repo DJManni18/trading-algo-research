@@ -16,10 +16,10 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
   (lot steps/min lot, skipped trades; reported). Overnight/weekend holds allowed; Friday cutoff = config flag.
 - Costs: time-varying spreads (session, rollover, news). Gold measured from Fusion demo ticks;
   FX modelled conservatively (demo FX quotes bid = ask). See `docs/COSTS_FUSION.md`.
-- Long history: HistData M1 (2010+), checked against Fusion MT5. User time budget: 10–20 h/week.
+- Long history: HistData M1 (2010+), checked against Fusion MT5.
 - Platform: MetaTrader 5 via the official `MetaTrader5` Python package (Windows only → Windows VPS for live).
 - Account currency: AUD. All P&L and sizing convert to AUD, including cross rates.
-- User: strong Python and C (MQL5 fine), pandas/numpy. Wants to learn the methodology — explain reasoning.
+- The user wants to learn the methodology — explain reasoning.
 - User timezone: Perth, AWST (UTC+8, no DST). Internally everything is UTC.
 
 ## System overview
