@@ -9,19 +9,38 @@ from tradealgo.backtest.runner import BlindnessError, RunSpec, run
 from tradealgo.config import load_base, load_broker, load_strategy
 
 
-def test_config_is_blind_until_phase5() -> None:
-    assert load_base().research.blind_until_phase5 is True
+@pytest.fixture
+def blind_base(monkeypatch):
+    """The real base config with the blind flag set, independent of config/base.yaml.
+
+    The user unblinded for the single Phase 5 run (commit eca2678), so these guard tests no
+    longer read the live flag: they set it here and check that the guards still refuse."""
+    real = load_base()
+    base = real.model_copy(update={"research": real.research.model_copy(
+        update={"blind_until_phase5": True})})
+    import tradealgo.config as config_module
+
+    def fake(*a, **k):
+        return base
+
+    monkeypatch.setattr(cli, "load_base", fake)
+    monkeypatch.setattr(config_module, "load_base", fake)   # for imports inside functions
+    return base
+
+
+def test_config_declares_the_blind_flag() -> None:
+    assert isinstance(load_base().research.blind_until_phase5, bool)
 
 
 @pytest.mark.parametrize("sample", ["ENGINE_CHECK", "IS", "OOS", "WFO", "HOLDOUT"])
-def test_runner_refuses_unblinded_runs(sample: str) -> None:
+def test_runner_refuses_unblinded_runs(sample: str, blind_base) -> None:
     spec = RunSpec(strategy=load_strategy("trend_breakout"), sample=sample)
     with pytest.raises(BlindnessError):
-        run(load_base(), load_broker("fusion"), spec, blind=False, reports=False)
+        run(blind_base, load_broker("fusion"), spec, blind=False, reports=False)
 
 
 @pytest.mark.parametrize("sample", ["ENGINE_CHECK", "OOS"])
-def test_cli_refuses_unblind(sample: str) -> None:
+def test_cli_refuses_unblind(sample: str, blind_base) -> None:
     with pytest.raises(SystemExit, match="refused"):
         cli.main(["backtest", "--strategy", "trend_breakout", "--sample", sample, "--unblind"])
 
@@ -85,12 +104,11 @@ def test_blind_decision_files_hold_no_equity_derived_values() -> None:
     assert d["values"].iloc[0]["risk_aud"] == 25.4        # input untouched
 
 
-def test_full_validation_is_refused_while_blind(monkeypatch) -> None:
+def test_full_validation_is_refused_while_blind(monkeypatch, blind_base) -> None:
     """Phase 5: `tradealgo validate` computes outcomes; refused before any data is loaded."""
-    from tradealgo import cli
     from tradealgo.validation import pipeline
 
-    assert load_base().research.blind_until_phase5, "test assumes the blind flag is set"
+    assert cli.load_base().research.blind_until_phase5
 
     def boom(*a, **k):
         raise AssertionError("data must not be loaded while blind")
