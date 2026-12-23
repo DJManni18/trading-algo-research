@@ -1,0 +1,61 @@
+# Study 2 cost model — status: NOT FROZEN (Fusion answers pending)
+
+Rules (pre-registration Addendum A, 2026-12-23):
+- All 10 items below are **PENDING FUSION** and **[UNVERIFIED]**. No value is filled from memory
+  or guessed.
+- While any item is pending, the cost model cannot be frozen, nothing is unblinded and the
+  holdout stays shut. The guard is `config/studies/s2/study.yaml` `cost_model_blockers`,
+  enforced by `tradealgo.studies` and tested in `python/tests/test_studies.py`.
+- An item leaves PENDING only by (a) Fusion's dated written reply, recorded in the reply log
+  below, or (b) a pessimistic fallback that the user approved **before any Study 2 result
+  exists**.
+- Demo spreads or demo fills never lower a cost (Addendum A item 6). They may raise one.
+
+Support request sent by the user (date to be recorded when the user confirms it). Its question
+numbers differ from the item numbers here. Q8 (GER40/UK100/JPN225 history gaps) is a data
+question and is not a cost item.
+
+## Pending items
+
+| # | Item | Status | Support Q | Held now (not a Fusion answer) |
+|---|---|---|---|---|
+| 1 | Commission on index, energy and metal CFDs | PENDING FUSION [UNVERIFIED] | Q1 | Nothing. FX commission A$4.50 RT per lot is from H1 (`docs/COSTS_FUSION.md`). |
+| 2 | Typical spreads per symbol and session; demo vs live | PENDING FUSION [UNVERIFIED] | Q2 | Nothing for the 10 symbols. Demo FX quotes bid = ask [RAN, H1]. |
+| 3 | Index financing: benchmark per index and markup | PENDING FUSION [UNVERIFIED] | Q3 | MT5 demo swap fields read 2026-12-19 [RAN]: US indices −6.44%/yr long, +2.02%/yr short; JPN225 −3.39 long, −0.81 short. Demo values, not confirmed as live. |
+| 4 | Triple-swap weekday for indices, energy, metals | PENDING FUSION [UNVERIFIED] | Q4 | `swap_rollover3days` per symbol is readable from MT5 (not yet read for these symbols). |
+| 5 | Commodity CFD structure, roll method and dates, swap updates and history | PENDING FUSION [UNVERIFIED] | Q5 | MT5 demo XTIUSD long swap +25.78 points, read 2026-12-19 [RAN]. H1 found no gaps at WTI expiries in Fusion H1 data (`docs/DATA_FINDINGS.md` §4) [RAN, H1]. |
+| 6 | Dividend adjustments on index CFDs | PENDING FUSION [UNVERIFIED] | Q6 | Nothing. |
+| 7 | Provenance and roll method of pre-2020 MT5 D1 history | PENDING FUSION [UNVERIFIED] | Q7 | D1 depth per symbol, read 2026-12-19 [RAN] (pre-registration §3). |
+| 8 | Trading hours, breaks, holidays per symbol | PENDING FUSION [UNVERIFIED] | Q9 | Session times are readable from MT5 (not yet read). |
+| 9 | Gap and stop fills; guaranteed stops | PENDING FUSION [UNVERIFIED] | Q10 | The engine already fills a gapped stop at the gap price (H1 engine, `docs/PHASE3_GATE.md`). |
+| 10 | Margin / leverage per symbol, retail AUD | PENDING FUSION [UNVERIFIED] | Q10 | Nothing for these symbols. (The ASIC cap figures in pre-registration §2a were written from memory: [UNVERIFIED].) |
+
+## Proposed pessimistic fallbacks — NOT APPROVED
+
+To be used only if Fusion doesn't answer, only with the user's approval, and only before any
+Study 2 result exists. Each one is chosen to cost *more* than the likely truth, so a pass under
+a fallback is a conservative pass. The ×1.5 stress in criterion 5 is applied on top. Parameter
+values below are choices, not facts. Every input data series they need gets its own evidence
+tag when it is obtained.
+
+| # | Fallback | Why it is pessimistic |
+|---|---|---|
+| 1 | Charge commission on every symbol at **0.005% of notional per round turn**, on top of spreads. | The only documented Fusion commission is FX's A$4.50 per 100k units, roughly 0.003% of notional. Charging about 1.5× that rate on symbols that may be spread-only can only overstate costs. |
+| 2 | Spread = the **90th percentile** of demo-logged spreads at the chosen execution hour, per symbol, logged for at least 4 weeks. Where demo quotes bid = ask (FX), use H1's conservative FX model (`docs/COSTS_FUSION.md`). Slippage of one spread per side on top. | The p90, not the median, at a fixed hour. Demo data can only raise this figure (item 6 rule). |
+| 3 | Longs pay **benchmark + m_L**; shorts pay **m_S − benchmark**. If the result is negative, the short is credited nothing. m_L and m_S are the markups implied by the [RAN] demo swap fields, rounded **up** to the next 0.5%, minimum 2.5%. The benchmark is each index's official overnight rate history, fetched with its URL and date. | Takes the worst of the demo terms and the rounding. Shorts are never credited, though in a real account they can be. |
+| 4 | Charge financing for **every calendar night held, plus one extra night per trade**. | Covers any triple-day timing and holidays without knowing the weekday. It overstates on average. |
+| 5 | Commodity financing per night = the **larger absolute** of the demo long and short swap values, charged to **both** sides, never credited, and never below the interest equivalent of 2.5% a year on notional. Rolls are assumed to be in the price series. If the data check finds jumps at expiries, that is a data failure brought to the user, not something modelled away. | Ignores the favourable side, such as the positive XTIUSD long swap, and floors the charge. Constant current swap points over 2013–2024 could understate contango years, which is why there is a floor. |
+| 6 | Longs receive **no dividends**. Shorts pay **1.25×** each index's published annual dividend yield, fetched with its URL and date, accrued daily. | Removes a credit that longs would really get and overcharges shorts. |
+| 7 | No fallback value is possible. Pre-2020 data is accepted only if Study 2's own cross-check against an independent source passes thresholds set **before** the check is run. Provenance stays [UNVERIFIED] and is listed as a limitation in the verdict. If a market fails, stop and bring it to the user. The universe and test period are frozen and are not patched. | Provenance can't be made pessimistic. The independent check replaces trust. |
+| 8 | Execution hour = a fixed H1 bar at least 1 h after the session opens, at least 1 h before it closes, and outside the rollover hour, taken from the MT5 session table [RAN when read]. A signal whose execution bar is missing executes at the next available bar. | Avoids the thin edges of the session. |
+| 9 | Keep the engine's worst case: a gapped stop fills at the gap price, plus one spread of slippage. Assume no guaranteed stops. | Already the worst case. |
+| 10 | Realistic mode only: leverage = the **lower** of the demo `order_calc_margin` result [RAN when read] and 10:1 for indices, metals and energy, and 20:1 for FX. | Lower leverage means more margin, so more skipped trades in realistic mode. Research mode (the verdict) is unaffected. |
+
+## Fusion reply log
+
+Record each reply verbatim (or attach it), with the date received. Then match it to items 1–10
+and list what is still unanswered.
+
+| Date received | Items answered | Items still pending | Notes |
+|---|---|---|---|
+| — | — | 1–10 | No reply yet (2026-12-23). |

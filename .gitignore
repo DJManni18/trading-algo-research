@@ -40,3 +40,6 @@ build/
 
 # Experiment log is evidence (DSR trial count): versioned on purpose
 !experiments/experiments.sqlite
+
+# Study 3 parked brief (third-party prompt, never committed)
+studies/s3_topstep/

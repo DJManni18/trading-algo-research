@@ -638,6 +638,125 @@ doesn't affect any criterion.
 4. Run the correlation and independence check.
 5. Build the cost model from Fusion's support answers (§2a).
 
+---
+
+## Addendum A (2026-12-23): reporting and process only
+
+Added on the user's instruction before any Study 2 backtest, signal or performance figure
+exists. **It changes no part of the strategy, universe, criteria, thresholds, test period,
+holdout rule or variant budget above.** Every item adds a report, a guard or a rule of conduct.
+Nothing added here is a pass/fail criterion.
+
+**A1. Evidence tags.**
+- Every empirical number in Study 2 docs and reports written from today carries one of these
+  tags:
+  - `[RAN]`: computed or read by code in this repo.
+  - `[USER-RAN]`: run or read by the user.
+  - `[FETCHED <URL>, <date>]`: read from a web page.
+  - `[UNVERIFIED]`: anything else, including memory, hand arithmetic on assumed inputs and
+    judgement.
+- **The verdict may rest only on `[RAN]` or `[USER-RAN]` numbers.**
+- Decisions (thresholds, parameters, dates, budgets) aren't evidence. They carry no tag and are
+  governed by A5.
+- The frozen text above isn't edited. Its empirical numbers are tagged in the register below.
+
+| Number(s) in the frozen text | Tag |
+|---|---|
+| Fusion symbol list and specs (270 symbols, group counts), §3 | [RAN] MT5 investor login, 2026-12-19 |
+| D1 depth table: first dates, bar counts, gaps, largest moves (e.g. XTIUSD 0.476 on 2020-04-21), §3 | [RAN] 2026-12-19 |
+| Demo swap fields (US indices −6.44% / +2.02%, AUS200, GER40, JPN225, XTIUSD +25.78 pts), §2a | [RAN] 2026-12-19 (demo values, not confirmed as live) |
+| Last D1 close per symbol (used for minimum lots) | [RAN] 2026-12-19 |
+| Minimum account sizes (A$0.5k…A$193k; A$45–50k total) | [UNVERIFIED]: these used assumed volatilities, not measured ATRs |
+| Margin caps (indices 20:1, gold 20:1, other commodities 10:1, FX 30:1), §2a | [UNVERIFIED], from memory |
+| HistData coverage start dates and file update dates, §3 | [UNVERIFIED]: page URL not recorded. HistData data to 2026-11-13 is [RAN] from H1 |
+| Databento coverage and credits, §3 | [UNVERIFIED]: URL not recorded. Not used (D7) |
+| "Clenow core model, published parameters" (EMA 50/100, 50-day breakout, 3×ATR(100) trail) | [UNVERIFIED] as a match to the book. The frozen parameters stand either way. A mismatch would be disclosed, not fixed. |
+| Industry trend-index Sharpe 0.3–0.5 (2011–24); Hurst et al. 0.7–1.0 gross, §5 | [UNVERIFIED], from memory |
+| Required Sharpe for primary DSR ≈ 0.6–0.7 and strict ≈ 0.9–1.0, §4a/§5 | [UNVERIFIED]: hand arithmetic on assumed moments. The frozen rule is DSR ≥ 0.95, computed exactly by code. |
+| Sharpe standard error ≈ ±0.3; "PF > 1 rejects a real edge ~25% of the time"; financing drag 1–3%/yr; ~80 holdout trades | [UNVERIFIED] estimates |
+| Odds (10–20%, 5%, 50%, 30–40%), §5 | [UNVERIFIED], judgement |
+
+**A2. Excursion diagnostics (MFE, MAE, capture).**
+- For every trade, log MFE and MAE in R. Also log the share of MFE captured at exit: the exit
+  excursion in R (price only, before costs, measured on the same price side as MFE) divided by
+  MFE in R, for trades with MFE > 0.
+- Report these by market, by sector and by exit type.
+- **Diagnostic only:** any stop or exit change motivated by them is a new variant counted
+  against the budget of 4.
+- They reveal performance, so they are blinded. `tradealgo.studies.excursion_diagnostics`
+  refuses while `config/studies/s2/study.yaml` has `blind: true` or any cost blocker is open.
+  While blind, only `blind_trade_summary` is available: counts per market, sector and exit
+  type, with no per-trade rows or times. Tested in `python/tests/test_studies.py`.
+- Every Study 2 report path must go through these guards.
+
+**A3. Confidence interval on the OOS Sharpe (reported).**
+- Method: the asymptotic standard error of Mertens (2002) for non-normal returns, as used by
+  Bailey & López de Prado for the DSR:
+  Var(ŜR) = (1 − γ₃·ŜR + (γ₄ − 1)/4 · ŜR²) / T.
+- It is computed on **daily** research-mode returns over 2013–2024. ŜR is the daily Sharpe,
+  γ₃ the skewness, γ₄ the (non-excess) kurtosis and T the number of daily returns.
+- The point estimate and both CI ends are annualised by ×√k, where k is the observed mean number
+  of daily returns per year.
+- Reported as ŜR ± 1.96·SE (95%).
+- Check: with normal returns, ŜR = 0 and 12 years, this gives ±1.96·√(1/12) = **±0.57**
+  annualised.
+- The method assumes no autocorrelation. The lag-1 autocorrelation of daily returns is reported
+  next to the interval.
+
+**A4. Information-only reports (not criteria):**
+- **Monte Carlo with the edge halved:** each trade's net R is shifted by −0.5 × mean net R. Then
+  the same trade-resampling Monte Carlo as criterion 3 is run (10,000 draws). Report the median
+  and p95 max drawdown, the probability of a 12-year loss, and the median CAGR.
+- **Gross edge per trade as a multiple of round-trip cost:** mean gross R per trade (price move
+  only, at mid) divided by mean total cost R per trade. Total cost = spread + commission +
+  slippage + financing + dividend charges over the hold. Reported overall, by market and by
+  sector.
+- Both are performance figures and are blinded under A2's guard.
+
+**A5. Frozen values.**
+- A frozen value (any threshold, criterion, parameter, date or budget in this file) changes only
+  if the user types exactly `CHANGE THRESHOLD: old -> new, reason`.
+- Claude never proposes loosening a gate.
+- The rule at the top of this file still applies: before the first Study 2 result, a change
+  made with the phrase is recorded in the changelog. After a result exists, a change made with
+  the phrase is recorded as **post-result**, and the verdict is reported under both the
+  original and the changed value.
+
+**A6. Cost model and demo data.** Demo spreads or demo fills never *lower* a cost in the Study 2
+model. They may raise one. A cost goes down only on Fusion's written terms or live-account
+evidence.
+
+**A7. Execution phase only (not built now; only after a documented GO and the user's approval).**
+Items already in `docs/PROJECT_BRIEF.md` are not repeated: startup reconciliation with the
+broker as the source of truth (line 113), and a dry-run mode (line 117). Added:
+- **Fault-injection tests for the risk engine:** broker disconnect, rejected or partial fills,
+  stale or missing bars, NaN or zero prices, clock skew, a duplicate signal, an exception inside
+  sizing, a corrupt state file. Each must end with no new exposure and the protective stops
+  intact.
+- **`DRY_RUN` on by default:** sending orders requires an explicit config change and the
+  phrase below.
+- **Fail closed in Python, not just in the guardian:**
+  - Stale market data (no fresh bar or tick within a configured age) blocks new entries.
+  - An exception anywhere in the signal, risk or order path blocks new entries.
+  - Existing positions keep their server-side stops, and an alert is sent.
+  - (The brief already covers stale guardian files, line 152.)
+- **Live trading** only after the user types `GO LIVE <account-id>` in that session. The id must
+  match the configured account. This adds to the brief's line 221.
+
+**A8. Fusion cost items pending (user, 2026-12-23).**
+- All 10 §2a items are **PENDING FUSION, [UNVERIFIED]**. Their status, pessimistic fallbacks
+  (not approved) and the reply log are in `studies/s2_daily/COSTS.md`.
+- While any item is pending:
+  - the Study 2 cost model cannot be frozen;
+  - nothing is unblinded;
+  - the holdout cannot be opened.
+- This is enforced by `cost_model_blockers` in `config/studies/s2/study.yaml` and tested.
+- A fallback replaces a Fusion answer only with the user's approval, given before any Study 2
+  result exists.
+- The data phase starts only after the user approves the can-do-now list.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
+- 2026-12-23: Addendum A (reporting and process only) on the user's instruction, before any Study
+  2 result. Study 2 guard config and tests added (`config/studies/s2/`, `tradealgo.studies`).

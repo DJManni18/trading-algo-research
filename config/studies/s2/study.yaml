@@ -1,0 +1,34 @@
+# Study 2 (daily diversified trend) — guard configuration.
+# Pre-registration: studies/s2_daily/PREREGISTRATION.md (FROZEN 2026-12-19) + Addendum A.
+# Loaded by tradealgo.studies; every Study 2 code path must go through its guards.
+
+study: s2
+
+# Study 2's own blind flag (H1's research.blind_until_phase5 does not apply here). While true,
+# no Study 2 performance figure is shown, including MFE/MAE/capture diagnostics. Only the user
+# flips it, and only when cost_model_blockers is empty (tradealgo.studies refuses otherwise).
+blind: true
+
+# Fusion cost items (studies/s2_daily/COSTS.md). PENDING FUSION, [UNVERIFIED]. While any item is
+# listed: the Study 2 cost model cannot be frozen, nothing can be unblinded, and the holdout
+# cannot be opened. Remove an item only when it is resolved — by Fusion's dated reply, or by a
+# pessimistic fallback the user approved before any Study 2 result — and documented in COSTS.md.
+cost_model_blockers:
+  1: "Commission on index, energy and metal CFDs (Zero, AUD) — PENDING FUSION"
+  2: "Typical spreads per symbol and session; demo vs live — PENDING FUSION"
+  3: "Index financing: benchmark per index and markup — PENDING FUSION"
+  4: "Triple-swap weekday for indices, energy and metals — PENDING FUSION"
+  5: "Commodity CFD structure, roll method and dates, swap updates/history — PENDING FUSION"
+  6: "Dividend adjustments on index CFDs — PENDING FUSION"
+  7: "Provenance and roll method of pre-2020 MT5 D1 history — PENDING FUSION"
+  8: "Trading hours, breaks and holidays per symbol — PENDING FUSION"
+  9: "Gap and stop fills; guaranteed stops — PENDING FUSION"
+  10: "Margin / leverage per symbol, retail AUD — PENDING FUSION"
+
+# Study 2's holdout checklist (pre-registration D10). H1's news blockers do not apply.
+# The holdout guard also refuses while cost_model_blockers is not empty.
+holdout_open_blockers:
+  - "HistData 2026-11-14..2026-11-30 missing for JPN225 (Nov file ends 2026-11-13). Recheck
+    HistData in January 2027; if still missing, fill from Fusion D1, flagged, and document in
+    studies/s2_daily/DATA.md."
+  - "Fusion cost answers (studies/s2_daily/COSTS.md) in the cost model."
