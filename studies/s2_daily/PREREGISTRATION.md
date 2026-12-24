@@ -1855,6 +1855,43 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
   **only if** a weekday is lost or a market falls below 18 valid hours. It then needs the full
   M5 rerun and must happen before unblinding.
 
+## Addendum Q (2026-12-25, after Fusion's replies; user's rulings, verbatim)
+
+Recorded before any fetch, file or test for it. The frozen code doesn't change and no Study 2
+performance result is produced.
+
+- **Q1.** "Record both replies verbatim in the COSTS.md log, received 2026-12-25, and match them
+  to items 1-12. Don't remove any blocker yourself. List which ones I can remove."
+- **Q2 (commission).** "A$4.50 per lot round turn (A$2.25 per side) on XAUUSD, XAGUSD, USDJPY and
+  AUDJPY. None on indices or energy."
+- **Q3 (spreads).** "demo may be tighter than live. Use the larger of the logged p90 and Fusion's
+  published average for each symbol (https://fusionmarkets.com/Trading/Trading-conditions, check
+  the units). For USDJPY and AUDJPY, also take Study 1's conservative FX model if it's larger.
+  Confirm config alone can do this."
+- **Q4 (swaps).** "the M3 structure stands. Fusion's ASIC PDS (Feb 2024) describes index financing
+  as benchmark plus mark-up for longs and benchmark less mark-down for shorts. Fetch the PDS and
+  the Financial Services Guide yourself, record URLs and dates, and tell me if either contradicts
+  our rules. Demo matching live is still unconfirmed, so mark the swap values provisional."
+- **Q5 (energy swaps and the roll cost).** "Fusion says there is no separate price adjustment,
+  which suggests they do, but didn't confirm it. Test it without waiting:
+  - On each logged weekday from 4 January, record the front two WTI and Henry Hub contract prices
+    from a free public source, by normal means.
+  - Implied roll per year = (short swap - long swap) / 2. Compare it with the annualised gap
+    between the two contracts.
+  - It counts as included if the sign matches on at least 80% of days and the median is within a
+    factor of 2, separately for each market.
+  - If it fails, or there's no free source, stop on this item and show me. A direct answer from
+    Fusion overrides the test."
+- **Q6 (dividends).** "longs credited, shorts debited, in cash.
+  - Find free, reputable yearly dividend yields for US500, EUSTX50, HK50 and JPN225, 2013-2024,
+    with URLs and dates. Show me the table before it goes in the config.
+  - Shorts pay 100%. Longs receive 70% unless Fusion confirms they get the full amount. This is
+    deliberately harsh, to allow for tax."
+- **Q7 (price history).** "Fusion gave no source for pre-2020 data and didn't explain the HK50 or
+  JPN225 questions. Our cross-checks stand. Disclose it in the verdict."
+- **Q8 (stops).** "gaps fill at the next available price, which matches our assumption. Hours,
+  triple days and margin come from the MT5 specification."
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1911,3 +1948,7 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
   formula only for energy with the roll in the swap); FX difference range -7..+1 %; USD
   360 -> 365 in the difference files; conditional approval of the window change. Recorded
   before any change.
+- 2026-12-25: Addendum Q: rulings on Fusion's replies (commission; spread = larger of p90 and
+  published average, plus the Study 1 FX model; PDS/FSG check; energy roll-in-swap test and its
+  pass rule; dividend shares 100 % short / 70 % long; price-history disclosure; stops). Recorded
+  before any fetch or change.
