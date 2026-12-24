@@ -59,3 +59,14 @@ def test_one_missing_spread_is_refused_as_placeholder() -> None:
     c = c.model_copy(update={"spread_points": {"A": 1.0, "B": math.nan}, "placeholder": False})
     with pytest.raises(CostPlaceholderError):
         require_real_costs(c)
+
+
+def test_stress_keeps_slippage_in_spreads_and_scales_spread_once() -> None:
+    from tradealgo.s2.costs import synthetic
+    c = synthetic(["A"], spread_points=2.0, commission=4.0, fin_long=-0.05, fin_short=0.01,
+                  markup=0.02)
+    s = c.stressed(1.5)
+    assert s.slippage_spreads == c.slippage_spreads == 1.0       # x k via the spread only
+    assert s.spread_points["A"] == pytest.approx(3.0)
+    assert s.commission_aud_rt["A"] == pytest.approx(6.0)
+    assert s.fin_long["A"] == pytest.approx(-0.05 - 0.01)        # markup x 1.5: 0.5 x 0.02 more

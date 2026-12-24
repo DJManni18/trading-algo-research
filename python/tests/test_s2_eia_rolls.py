@@ -384,3 +384,12 @@ def test_rolls_config_may_2020_late_day() -> None:
     o = load_params()["eia"]["oil_stress"]
     assert (o["early_bd"], o["late_bd"]) == (17, 1)
     assert o["late_override"] == {"2020-04-21": "2020-04-14"}
+
+
+def test_frame_keeps_fusion_days_missing_from_both_eia_series() -> None:
+    from datetime import date
+    days = pd.bdate_range("2015-01-02", periods=130).date
+    f = pd.DataFrame({"day": days, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0})
+    s = pd.Series(np.arange(130, dtype=float), index=list(days)).drop(days[[120, 121]])
+    d = er.frame(f, s, s + 1, date(2030, 1, 1))
+    assert len(d) == 130 and d.loc[days[121], "cl1"] == 119.0 and d.loc[days[121], "cl2"] == 120.0

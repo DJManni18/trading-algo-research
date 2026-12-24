@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[3] / "python"
+RETIRED = {37: "over_limit withdrawn by J2"}
 TESTS = ["tests/test_s2.py", "tests/test_s2_engine.py", "tests/test_s2_validation.py",
          "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_specs.py",
          "tests/test_s2_rolls.py", "tests/test_s2_eia_rolls.py"]
@@ -66,8 +67,8 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
     (23, "H1 reverted: open 1 us after the previous close", E,
      "max(close_utc[i - 1] + AFTER, session_open[i])", "(close_utc[i - 1] + AFTER)"),
     (24, "H1 reverted: end-of-test close without costs", E,
-     'trades.append(_close(p0, m, i, exit_fill(m, pm["c"][i], p0["dir"]), "END_OF_TEST"',
-     'trades.append(_close(p0, m, i, pm["c"][i], "END_OF_TEST"'),
+     'trades.append(_close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST",',
+     'trades.append(_close(p0, m, i, c, "END_OF_TEST",'),
     (25, "H1 reverted: NaN risk ignored", E,
      "    if not (math.isfinite(lots) and lots > 0):", "    if lots <= 0:"),
     (26, "H1 reverted: reason code RISK_LIMIT", E, "ReasonCode.CLUSTER_CAP, limit=name",
@@ -95,8 +96,6 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
      "tradealgo/s2/databento_rolls.py", 'direction="backward"', 'direction="nearest"'),
     (36, "N36 random entries on neutral filter days", "tradealgo/s2/random_entries.py",
      "& (fd != 0)", ""),
-    (37, "N38 replacement stop threshold 20%", "tradealgo/s2/random_entries.py",
-     "max_replaced_share: float = 0.10) -> bool:", "max_replaced_share: float = 0.20) -> bool:"),
     (38, "tripwires ignored by go_decision", V,
      " or (tripped and any(tripped.values()))", ""),
     (39, "roll window opens at w > 0.05, not when w leaves 0", "../config/studies/s2/rolls.yaml",
@@ -149,6 +148,50 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
     (60, "R3-52 roll stress variant ignored by the loader", LD,
      'er.removals(p["d"], p["exp"], p["table"], p["bd"], variant)',
      'er.removals(p["d"], p["exp"], p["table"], p["bd"])'),
+    # final fresh round (I5) misses, verbatim; 141/142 targeted the replacement loop that J2
+    # withdrew and are not re-planted
+    (61, "R4-103 EIA join inner", ER, 'd = f.join(e, how="left")', 'd = f.join(e, how="inner")'),
+    (62, "R4-115 FX rates stamped at 00:00 UTC", LD,
+     'closes[p] = pd.Series(b["close"].to_numpy(), index=pd.DatetimeIndex(t))',
+     'closes[p] = pd.Series(b["close"].to_numpy(), index=pd.DatetimeIndex('
+     'pd.to_datetime(b["day"])).tz_localize("UTC"))'),
+    (63, "R4-122 mark-to-market from the entry bid", E,
+     'mtm[m] = (c - p0["entry_px"])', 'mtm[m] = (c - p0["entry_bid"])'),
+    (64, "R4-123 sizing on cash only", E, "sizing_equity, cash + sum(mtm.values()), committed",
+     "sizing_equity, cash, committed"),
+    (65, "R4-125 MT5 weekday map in Python convention", E,
+     'MT5_WEEKDAY = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri"}',
+     'MT5_WEEKDAY = {0: "Mon", 1: "Tue", 2: "Wed", 3: "Thu", 4: "Fri", 5: "Fri"}'),
+    (66, "R4-130 lots rounded to nearest step", E, "math.floor(lots / spec.volume_step + 1e-9)",
+     "round(lots / spec.volume_step)"),
+    (67, "R4-132 ATR period from breakout", E, 'out["atr"] = atr(b["high"], b["low"], c, p.atr)',
+     'out["atr"] = atr(b["high"], b["low"], c, p.breakout)'),
+    (68, "R4-140 evenness by exit day", RE, 'period_counts(r.trade_dates["entry_day"])',
+     'period_counts(r.trade_dates["exit_day"])'),
+    (69, "R4-145 daily equity first value", V, ".groupby(idx).last()", ".groupby(idx).first()"),
+    (70, "R4-149 excess kurtosis", V, "float(r.kurt() + 3.0)", "float(r.kurt())"),
+    (71, "R4-150 std as variance", V, "float(np.var(trial_sharpes, ddof=1))",
+     "float(np.std(trial_sharpes, ddof=1))"),
+    (72, "R4-155 basket weights over time", V, "w = w.div(w.sum(axis=1), axis=0)",
+     "w = w.div(w.sum(axis=0), axis=1)"),
+    (73, "R4-157 stressed PF/Sharpe swapped", V,
+     '"pf_stress": stressed["pf"],', '"pf_stress": stressed["sharpe"],'),
+    (74, "R4-159 stress slippage x k twice", "tradealgo/s2/costs.py",
+     '"slippage_spreads": self.slippage_spreads,', '"slippage_spreads": self.slippage_spreads * k,'),
+    (75, "R4-161 crosscheck server day from UTC", "tradealgo/s2/crosscheck.py",
+     'return (index.tz_convert("America/New_York") + DAY_SHIFT).date',
+     'return index.tz_convert("UTC").date'),
+    (76, "R4-164 quote currency from base", "tradealgo/s2/specs.py",
+     'quote_ccy=s["currency_profit"]', 'quote_ccy=s["currency_base"]'),
+    (77, "J1 equity dating reverted (no -1 ns)", V,
+     '- pd.Timedelta(1, "ns")\n           + pd.Timedelta(hours=7)', '+ pd.Timedelta(hours=7)'),
+    (78, "J1 weekend points kept on Saturday", V,
+     "np.where(wd == 5, 2, np.where(wd == 6, 1, 0))", "np.where(wd == 6, 1, 0)"),
+    (79, "J2 criterion 7 ignores the within-tolerance runs", V,
+     '            and m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),',
+     '            or m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),'),
+    (80, "J4 May 2020 override ignored", ER, "x = over.get(b, bdl[k - int(prm[\"late_bd\"])])",
+     "x = bdl[k - int(prm[\"late_bd\"])]"),
 ]
 
 

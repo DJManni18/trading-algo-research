@@ -27,3 +27,13 @@ def test_markets_load_with_specs_and_clusters() -> None:
     assert m["XTIUSD"].triple_weekday == 5 and m["XAUUSD"].triple_weekday == 3   # B3
     assert m["HK50"].quote_ccy == "HKD" and m["JPN225"].quote_ccy == "JPY"
     assert fx == ["AUDUSD", "USDJPY", "EURAUD", "USDHKD"]
+
+
+def test_quote_currency_is_the_profit_currency() -> None:
+    from tradealgo.s2.specs import load_markets
+    from tradealgo.studies import load_study
+    m, _, _ = load_markets(load_study("s2").symbols)
+    want = {"US500": "USD", "EUSTX50": "EUR", "HK50": "HKD", "JPN225": "JPY", "AUDJPY": "JPY",
+            "XAUUSD": "USD", "XAGUSD": "USD", "XTIUSD": "USD", "XNGUSD": "USD",
+            "USDJPY": "JPY"}
+    assert {k: v.quote_ccy for k, v in m.items()} == want

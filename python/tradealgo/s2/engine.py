@@ -235,19 +235,13 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
             mtm[m] = (c - p0["entry_px"]) * p0["dir"] * p0["lots"] * spec.contract_size * \
                 fx.aud_per(spec.quote_ccy, t)
             hit = stop_hit(c, p0["best"], a, params.stop_atr, p0["dir"])
-            if hit and m not in pend:
-                if i + 1 < len(pm["c"]):
-                    pend[m] = {"kind": "exit", "fill_idx": i + 1, "reason": "TRAIL_STOP",
-                               "risk_frac": 0.0}
-                else:                                  # last bar: close here, full costs
-                    trades.append(_close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST",
-                                         pm, fx, costs, t, at_close=True, bid=c))
-                    cash += trades[-1]["net_aud"]
-                    pos.pop(m)
-                    mtm.pop(m, None)
-            if m in pos and i == len(pm["c"]) - 1:     # market's own last bar (I1: energy
+            if hit and m not in pend and i + 1 < len(pm["c"]):
+                pend[m] = {"kind": "exit", "fill_idx": i + 1, "reason": "TRAIL_STOP",
+                           "risk_frac": 0.0}
+            if i == len(pm["c"]) - 1:                  # market's own last bar (H1; I1 energy
+                # 2024-04-05): close at this close with full exit costs, stop hit or not
                 trades.append(_close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST",
-                                     pm, fx, costs, t, at_close=True, bid=c))  # 2024-04-05)
+                                     pm, fx, costs, t, at_close=True, bid=c))
                 cash += trades[-1]["net_aud"]
                 pos.pop(m)
                 mtm.pop(m, None)

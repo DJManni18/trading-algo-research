@@ -376,3 +376,38 @@ def test_range_window_counts_the_bar_ending_at_the_close_not_the_one_starting_th
     out = range_containment(fu, m1)
     assert bool(out.loc[110, "inside"]) is True              # the spike opens at the close
     assert bool(out.loc[111, "inside"]) is False             # ... so it belongs to bar 111
+
+
+def test_crosscheck_server_day_is_new_york_17_00() -> None:
+    import pandas as pd
+
+    from tradealgo.s2.crosscheck import server_day
+    idx = pd.DatetimeIndex(["2015-01-08 21:59", "2015-01-08 22:00", "2015-07-08 20:59",
+                            "2015-07-08 21:00"], tz="UTC")       # 16:59/17:00 EST, EDT
+    d = [str(x) for x in server_day(idx)]
+    assert d == ["2015-01-08", "2015-01-09", "2015-07-08", "2015-07-09"]
+
+
+def test_fx_loader_stamps_rates_at_their_real_close(monkeypatch) -> None:
+    import pandas as pd
+
+    from tradealgo.s2 import load
+    from tradealgo.studies import load_study
+    days = pd.bdate_range("2015-01-05", periods=5).date
+    b = pd.DataFrame({"day": days, "open": 1.0, "high": 1.0, "low": 1.0,
+                      "close": [0.70, 0.71, 0.72, 0.73, 0.74]})
+    monkeypatch.setattr(load, "load_d1", lambda name, cfg: b.iloc[::-1].copy())   # unsorted
+    cfg = load_study("s2")
+    fx = load.fx_rates(cfg, ["AUDUSD"])
+    want = load.real_close_utc("AUDUSD", pd.Series(days), cfg)
+    _, vals, idx = fx._s["AUDUSD"]
+    assert list(idx) == list(want)                                  # 17:00 NY, not 00:00 UTC
+    assert list(vals) == [0.70, 0.71, 0.72, 0.73, 0.74]
+    t = pd.Timestamp(want.iloc[2])
+    assert fx.rate("AUDUSD", t) == 0.72
+    assert fx.rate("AUDUSD", t - pd.Timedelta(microseconds=1)) == 0.71
+    import pytest
+
+    from tradealgo.s2.timing import LookaheadError
+    with pytest.raises(LookaheadError):
+        fx.rate("AUDUSD", pd.Timestamp(want.iloc[0]) - pd.Timedelta(hours=1))

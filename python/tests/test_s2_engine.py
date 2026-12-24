@@ -575,3 +575,87 @@ def test_session_open_hour_bounds_17_and_23_allowed() -> None:
     for bad in ([16], [24]):
         with pytest.raises(ValueError):
             session_open_utc(days, bad)
+
+
+# ---- J3(a): direct tests for the areas missed in round four --------------------------------------
+def test_mark_to_market_is_from_the_entry_fill_including_costs() -> None:
+    b = bars(updown())
+    r = go({"A": md()}, costs=_spread_costs(), sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"].iloc[0]
+    assert t.entry_px != b.open[t.entry_idx]                   # entry paid spread + slippage
+    k = t.entry_idx + 3
+    assert pay["equity"][b.close_utc[k]] == pytest.approx(
+        5000.0 + (b.close[k] - t.entry_px) * t.lots * 2.0)
+
+
+def test_compounding_sizing_uses_cash_plus_open_mark_to_market() -> None:
+    """sizing_equity=None: lots = 0.5% x (cash + open P&L) / risk per lot at decision time."""
+    a = updown(40, 15)
+    bb = [100.0] * 20 + list(100 + np.arange(1, 26) * 1.0) + [124.0] * 10
+    r = go({"A": md("A", closes=a), "B": md("B", closes=bb)}, sizing_equity=None,
+           caps={**CAPS, "equity": 1.0, "total": 1.0})
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"]
+    ta, tb = t[t.market == "A"].iloc[0], t[t.market == "B"].iloc[0]
+    assert ta.entry_idx < tb.signal_idx < ta.exit_idx           # A open, in profit
+    ba = bars(a)
+    eq = 5000.0 + (ba.close[tb.signal_idx] - ta.entry_px) * ta.lots * 2.0
+    ind = indicators(bars(bb), P)
+    per_lot = 3.0 * ind.atr[tb.signal_idx] * 1.0 * 2.0
+    assert eq > 5000.0
+    assert tb.lots == pytest.approx(0.005 * eq / per_lot)
+
+
+def test_triple_financing_on_the_mt5_weekday_given() -> None:
+    """MT5 swap_rollover3days: 1 = Monday ... 5 = Friday. Wednesday = 3."""
+    from tradealgo.s2.financing import financing_nights
+    fl = -0.0365
+    for mt5_day, name in ((3, "Wed"), (5, "Fri"), (1, "Mon")):
+        m = mk("A").model_copy(update={"triple_weekday": mt5_day})
+        t = trades_of(go({"A": MarketBars(m, bars(updown()), date(2015, 1, 1))},
+                         costs=_spread_costs(fin_long=fl))).iloc[0]
+        assert t.nights == financing_nights(t.entry_day, t.exit_day, name)
+
+
+def test_realistic_lots_round_down_never_above_target_risk() -> None:
+    ind = indicators(bars(updown()), P)
+    sig = int(trades_of(go({"A": md()})).iloc[0].signal_idx)
+    exact = 0.005 * 5000.0 / (3.0 * ind.atr[sig] * 2.0)
+    step = exact / 10.7                                 # nearest would be 11 steps, down is 10
+    r = go({"A": md(cs=1.0, step=step, vmin=step)}, mode="realistic", sizing_equity=5000.0)
+    t = r.sealed.open_synthetic()["trades"].iloc[0]
+    assert t.signal_idx == sig
+    assert t.lots == pytest.approx(10 * step)
+    assert t.lots <= exact + 1e-12
+
+
+def test_atr_period_is_its_own_parameter_not_the_breakout() -> None:
+    from tradealgo.strategy.indicators import atr as atr_fn
+    q = Params(ema_fast=5, ema_slow=10, breakout=7, atr=13, stop_atr=3.0)
+    b = bars(updown(60, 20))
+    ind = indicators(b, q)
+    want = atr_fn(b["high"], b["low"], b["close"], 13)
+    np.testing.assert_allclose(ind["atr"].to_numpy(), want.to_numpy(), equal_nan=True)
+    hh = b["close"].rolling(7).max()
+    assert ((b["close"] >= hh) & ind["long"]).sum() == ind["long"].sum()
+
+
+def test_period_counts_from_entry_days_in_random_runs() -> None:
+    from tradealgo.s2.random_entries import _one, period_counts
+    rng = np.random.default_rng(2)
+    c = list(100 * np.exp(np.cumsum(rng.normal(0, 0.01, 3200))))
+    data = {"A": MarketBars(mk("A"), bars(c, start="2012-01-02", gap=0.0), date(2013, 1, 1))}
+    kw = {"priority": ["A"], "caps": CAPS, "risk_per_trade": 0.005,
+          "fx": fx_const("2011-12-01", 3400), "costs": zero_costs(["A"]), "synthetic": True}
+    res = _one((data, P, {"A": 40}, 5, "random", None, kw))
+    from tradealgo.s2.random_entries import RandomEntryPolicy
+    pol = RandomEntryPolicy(data, P, {"A": 40}, 5, "random")
+    t = run(data, P, entry_policy=pol, **kw).trade_dates
+    assert res["periods"] == period_counts(t["entry_day"])
+    assert res["periods"] != period_counts(t["exit_day"])
+
+
+def test_mt5_weekday_map_is_mt5_convention() -> None:
+    from tradealgo.s2.engine import MT5_WEEKDAY
+    assert MT5_WEEKDAY == {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri"}

@@ -528,7 +528,8 @@ def test_calibration_share_ignores_days_after_the_last_needed_entry() -> None:
 def _crit(trades, eq=None, random_r=None, **kw):
     eq = eq if eq is not None else _eq([100, 101, 90, 102, 103, 104, 105, 106, 107, 108])
     return v.criteria(trades=trades, equity=eq, sectors={"A": "indices"},
-                      trial_sharpes=[0.1, 0.2], stressed={"pf": 1.5, "sharpe": 0.5},
+                      trial_sharpes=[0.1, 0.2],
+                      stressed=kw.pop("stressed", {"pf": 1.5, "sharpe": 0.5}),
                       random_r=random_r if random_r is not None else [0.0] * 20,
                       random_r_in_tol=kw.pop("random_r_in_tol", None) or (
                           random_r if random_r is not None else [0.0] * 20), risk=0.005,
@@ -691,3 +692,43 @@ def test_criterion_7_must_beat_both_all_runs_and_within_tolerance_runs() -> None
     assert j(hi, lo, 0.6) is False                     # beats within-tolerance only
     with pytest.raises(ValueError, match="J2"):
         j(lo, [], 0.6)
+
+
+# ---- J3(a): direct tests for the areas missed in round four --------------------------------------
+def test_daily_equity_takes_the_last_point_of_each_day() -> None:
+    t = pd.DatetimeIndex([_ny("2015-01-08 09:00"), _ny("2015-01-08 12:00"),
+                          _ny("2015-01-08 17:00")])
+    assert list(v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))) == [3.0]
+
+
+def test_moments_return_raw_kurtosis() -> None:
+    r = pd.Series(np.random.default_rng(4).standard_t(5, 2000) / 100)
+    skew, kurt = v.moments(r)
+    assert kurt == pytest.approx(r.kurt() + 3.0) and kurt > 3.0
+    assert skew == pytest.approx(r.skew())
+
+
+def test_deflated_uses_the_variance_of_trial_sharpes() -> None:
+    r = pd.Series(np.random.default_rng(1).normal(0.001, 0.01, 500))
+    tr = [0.1, 0.9, 1.7]
+    want = max(float(np.var(tr, ddof=1)), v.VAR_FLOOR)
+    assert want > v.VAR_FLOOR
+    assert v.deflated(r, tr, 2.0)["var_used"] == pytest.approx(want)
+
+
+def test_equal_risk_basket_weights_sum_to_one_across_markets() -> None:
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2015-01-01", periods=200)
+    ret = pd.DataFrame({"A": rng.normal(0, 0.01, 200), "B": rng.normal(0, 0.03, 200)}, idx)
+    out = v.equal_risk_basket(ret, vol_days=20)
+    w = 1.0 / ret.rolling(20, min_periods=20).std().shift(1)
+    w = w.div(w.sum(axis=1), axis=0)
+    want = (w * ret).sum(axis=1, min_count=1).dropna()
+    pd.testing.assert_series_equal(out, want)
+    day = out.index[50]
+    assert (w.loc[day].sum()) == pytest.approx(1.0)
+
+
+def test_criterion_5_takes_stressed_pf_and_sharpe_from_the_right_keys() -> None:
+    out = _crit(_skewed_trades(), stressed={"pf": 1.7, "sharpe": 0.3})
+    assert out["metrics"]["pf_stress"] == 1.7 and out["metrics"]["sharpe_stress"] == 0.3

@@ -375,3 +375,43 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
     trading date (< 2025-01-01) and was never affected.
   - **Study 1** has its own `tradealgo/backtest/metrics.daily_equity`, which already subtracts
     1 ns. It does not share this code and was not changed.
+- **J2, criterion 7 counts** (run `20261224T091409-67c571`, 1,000 runs, none replaced, counts
+  only):
+  - The median run total is 384 against the strategy's 391, within 5%, so **J2 holds**.
+  - 872 of 1,000 runs are within 4 trades per market and 5% in total.
+  - Run totals: minimum 371, 5th percentile 376, quartiles 381 and 386, 95th percentile 389,
+    maximum 391.
+  - **Runs more than 4 trades out, per market:** AUDJPY 42, JPN225 41, EUSTX50 23, US500 18,
+    HK50 8, XTIUSD 6, XNGUSD 2, and 0 for gold, silver and USDJPY.
+  - Evenness by 3-year period: 23.9%, 24.7%, 25.5% and 25.9%.
+- **J4, oil stress:**
+  - Early version 17 business days before expiry, late version the business day before
+    expiry. Each removes that day's whole C2 − C1. Code: `eia_rolls.stress_removals`;
+    config: `rolls.yaml` `oil_stress`.
+  - **May 2020:** the late version falls on 2020-04-14 and removes 3.27 ATR. The −37.63 print
+    never enters.
+  - **Disclosed:** EIA shows Fusion's close already nearer the June contract on 2020-04-08 to
+    04-14 as well. DATA.md's table only starts on 04-15. The ruling (04-14) is applied as
+    written.
+- **J3(a), direct tests:**
+  - **FX loader:** rates are stamped at their real close; a rate is known from its close and
+    not 1 µs before.
+  - **Round-four areas:**
+    - mark-to-market from the entry fill;
+    - compounding sizing from cash plus open P&L;
+    - the MT5 weekday map;
+    - lots round down;
+    - the ATR period as its own parameter;
+    - evenness by entry day;
+    - daily equity takes the last point of the day;
+    - raw kurtosis, the variance of trial Sharpes, basket weights, and the criterion 5 keys;
+    - stress slippage;
+    - the crosscheck server day;
+    - quote currency;
+    - the EIA join keeps Fusion days.
+  - All 16 applicable round-four misses, and 4 J1/J2/J4 plants, are now caught
+    (`plants_h3.py` ids 61–80). The two round-four plants on the replacement loop target code
+    J2 withdrew. Plant 37 is retired for the same reason.
+  - **Engine simplification:** one end-of-test close path, where a stop hit on the last bar
+    used to duplicate it. Counts rerun `20261224T092342-e4fe60`: 391 trades, identical.
+    493 tests pass.
