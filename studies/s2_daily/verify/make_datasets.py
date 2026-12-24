@@ -168,6 +168,8 @@ def one(k: int, attempt: int = 0) -> None:
         b = md.bars.copy()
         b["offset"] = (md.offsets if md.offsets is not None else pd.Series(0.0, index=b.index)
                        ).to_numpy()
+        for col in ("open", "high", "low", "close"):          # files hold the ADJUSTED series
+            b[col] = b[col] + b["offset"]                      # (engine: real + offset)
         b["close_utc"] = pd.to_datetime(b["close_utc"]).map(lambda x: x.isoformat())
         b.to_csv(din / "bars" / f"{name}.csv", index=False)
     pd.concat([pd.DataFrame({"pair": p, "close_utc": [x.isoformat() for x in s.index],

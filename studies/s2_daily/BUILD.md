@@ -415,3 +415,8 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
   - **Engine simplification:** one end-of-test close path, where a stop hit on the last bar
     used to duplicate it. Counts rerun `20261224T092342-e4fe60`: 391 trades, identical.
     493 tests pass.
+- **J3(b/c):** independent build plus 24 synthetic datasets; record in
+  `studies/s2_daily/verify/RESULTS.md`. Two mismatches settled from the text (ATR start, close
+  before open at one instant). One generator bug (bar files held real prices). Six text-silent
+  points (S1–S6) are asked. With the engine's choices on them, 24 of 24 match (diagnostic copy).
+  J3(d)/(e) wait.
