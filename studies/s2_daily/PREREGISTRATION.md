@@ -1069,6 +1069,81 @@ it. The EIA files are still open.
 **D7.** gate-reviewer runs on the new Study 2 data code after the reruns, planting errors in
 memory only.
 
+---
+
+## Addendum E (2026-12-24): HK50 ruling, cleaning, energy checks, bad prints
+
+Recorded and committed before any of these runs, and before the EIA gas file was opened. There
+is still no Study 2 result. Every earlier failure stays on record in `DATA.md`.
+
+**E1. HK50 (user ruling).** The failure of test (a) stays on record, and HK50 stays in the
+universe.
+> CHANGE THRESHOLD: GO requires all 8 criteria on the 10 markets -> the same, and criteria 2, 5
+> and 6 (Sharpe, cost stress, primary DSR) must also pass with HK50 removed, reason: HK50's data
+> failed its cross-check, so a GO must not depend on it
+
+- This can only make a GO harder. It is not a new variant and can't be used to choose between
+  results.
+- **The 20 worst misses** are the days where HistData's session high or low lies furthest
+  outside Fusion's range, in ATR units, 2011–2021. Both sources' prices are listed.
+- **"A Fusion open or close looks wrong"** (stop and show), fixed before running:
+  - the Fusion open or close lies outside its own high and low; or
+  - on a miss day where the HistData session covers the Fusion close time (2013 onward, when
+    HistData has the evening session), |Fusion close − HistData last price at the real close| is
+    more than 1 × ATR(100); or
+  - |Fusion open − HistData's first price after the previous real close| is more than
+    1 × ATR(100).
+
+**E2. Cleaning rule (user, verbatim):**
+> CHANGE THRESHOLD: 15% whole-day removal on all HistData index files -> only ETXEUR from
+> 2018-12-17 onward, reason: the rule removed genuine crash and rally days
+
+- The 10% minute-bar step stays; it removed nothing.
+- These are rerun with the restored days, threshold 0.95 unchanged: the US500 and EUSTX50 daily
+  cross-checks, the HK50 2022–24 daily check, and HK50 D2 (a) and (b).
+
+**E3. XNGUSD (user, verbatim):**
+> CHANGE THRESHOLD: XNGUSD cross-check = daily return correlation of at least 0.95 ->
+> correlation of 5-trading-day returns of at least 0.95 in each year, using only windows that
+> avoid the last 10 trading days before contract 1 expires, reason: EIA settles at 14:30 NY
+> while Fusion closes at 17:00 or later, and the two may roll on different days
+
+Definitions, fixed before opening the file:
+- Use dates where both Fusion (bar day D, closing at its real close, C5) and EIA contract 1
+  (settlement date D) have a value.
+- Use **non-overlapping** 5-trading-day windows, from the first common date. Each window's
+  return is log(close at end ÷ close at start), computed for both sources.
+- **Contract 1 expiry:** NYMEX Henry Hub, the third-last business day of the month before
+  delivery. Business days exclude weekends and NYSE holidays (`holidays.financial_holidays
+  ("NYSE")`).
+- A window is dropped if any of its dates, start to end, falls within the last 10 trading days
+  up to and including an expiry day.
+- Windows are assigned to years by their end date. The test runs per calendar year, 2013 to
+  2024. **EIA ends on 2024-04-05**, so 2024 is partial and a year with fewer than 10 windows is
+  reported as unchecked.
+
+**E4. WTI April 2020:** Fusion XTIUSD bars for 2020-04-15 to 04-30 (OHLC) are shown next to EIA
+contract 1 and contract 2 settlements, with which contract Fusion followed each day. This is
+descriptive and has no threshold.
+
+**E5. Bad-print listing (C4)**, every market to 2024-12-31, list only, no repairs.
+- **Candidate:** the high, the low or the close lies more than 8 × ATR(100) (at the previous
+  close) from the previous close.
+- **Confirmed (not a bad print):** the independent source moves the same way by at least half
+  as much, scaled to Fusion's price. For a high or low, that means the independent range over
+  the same window from its previous close. For a close, its close-to-close move.
+- **Independent sources:**
+  - HistData M1 at the real close: US500, EUSTX50 (to 2019-02), HK50, XAUUSD, XAGUSD, USDJPY.
+  - AUDUSD × USDJPY D1 (close only): AUDJPY.
+  - Fusion JPN225 D1, 2019 onward: JPN225 (HistData).
+  - EIA settlements, close to close only: XTIUSD (contract 1) and XNGUSD (contract 1), to
+    2024-04-05.
+- Where no independent source exists, a candidate is listed as unconfirmable.
+
+**E6.** The reason HK50 has no usable test-(a) days in 2011 is confirmed and reported.
+
+**E7.** `xlrd==2.0.2` is a pinned development dependency, used only to read the EIA `.xls` files.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1085,3 +1160,5 @@ memory only.
 - 2026-12-24: Addendum D: AUDJPY independent source and the HK50 cross-check method changed by the
   user's CHANGE THRESHOLD lines; HistData index cleaning rule; STOXX check; disclosures. Recorded
   before these runs.
+- 2026-12-24: Addendum E: HK50 must not carry a GO (stricter), cleaning limited to ETXEUR
+  2018-12-17+, XNGUSD 5-day test, WTI April 2020, bad-print listing. Recorded before these runs.
