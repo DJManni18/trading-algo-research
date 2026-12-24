@@ -56,3 +56,28 @@ moves, financing, triple days, rolls, full caps, both modes and both sizing styl
 | N7 | Old 00:00 UTC bars: financing booked at the 17:00 NY rollover, priced on that bar's close (known about 2 h later) | As K1 reads | Booking time moves only intraday equity (compounding sizing); daily dating is by day d either way |
 | N8 | Years for k | The test length parameter (12) | 2013–2024 is whole years, so returns / 12 = the mean per calendar year |
 | N2 | NaN in JSON | Literal NaN | Format only |
+
+## J3(d): blind planted errors (gate-reviewer, opus)
+- 41 fresh plants were written blind by the reviewer. Every plant applied; none was dropped.
+- **Result: 38 caught, 3 missed. 1 miss is equivalent (#23), so 38 of 40 non-equivalent plants
+  are caught = 95%, a PASS.** Counting #23 as non-equivalent gives 38 of 41 = 92.7%, still a pass.
+- **How it was run:**
+  - The reviewer's rules forbid writing files, so it first ran an in-memory copy of the harness
+    (an import hook in a child process, with the same tests, 30 datasets and comparison).
+  - The builder then wrote its 41 plants to `j3d_plants.json` and ran the official
+    `check_plants.py`, which gave **the same 38 / 3** (`j3d_results.json`).
+- **Missed:**
+  - **#16:** `gross_mid_aud` measured from the entry fill. That column feeds only the reported
+    A4 gross-edge multiple, not a criterion. `compare.py` does not compare it and no test pins
+    the engine's value.
+  - **#30:** criterion 7 used the "lower" quantile on the all-runs list. No dataset case sits
+    between the lower and the linear 95th percentile, and no test pins the method.
+  - **#23 (equivalent, reviewer's judgement):** max drawdown without the start-equity point.
+    The daily series always starts at exactly the start equity. This would stop being
+    equivalent if a caller passed a start equity different from `account_aud`.
+- **Caught only by the comparison, not by tests:** #4 (rollover FX timing), #7 and #8 (K2
+  dating of fills and financing), #14 (rollovers in UTC), #15 (R from gross), #19 (ledger-only
+  days, one dataset), #26 (best year by absolute size, one dataset).
+- **Harness incident, no content change:** after the official run, four files showed as
+  modified, but only in their line endings (`git diff` was empty). They were restored from HEAD,
+  and the harness now restores byte for byte.

@@ -69,7 +69,8 @@ def main() -> int:
         if only and pl["id"] not in only:
             continue
         f = PY / pl["file"]
-        orig = f.read_text("utf-8")
+        raw = f.read_bytes()                    # restored byte for byte (line endings kept)
+        orig = raw.decode("utf-8")
         if orig.count(pl["old"]) != 1:
             results[str(pl["id"])] = {"desc": pl["desc"], "status": "NOT APPLIED",
                                       "count": orig.count(pl["old"])}
@@ -77,11 +78,11 @@ def main() -> int:
             continue
         tmp = Path(tempfile.mkdtemp(prefix="plant_"))
         try:
-            f.write_text(orig.replace(pl["old"], pl["new"]), "utf-8")
+            f.write_bytes(orig.replace(pl["old"], pl["new"]).encode("utf-8"))
             t_fail, t_msg = run_tests()
             vs_ind, vs_base, first = run_compare(tmp)
         finally:
-            f.write_text(orig, "utf-8")
+            f.write_bytes(raw)
             shutil.rmtree(tmp, ignore_errors=True)
         caught = t_fail or vs_ind != 0
         results[str(pl["id"])] = {"desc": pl["desc"], "file": pl["file"],
