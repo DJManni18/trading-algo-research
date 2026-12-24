@@ -1,0 +1,21 @@
+# Study 2 market table (pre-registration §3, Addendum B, cluster caps in §4b / D11).
+# Contract size, lot limits, point and quote currency come from data/specs/fusion_s2.json
+# (read-only MT5 demo, `tradealgo mt5-specs --study s2`), never from this file.
+# open_hour_ny: the market's first trading hour after the 17:00 NY day boundary (B2), used only
+# for the p90 opening-hour spread once the spread log exists. Two values = (winter, summer)
+# because the exchange and New York switch DST on different dates.
+markets:
+  US500:   {kind: index,  sector: indices, cluster: equity, open_hour_ny: [18]}
+  EUSTX50: {kind: index,  sector: indices, cluster: equity, open_hour_ny: [19, 20]}
+  HK50:    {kind: index,  sector: indices, cluster: equity, open_hour_ny: [20, 21]}
+  JPN225:  {kind: index,  sector: indices, cluster: equity, open_hour_ny: [18]}
+  AUDJPY:  {kind: fx,     sector: fx,      cluster: equity, open_hour_ny: [17]}
+  XAUUSD:  {kind: metal,  sector: metals,  cluster: metals, open_hour_ny: [18]}
+  XAGUSD:  {kind: metal,  sector: metals,  cluster: metals, open_hour_ny: [18]}
+  XTIUSD:  {kind: energy, sector: energy,  cluster: energy, open_hour_ny: [18]}
+  XNGUSD:  {kind: energy, sector: energy,  cluster: energy, open_hour_ny: [18]}
+  USDJPY:  {kind: fx,     sector: fx,      cluster: usdjpy, open_hour_ny: [17]}
+# Signal processing order for bars that close at the same instant (deterministic).
+priority: [US500, EUSTX50, HK50, JPN225, AUDJPY, XAUUSD, XAGUSD, XTIUSD, XNGUSD, USDJPY]
+# Conversion pairs (Fusion D1, 17:00 NY close) for AUD sizing and P&L (C5 point-in-time).
+fx_pairs: [AUDUSD, USDJPY, EURAUD, USDHKD]

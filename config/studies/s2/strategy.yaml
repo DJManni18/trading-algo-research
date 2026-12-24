@@ -1,0 +1,19 @@
+# Study 2 strategy B (Clenow core model), FROZEN parameters (pre-registration §4, Addenda A/B).
+# Variant 1 is the test; variants 2-3 are reported neighbours (§4a). Changing any value here is
+# a new variant logged against the budget of 4.
+account_aud: 5000.0            # frozen account size (D5); realistic mode also at 50000
+risk_per_trade: 0.005          # 0.5% of equity at the initial 3 x ATR stop
+caps:                          # on initial risk, as a fraction of equity (D11)
+  equity: 0.015
+  metals: 0.010
+  energy: 0.010
+  usdjpy: 0.005
+  total: 0.040
+test_start: "2013-01-01"
+test_end: "2024-12-31"
+jpn225_start: {data_from: "2015-01-01", warmup_bars: 150}   # Addendum C3
+warmup_bars: 150               # a market joins once 150 D1 bars exist (§3)
+variants:
+  1: {ema_fast: 50, ema_slow: 100, breakout: 50, atr: 100, stop_atr: 3.0}
+  2: {ema_fast: 50, ema_slow: 100, breakout: 100, atr: 100, stop_atr: 4.0}
+  3: {ema_fast: 50, ema_slow: 100, breakout: 25, atr: 100, stop_atr: 2.0}

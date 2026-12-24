@@ -108,12 +108,19 @@ def _cmd_mt5_specs(args: argparse.Namespace) -> int:
     import json
 
     broker, reader = _mt5_reader(args.broker)
-    instruments = load_instruments().all()
+    study = getattr(args, "study", None)
+    if study:   # Study 2+: the study's own universe, saved to its own file (H1 specs untouched)
+        from tradealgo.studies import load_study
+        cfg = load_study(study)
+        syms = sorted(set(cfg.symbols.values()) | {"AUDUSD.r", "EURAUD.r", "USDHKD.r"})
+    else:
+        syms = [broker.broker_symbol(n) for n in load_instruments().all()]
     try:
-        specs = reader.symbol_specs([broker.broker_symbol(n) for n in instruments])
+        specs = reader.symbol_specs(syms)
     finally:
         reader.shutdown()
-    out = load_base().paths.resolve().data_dir / "specs" / f"{broker.name}.json"
+    name = f"{broker.name}_{study}" if study else broker.name
+    out = load_base().paths.resolve().data_dir / "specs" / f"{name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(specs, indent=2, default=str), encoding="utf-8")
     logging.info("wrote %s", out)
@@ -867,8 +874,8 @@ def main(argv: list[str] | None = None) -> int:
     ):
         s = sub.add_parser(cmd, help=hlp)
         s.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
-        if cmd == "log-spreads":
-            s.add_argument("--study", help="log a study's universe (config/studies/<id>), e.g. s2")
+        if cmd in ("log-spreads", "mt5-specs"):
+            s.add_argument("--study", help="use a study's universe (config/studies/<id>), e.g. s2")
         if cmd == "mt5-symbols":
             s.add_argument("--filter", help="substring filter, e.g. XTI or OIL")
         if cmd == "mt5-spreads":
