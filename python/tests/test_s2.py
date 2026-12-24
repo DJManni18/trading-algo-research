@@ -270,3 +270,11 @@ def test_flat_bar_never_verified() -> None:
     d, ind = _series()
     d.loc[130, ["high", "low"]] = d.loc[130, "close"]
     assert verify_low_tick(d, ind).empty            # not a candidate: high == low stays partial
+
+
+def test_low_tick_bar_not_verified_when_independent_source_has_no_data() -> None:
+    """Regression (2026-12-24): after the independent series ends, 0 >= 0.5 x 0 must not
+    count as a full session, and a stale last price must not count as agreement."""
+    d, ind = _series()
+    ind = ind[ind.index < d["close_utc"].iloc[100]]          # independent data ends early
+    assert not bool(verify_low_tick(d, ind)["verified"].iloc[0])

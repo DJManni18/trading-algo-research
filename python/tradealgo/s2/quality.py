@@ -38,7 +38,9 @@ def verify_low_tick(d: pd.DataFrame, indep: pd.Series, full_share: float = 0.5,
     move_f = d["close"] - d["close"].shift(1)
     move_i = (d["indep_close"] / d["indep_close"].shift(1) - 1) * d["close"].shift(1)
     d["diff_atr"] = (move_f - move_i).abs() / d["atr_prev"]
-    d["full_session"] = d["indep_n"] >= full_share * d["indep_n_med"]
+    # A session needs real independent data: no data (or a stale last price) never verifies.
+    d["full_session"] = ((d["indep_n"] > 0) & (d["indep_n_med"] > 0)
+                         & (d["indep_n"] >= full_share * d["indep_n_med"]))
     d["verified"] = d["full_session"] & (d["diff_atr"] <= max_atr)
     return d.loc[cand, ["day", "tick_volume", "indep_n", "indep_n_med", "full_session",
                         "diff_atr", "verified"]]

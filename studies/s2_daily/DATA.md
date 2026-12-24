@@ -32,6 +32,171 @@ Every number is [RAN] by code in this repo unless tagged otherwise.
 - The checks are rerun with the unchanged B6 thresholds. The first run (commit `f26521e`)
   stays on record below.
 
+## Addendum C runs (2026-12-24), after commit `0804746`
+
+**Verification bug, found and fixed before use:**
+- The first verification run marked EUSTX50 low-tick bars from 2019 on as verified with no
+  independent data (0 ≥ 0.5 × 0 counted as a full session, and the stale last price as
+  agreement). It also gave XTIUSD January 2012 no ATR warm-up.
+- Both are fixed in `verify_low_tick`, with a regression test. The discarded run fed nothing.
+
+**D1 checks with C2 verification (JPN225 from 2015, C3):**
+- **XTIUSD 2012 now passes.** 2012-01-04/05/06/09 verified against HistData WTI at 00:00 UTC
+  (0.035–0.083 × ATR). 2012-01-02 (no independent data) and 2012-01-03 (0.53 × ATR) stay
+  partial, so 0.8%: FLAG.
+- **EUSTX50 2019 still FAILS.** HistData ETXEUR ends 2019-02-01, so its October and November
+  2019 low-tick bars can't verify.
+- Every other market passes. JPN225 passes 2015–24 (FLAGs 2015–17).
+
+**Cross-check (B6 thresholds; independent closes at Fusion's real close, C5).** Failing
+market-years:
+- **HK50, 2011–2021 (0.43–0.94).** HistData's Hang Seng covers only the Hong Kong cash session,
+  while Fusion's close (17:00 NY) includes the night session. 2022–24 pass (0.96–0.985).
+- **EUSTX50 2018 (0.061).** The HistData ETXEUR 2018 file contains prices up to 9,222, against
+  Fusion's 2,955–3,674: a contaminated independent file.
+- **AUDJPY 2013 (0.880).** HistData AUDJPY is missing almost all of 2012 (24 days) and jumps 8%
+  on 2013-01-02 (see C7).
+- XNGUSD is unchecked (no source). EUSTX50 covers 2010-11 to 2019-01 only (C6).
+- All other market-years pass. Days with an absolute return difference above 5% are listed in
+  the run output below.
+
+**C7, AUDJPY:**
+- Against Study 1's cleaned AUDUSD × USDJPY, Fusion AUDJPY correlates 0.994–0.999 in every year,
+  with level differences of 0.01–0.05% (median).
+- HistData AUDJPY matches equally well except 2012 (24 days of data) and 2013 (0.879, caused by
+  the 2013-01-02 jump after the gap).
+- Lead/lag correlations are about 0 in every year, so timing is not the cause.
+- **The fault is missing prices in HistData's AUDJPY, not Fusion.** The earlier 0.84–0.86 came
+  from the close-time test, whose windows (2010-09 to 2014-09) spanned that gap.
+
+**Correlation check to 2024-12-31 (C9)** (report only; it can't change the universe or the caps):
+- JPN225 starts on **2015-07-31** (C3).
+- Mean correlation within the equity cluster is 0.59 (AUDJPY 0.45–0.68 with the indices); metals
+  0.79; energy 0.09.
+- **USDJPY correlates 0.50 with JPN225, 0.56 with AUDJPY, 0.34 on average with the equity cluster
+  and −0.32 with metals.**
+- Effective independent bets: **4.55 of 10** (from 2015-07-31), 4.94 of 9 without JPN225
+  (2013–24), and by sub-period 4.69 / 3.92 / 4.10 / 5.22.
+
+### Run output
+
+```
+### 1. Checks rerun with C2 verification (JPN225 from 2015)
+US500    verified 1 low-tick bars; FAIL years: none
+EUSTX50  verified 0 low-tick bars; FAIL years: 2019 (partial bars >2%)
+HK50     verified 0 low-tick bars; FAIL years: none
+XAUUSD   verified 0 low-tick bars; FAIL years: none
+XAGUSD   verified 1 low-tick bars; FAIL years: none
+USDJPY   verified 0 low-tick bars; FAIL years: none
+AUDJPY   verified 1 low-tick bars; FAIL years: none
+XTIUSD   verified 4 low-tick bars; FAIL years: none
+XNGUSD   verified 0 low-tick bars; FAIL years: none
+JPN225   verified 0 low-tick bars; FAIL years: none
+Low-tick candidates and verification:
+  US500    2014-01-01 indep_M1=1 (yr median 914) full=False diff=0.198 ATR -> stays partial
+  US500    2015-01-01 indep_M1=36 (yr median 1088) full=False diff=0.021 ATR -> stays partial
+  US500    2016-12-26 indep_M1=25 (yr median 1106) full=False diff=0.000 ATR -> stays partial
+  US500    2018-01-01 indep_M1=42 (yr median 1233) full=False diff=0.007 ATR -> stays partial
+  US500    2020-01-20 indep_M1=752 (yr median 1327) full=True diff=0.024 ATR -> VERIFIED
+  US500    2021-03-25 indep_M1=1327 (yr median 1313) full=True diff=0.250 ATR -> stays partial
+  EUSTX50  2012-08-06 indep_M1=nan (yr median 578) full=False diff=nan ATR -> stays partial
+  EUSTX50  2017-10-03 indep_M1=136 (yr median 493) full=False diff=0.001 ATR -> stays partial
+  EUSTX50  2019-10-25 indep_M1=0 (yr median 0) full=False diff=0.023 ATR -> stays partial
+  EUSTX50  2019-10-28 indep_M1=0 (yr median 0) full=False diff=0.093 ATR -> stays partial
+  EUSTX50  2019-11-25 indep_M1=0 (yr median 0) full=False diff=0.404 ATR -> stays partial
+  EUSTX50  2019-11-26 indep_M1=0 (yr median 0) full=False diff=0.005 ATR -> stays partial
+  EUSTX50  2019-11-27 indep_M1=0 (yr median 0) full=False diff=0.100 ATR -> stays partial
+  EUSTX50  2019-11-28 indep_M1=0 (yr median 0) full=False diff=0.177 ATR -> stays partial
+  EUSTX50  2019-11-29 indep_M1=0 (yr median 0) full=False diff=0.241 ATR -> stays partial
+  EUSTX50  2020-01-20 indep_M1=0 (yr median 0) full=False diff=0.151 ATR -> stays partial
+  EUSTX50  2021-03-25 indep_M1=0 (yr median 0) full=False diff=0.032 ATR -> stays partial
+  HK50     2015-01-01 indep_M1=0 (yr median 750) full=False diff=0.187 ATR -> stays partial
+  HK50     2016-12-26 indep_M1=0 (yr median 764) full=False diff=0.009 ATR -> stays partial
+  HK50     2017-01-02 indep_M1=0 (yr median 759) full=False diff=0.241 ATR -> stays partial
+  HK50     2017-12-25 indep_M1=0 (yr median 759) full=False diff=0.056 ATR -> stays partial
+  HK50     2019-09-05 indep_M1=203 (yr median 840) full=False diff=0.363 ATR -> stays partial
+  XAUUSD   2013-12-25 indep_M1=0 (yr median 1389) full=False diff=0.113 ATR -> stays partial
+  XAUUSD   2013-12-26 indep_M1=645 (yr median 1389) full=False diff=0.165 ATR -> stays partial
+  XAGUSD   2012-01-02 indep_M1=0 (yr median 1360) full=False diff=0.286 ATR -> stays partial
+  XAGUSD   2013-01-21 indep_M1=1159 (yr median 1343) full=True diff=0.010 ATR -> VERIFIED
+  XAGUSD   2013-03-29 indep_M1=22 (yr median 1343) full=False diff=0.297 ATR -> stays partial
+  XAGUSD   2013-12-25 indep_M1=0 (yr median 1343) full=False diff=0.148 ATR -> stays partial
+  USDJPY   2014-01-01 indep_M1=1 (yr median 1428) full=False diff=0.020 ATR -> stays partial
+  AUDJPY   2014-01-01 indep_M1=1 (yr median 1439) full=False diff=0.089 ATR -> stays partial
+  AUDJPY   2017-01-02 indep_M1=885 (yr median 1440) full=True diff=0.186 ATR -> VERIFIED
+  XTIUSD   2012-01-02 indep_M1=0 (yr median 1304) full=False diff=0.469 ATR -> stays partial
+  XTIUSD   2012-01-03 indep_M1=1187 (yr median 1304) full=True diff=0.530 ATR -> stays partial
+  XTIUSD   2012-01-04 indep_M1=1238 (yr median 1304) full=True diff=0.035 ATR -> VERIFIED
+  XTIUSD   2012-01-05 indep_M1=1229 (yr median 1304) full=True diff=0.083 ATR -> VERIFIED
+  XTIUSD   2012-01-06 indep_M1=1220 (yr median 1304) full=True diff=0.060 ATR -> VERIFIED
+  XTIUSD   2012-01-09 indep_M1=1254 (yr median 1304) full=True diff=0.035 ATR -> VERIFIED
+### 2. Cross-check: yearly correlation of daily log returns, Fusion vs independent at Fusion's real close
+year      2011   2012   2013   2014   2015   2016   2017   2018   2019   2020   2021   2022   2023   2024
+market                                                                                                   
+AUDJPY   0.998    NaN  0.880  0.997  0.994  0.997  0.992  0.995  0.996  0.998  0.997  0.998  0.995  0.997
+EUSTX50    NaN  0.998  0.986  0.989  0.995  0.990  0.974  0.061    NaN    NaN    NaN    NaN    NaN    NaN
+HK50     0.432  0.648  0.802  0.838  0.866  0.820  0.892  0.883  0.854  0.834  0.940  0.970  0.963  0.985
+JPN225     NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN  0.998  0.992  0.985  0.993  0.988  0.990
+US500    0.977  0.980  0.991  0.995  0.991  0.992  0.986  0.995  0.990  0.991  0.989  0.992  0.966  0.983
+USDJPY   0.995  0.999  0.999  0.999  0.997  0.999  0.998  0.997  0.996  0.996  0.994  0.999  0.997  0.998
+```
+
+### AUDJPY investigation output
+
+```
+Study 1 research D1 columns: ['open', 'high', 'low', 'close', 'n_m1', 'n_filled', 'close_time', 'fx_date'] | last close_time 2024-12-31 22:00:00+00:00
+        f-s    h-s    f-h    f-1    f+1    h-1    h+1  lvl f/s med%  lvl h/s med%  n f  n h
+year                                                                                       
+2010  0.997  1.000  0.997 -0.065 -0.067 -0.063 -0.065         0.014         0.008  260  273
+2011  0.998  1.000  0.998  0.004  0.004  0.004  0.004         0.012         0.008  260  263
+2012  0.999    NaN    NaN  0.034  0.023    NaN    NaN         0.011         0.004  260   24
+2013  0.999  0.879  0.880 -0.015 -0.001 -0.029  0.037         0.013         0.006  259  259
+2014  0.996  0.999  0.996  0.006 -0.003 -0.001 -0.001         0.018         0.005  260  259
+2015  0.998  0.999  0.998  0.072  0.078  0.072  0.077         0.012         0.008  259  260
+2016  0.999  0.999  0.999 -0.028 -0.024 -0.028 -0.019         0.018         0.009  260  260
+2017  0.994  0.999  0.993 -0.003 -0.019 -0.004 -0.005         0.014         0.010  259  259
+2018  0.996  0.999  0.996 -0.011 -0.013 -0.011 -0.016         0.022         0.012  259  260
+2019  0.997  0.999  0.997 -0.062 -0.055 -0.061 -0.055         0.020         0.010  259  260
+2020  0.998  0.999  0.998 -0.043 -0.046 -0.044 -0.041         0.023         0.013  260  261
+2021  0.996  0.997  0.996  0.007  0.016  0.011  0.004         0.036         0.014  260  260
+2022  0.997  0.998  0.998 -0.034 -0.037 -0.040 -0.035         0.050         0.015  259  260
+2023  0.998  0.995  0.995  0.044  0.045  0.038  0.037         0.027         0.015  259  260
+2024  0.998  0.997  0.998  0.006  0.005  0.011  0.014         0.026         0.011  260  261
+largest |fusion - synthetic| daily return gaps: {'2014-01-02': 0.0059, '2010-06-07': 0.0039, '2020-11-30': 0.0037, '2010-05-10': 0.0036, '2010-06-04': 0.0036}
+largest |histdata - synthetic| daily return gaps: {'2013-01-02': 0.0818, '2012-10-01': 0.0301, '2015-02-16': 0.0033, '2015-02-13': 0.0033, '2024-08-06': 0.0031}
+```
+
+### Correlation output
+
+```
+JPN225 C3 start: 2015-07-31
+Correlation of daily log returns, 2013-2024 (pairwise; JPN225 from its start):
+         US500  EUSTX50  HK50  JPN225  AUDJPY  XAUUSD  XAGUSD  XTIUSD  XNGUSD  USDJPY
+US500     1.00     0.80  0.46    0.75    0.53    0.04    0.20    0.29    0.07    0.21
+EUSTX50   0.80     1.00  0.52    0.77    0.53   -0.05    0.14    0.26    0.03    0.31
+HK50      0.46     0.52  1.00    0.46    0.45    0.07    0.20    0.21    0.02    0.12
+JPN225    0.75     0.77  0.46    1.00    0.68   -0.10    0.10    0.26    0.08    0.50
+AUDJPY    0.53     0.53  0.45    0.68    1.00    0.00    0.18    0.27    0.09    0.56
+XAUUSD    0.04    -0.05  0.07   -0.10    0.00    1.00    0.79    0.10    0.00   -0.41
+XAGUSD    0.20     0.14  0.20    0.10    0.18    0.79    1.00    0.19    0.02   -0.24
+XTIUSD    0.29     0.26  0.21    0.26    0.27    0.10    0.19    1.00    0.09    0.10
+XNGUSD    0.07     0.03  0.02    0.08    0.09    0.00    0.02    0.09    1.00    0.04
+USDJPY    0.21     0.31  0.12    0.50    0.56   -0.41   -0.24    0.10    0.04    1.00
+Mean pairwise correlation within / between risk clusters:
+        energy  equity  metals  usdjpy
+energy    0.09    0.16    0.08    0.07
+equity    0.16    0.59    0.08    0.34
+metals    0.08    0.08    0.79   -0.32
+usdjpy    0.07    0.34   -0.32     NaN
+Effective number of independent bets (sum lam)^2/sum lam^2:
+  all 10 markets, common dates from JPN225 start: 4.55 of 10 (2324 days)
+  9 markets without JPN225, 2013-2024: 4.94 of 9 (2982 days)
+  2013-2015: 4.69 of 9 (759 common days)
+  2016-2018: 3.92 of 10 (749 common days)
+  2019-2021: 4.10 of 10 (736 common days)
+  2022-2024: 5.22 of 10 (732 common days)
+```
+
 ## Rerun after R1 (2026-12-24), same thresholds
 
 | Market | After R1 | Remaining cause |
@@ -64,7 +229,7 @@ metals, energy and FX; ECB TARGET for EUSTX50; Hong Kong for HK50) [RAN]:
   for the cross-check.
 
 **XTIUSD April 2020:**
-- 0.476 is the **close-to-close** log move from 2020-04-20 (close 20.931) to 2020-04-21
+- 0.476 is the **close-to-close** absolute log return (not a price; Addendum C8) from 2020-04-20 (close 20.931) to 2020-04-21
   (close 13.009). The low on 2020-04-21 was 7.393.
 - The comparison with EIA contracts 1 and 2 is pending: the EIA files weren't found on this
   machine.
