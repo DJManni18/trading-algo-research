@@ -145,6 +145,158 @@ y
 HistData HKXHKD M1 bars by UTC hour (2012-2020): {0: 11, 1: 97848, 2: 131396, 3: 131788, 4: 763, 5: 129450, 6: 130685, 7: 129564, 8: 48683, 9: 93168, 10: 106279, 11: 105106, 12: 106803, 13: 109478, 14: 111090, 15: 77808, 16: 45386, 17: 56, 18: 16, 19: 16, 20: 19, 21: 15, 22: 9, 23: 14}
 ```
 
+## Addendum E runs (2026-12-24), after commit `292b7fe`
+
+The EIA files `RCLC1d.xls`, `RCLC2d.xls` and `RNGC1d.xls` [USER-RAN download, 2026-12-24] are in
+`data/raw/eia/` (gitignored). They end on 2024-04-05. They confirm contract 1 at −37.63
+(2020-04-20) and 10.01 (04-21), and contract 2 at 11.57 (04-21).
+
+**E2 (cleaning limited to ETXEUR from 2018-12-17):**
+- Restoring the days changes nothing material.
+- All daily cross-checks pass:
+  - US500: 0.966–0.995;
+  - EUSTX50 2012–18: 0.974–0.998;
+  - HK50 2022–24: 0.963–0.985.
+- HK50 D2: (a) is 0.83–0.94 in 2012–2020 (2020 is now 0.888) and still fails; (b) is 0.992.
+
+**E1 (HK50): the stop criteria fired. Stopped as instructed.**
+- No Fusion open or close lies outside its own range.
+- **|Fusion close − HistData last price| > 1 ATR on 8 days:** 2017-06-01, 2019-06-18,
+  2019-08-05, 2019-08-23, and 2020-03-12/16/18/24.
+  - HistData's last price is at about 16:59 UTC, 4–5 hours before Fusion's close (21:00–22:00
+    UTC). The pre-set criterion compares those two times.
+  - The gap goes both ways (e.g. 2020-03-12: Fusion 24,286 vs HistData 22,859; 2020-03-24:
+    22,605 vs 23,172).
+- **|Fusion open − HistData's first price| > 1 ATR on 3 days:**
+  - 2012-05-22 (19,069 vs 18,608);
+  - 2014-02-04 (21,430 vs 22,001; the HistData first price is also its high, a round 22,001.0);
+  - 2020-03-16 (23,388 vs 22,878).
+- The 20 worst misses are in the output below. 13 of them are in Feb–Mar 2020 or Aug 2019.
+
+**E6:** HK50 has no usable test-(a) days in 2011 because Fusion's HK50 starts on 2011-09-26. The
+ATR(100) at the previous close first exists on 2012-02-15. HistData has data for 67 of the 70
+Fusion bars in 2011, so the gap is the ATR warm-up, not missing data.
+
+**E3 (XNGUSD vs EIA Henry Hub contract 1): every checkable year passes.**
+- 5-day correlations 2011–2023 are 0.975–0.997.
+- 195 windows were kept and 506 dropped near expiry.
+- 2009, 2010 and **2024 are unchecked** (fewer than 10 windows; EIA ends 2024-04-05). So
+  XNGUSD's 2024 is unchecked in the test period.
+
+**E4 (WTI April 2020):**
+- Through 2020-04-21, Fusion XTIUSD tracked contract 2 (the June contract): close 20.931 vs
+  20.43 on 04-20, and 13.009 vs 11.57 on 04-21.
+- From 04-22 it tracked contract 1, which is June after May's expiry on 04-21.
+- **Fusion never showed the −37.63 May settlement.** It had rolled before expiry. The 7.393 low
+  on 04-21 is in the June contract and is plausible. Not a bad print.
+
+**E5 (bad-print listing; list only, no repairs):** 7 candidates over 8 × ATR.
+- 6 are confirmed by the independent source: US500 2018-02-05, XAGUSD 2020-03-16, XTIUSD
+  2020-03-09, and XNGUSD 2018-11-14 and 2018-11-15 (×2).
+- **1 is listed as suspected:** the AUDJPY low on 2020-03-09 (−8.4 ATR). The pre-set source
+  (AUDUSD × USDJPY close) moved only −3.6 ATR. For information, outside the rule: HistData
+  AUDJPY M1 shows a low of 64.356 at 01:50 UTC that day, against Fusion's 64.145. It looks
+  genuine (the March 2020 yen surge), but under the rule it stays listed.
+
+### Run output (`runs/run_e.py`)
+
+```
+### E2 cleaning: 10% bar step on all; whole-day removal only ETXEUR from 2018-12-17
+SPXUSD: removed 0 of 4061024 M1 rows (bar step removed 0)
+ETXEUR: removed 22163 of 1294279 M1 rows (bar step removed 0)
+HKXHKD: removed 0 of 2429602 M1 rows (bar step removed 0)
+year      2011   2012   2013   2014   2015   2016   2017   2018  2019   2020   2021   2022   2023   2024
+market                                                                                                  
+EUSTX50    NaN  0.998  0.986  0.989  0.995  0.990  0.974  0.979   NaN    NaN    NaN    NaN    NaN    NaN
+HK50       NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN   NaN    NaN    NaN  0.970  0.963  0.985
+US500    0.977  0.980  0.991  0.995  0.991  0.992  0.987  0.995  0.99  0.991  0.989  0.992  0.966  0.983
+Failing (<0.95): none
+Days |diff|>5%: none
+
+HK50 D2(a) with restored days:
+y      2011      2012      2013      2014     2015      2016      2017      2018      2019      2020      2021
+days    0.0  220.0000  246.0000  248.0000  250.000  249.0000  243.0000  246.0000  244.0000  249.0000  247.0000
+share   NaN    0.8318    0.9146    0.8911    0.916    0.9357    0.8807    0.9146    0.8934    0.8876    0.9919
+HK50 D2(b) with restored days: 0.9924 over 130 blocks
+
+### E1 HK50: 20 worst misses 2011-2021 (excess in ATR beyond Fusion's range)
+       day  fu_open  fu_high  fu_low  fu_close  hd_first  hd_high  hd_low  hd_last hd_last_time  excess
+2020-03-12  24753.0  24804.0 23988.4   24286.4   24656.6  24683.0 22856.9  22858.5        16:43     2.7
+2020-03-16  23387.9  23524.4 22745.9   22749.9   22877.5  23524.9 21572.2  22206.8        16:59     2.6
+2020-03-18  22790.4  23356.9 22251.9   22344.9   22726.8  23359.9 21593.2  21711.8        16:59     1.4
+2020-03-09  24959.5  25207.0 24922.9   25005.9   25147.5  25270.6 24358.4  24847.9        16:59     1.4
+2020-03-13  22434.5  24160.9 22105.9   23552.9   22408.5  24734.3 22103.7  23475.4        16:59     1.3
+2019-08-05  26592.0  26618.0 26054.0   26108.0   26617.4  26636.3 25527.6  25531.6        16:59     1.2
+2020-03-24  22078.9  22760.4 21979.9   22605.4   22491.1  23288.0 22340.6  23171.8        16:59     1.1
+2019-06-18  27280.0  27598.0 27188.0   27504.0   27272.1  28078.7 27186.2  27974.4        16:59     1.1
+2014-02-04  21430.2  21630.5 21369.5   21510.8   22001.0  22001.0 21338.0  21512.0        15:00     1.1
+2020-02-24  27037.5  27132.9 26778.9   26784.9   27049.3  27109.2 26363.1  26535.9        16:59     1.0
+2019-08-23  26000.0  26224.0 25910.0   26162.0   25977.9  26222.3 25490.7  25549.7        16:59     1.0
+2020-03-23  21658.4  22058.9 21336.5   21754.4   21301.1  22523.8 21286.3  21984.0        16:59     1.0
+2020-03-20  21788.4  22690.9 21748.4   22609.9   22101.1  23149.0 22057.0  22491.5        16:59     1.0
+2019-12-12  26786.0  27058.5 26773.0   26985.5   26742.1  27432.6 26742.1  27134.6        16:59     0.9
+2019-08-13  25465.0  25598.0 25232.0   25304.0   25486.9  25982.4 25130.0  25676.3        16:59     0.9
+2020-02-05  26831.3  26871.4 26561.9   26713.9   26792.1  27222.5 26566.6  26971.7        16:59     0.9
+2020-03-06  26338.0  26391.9 26002.9   26078.9   26359.5  26380.8 25657.8  25734.0        16:59     0.8
+2020-01-31  26746.3  26814.9 26298.4   26350.9   26706.4  26794.2 25959.3  26032.4        16:59     0.8
+2019-08-12  25808.0  26076.0 25648.0   25695.0   25809.8  26085.7 25290.0  25392.7        16:59     0.8
+2012-05-18  18942.2  19018.6 18597.5   18707.6   18803.0  18803.0 18250.0  18619.0        08:14     0.8
+Stop criteria: open/close outside own range: 0; |close - HD last| > 1 ATR (2013+ miss days): 8; |open - HD first| > 1 ATR (miss days): 3
+  flagged by close:
+       day  fu_open  hd_first  fu_close  hd_last hd_last_time  atr_prev
+2017-06-01  25651.9   25476.0   25906.0  25604.0        15:44     286.6
+2019-06-18  27280.0   27272.1   27504.0  27974.4        16:59     448.6
+2019-08-05  26592.0   26617.4   26108.0  25531.6        16:59     421.2
+2019-08-23  26000.0   25977.9   26162.0  25549.7        16:59     428.5
+2020-03-12  24753.0   24656.6   24286.4  22858.5        16:43     420.5
+2020-03-16  23387.9   22877.5   22749.9  22206.8        16:59     445.0
+2020-03-18  22790.4   22726.8   22344.9  21711.8        16:59     457.1
+2020-03-24  22078.9   22491.1   22605.4  23171.8        16:59     488.1
+  flagged by open:
+       day  fu_open  hd_first  fu_close  hd_last hd_last_time  atr_prev
+2012-05-22  19068.9   18608.0   18950.9  18663.0        08:14     431.5
+2014-02-04  21430.2   22001.0   21510.8  21512.0        15:00     345.8
+2020-03-16  23387.9   22877.5   22749.9  22206.8        16:59     445.0
+
+### E6 HK50 2011
+Fusion HK50 first bar: 2011-09-26 | bars in 2011: 70 | first bar with ATR(100) at previous close: 2012-02-15
+HistData HKXHKD first M1: 2010-11-15 06:26:00+00:00 | M1 rows in 2011: 73667
+2011 Fusion bars with HistData bars in window: 67 | with both HistData bars and ATR: 0
+
+### E3 XNGUSD vs EIA Henry Hub contract 1: 5-trading-day non-overlapping windows
+common dates 2009-11-11 -> 2024-04-05; windows kept 195, dropped near expiry 506
+year          2009       2010   2011   2012   2013   2014   2015   2016   2017   2018   2019  2020  2021   2022  2023       2024
+windows        1.0        8.0   14.0   14.0   14.0   15.0   14.0   13.0   14.0   15.0   13.0  14.0  14.0   14.0  14.0        4.0
+corr           NaN        NaN  0.995  0.975  0.997  0.983  0.976  0.984  0.989  0.996  0.988  0.98  0.98  0.989  0.99        NaN
+pass     unchecked  unchecked   PASS   PASS   PASS   PASS   PASS   PASS   PASS   PASS   PASS  PASS  PASS   PASS  PASS  unchecked
+
+### E4 XTIUSD 15-30 April 2020 vs EIA contracts 1 and 2 (settle 14:30 NY; Fusion close 17:00 NY)
+              open    high     low   close    CL1    CL2 nearer
+day                                                            
+2020-04-15  26.555  26.869  24.573  25.136  19.87  26.04    CL2
+2020-04-16  25.440  25.922  24.004  24.878  19.87  25.53    CL2
+2020-04-17  25.317  25.871  23.609  24.161  18.27  25.03    CL2
+2020-04-20  24.329  24.545  19.849  20.931 -37.63  20.43    CL2
+2020-04-21  20.872  22.472   7.393  13.009  10.01  11.57    CL2
+2020-04-22  12.343  16.470  10.505  14.627  13.78  20.69    CL1
+2020-04-23  14.866  18.711  13.914  17.248  16.50  21.44    CL1
+2020-04-24  17.388  18.578  16.322  17.648  16.94  21.22    CL1
+2020-04-27  17.694  17.817  13.117  13.945  12.78  18.08    CL1
+2020-04-28  14.073  14.891  11.784  14.296  12.34  17.60    CL1
+2020-04-29  14.391  17.699  13.871  16.550  15.06  19.12    CL1
+2020-04-30  16.816  20.448  16.804  20.121  18.84  21.85    CL1
+
+### E5 bad-print candidates (move > 8 x ATR(100) from previous close), to 2024-12-31
+market        day field  move_ATR  indep_ATR                source             verdict
+ US500 2018-02-05   low      -8.9       -8.9           HistData M1           confirmed
+AUDJPY 2020-03-09   low      -8.4       -3.6 AUDUSD x USDJPY close SUSPECTED BAD PRINT
+XAGUSD 2020-03-16   low      -9.3       -8.0           HistData M1           confirmed
+XTIUSD 2020-03-09   low      -8.2       -5.9            EIA settle           confirmed
+XNGUSD 2018-11-14  high      10.5        9.0            EIA settle           confirmed
+XNGUSD 2018-11-15   low      -9.4       -8.8            EIA settle           confirmed
+XNGUSD 2018-11-15 close      -9.3       -8.8            EIA settle           confirmed
+```
+
 ## Gate review of the Study 2 data code (2026-12-24, gate-reviewer, approved by the user)
 
 **No critical findings.** Code checked and clean:
