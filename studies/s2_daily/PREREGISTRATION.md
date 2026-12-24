@@ -1759,6 +1759,31 @@ and the K2 daily ledger on day d (rollovers) or the fill bar's day (fills).
 
 **M6. 2025–26 roll data:** no purchase. It stays a holdout blocker until Fusion replies.
 
+## Addendum N (2026-12-24): rulings after M5 (benchmark joins, finite costs, reports)
+
+The user's rulings, recorded before anything is changed. The frozen code (`s2-code-freeze-m`,
+hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is produced.
+
+- **N1. EUR benchmark (approved).** EONIA − 0.085 before 2019-10-01, €STR from 2019-10-01 on.
+  Disclosure: the exact match of EONIA − €STR = 0.085 on the 579 common days is by
+  construction, because from 2019-10-01 EONIA was defined as €STR + 0.085. Values before
+  2019-10-01 are an approximation of €STR.
+- **N2. JPY benchmark (approved for this one gap only).** The loader is not changed. The
+  missing days of the 2019 Golden Week gap (2019-04-26 → 2019-05-07) are written into the
+  joined file at the last published rate, each marked as filled, with the reason. The EUR join
+  is done in the file too. If either cannot work without a code change, stop and tell the user.
+- **N3. Finite and sensible costs.** A check outside the hash verifies that every value in the
+  real cost config is finite and within a sensible range (ranges proposed by the builder and
+  approved by the user). It must pass before the user is asked to flip `blind`. The missing
+  test for infinite values (M5 plant #20) is added and marked as a known gap.
+- **N4. The six independent-build questions (M-1..M-6)** are listed with what each version
+  does, whether each could change an official result with real Fusion costs, and a
+  recommendation. Nothing is changed; the user rules before any real cost goes in.
+- **N5. Spread window** completeness as the unblind script applies it is reported, including
+  missed days, partial days and the 2027-01-18 US holiday. Report only.
+- **N6. A one-page form for Fusion's reply:** each of the 11 items, the config field it fills
+  and the format needed.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1802,3 +1827,7 @@ and the K2 daily ledger on day d (rollovers) or the fill bar's day (fills).
   lot / % notional; swaps annual % / points / benchmark + markup; dated rates; dividends by
   ex-date / yield), the index financing rule (historical benchmark ± markup) and the unblind
   script; logger autostart; verification rules. Recorded before any code change.
+- 2026-12-24: Addendum N: rulings after M5 (EUR join approved with disclosure; JPY Golden Week
+  fill in the joined file, loader unchanged; finite/range check outside the hash before the
+  blind flip, plus the infinity test; reports on M-1..M-6, the spread window and a Fusion
+  reply form). Recorded before any change.
