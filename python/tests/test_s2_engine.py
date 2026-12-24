@@ -204,7 +204,8 @@ def test_counts_contain_no_performance_fields() -> None:
     r = go({"A": md(), "B": md("B")})
     allowed = {"mode", "n_trades", "trades_per_market", "trades_by_direction", "exits_by_reason",
                "signals_per_market", "decisions_by_reason", "min_lot_skip_share",
-               "risk_vs_target"}
+               "risk_vs_target", "research_trades_below_min_lot_share",
+               "research_trades_below_min_lot_total"}
     assert set(r.counts) <= allowed
     assert set(r.decisions.columns) == {"market", "signal_time_utc", "direction", "status",
                                         "reason_code"}
@@ -237,3 +238,9 @@ def test_fx_audit_state_does_not_leak_between_runs() -> None:
     fx = fx_const("2014-12-01", 1500)
     go({"A": MarketBars(mk("A"), bars(updown(), start="2019-01-07"), date(2019, 1, 1))}, fx=fx)
     go({"A": md()}, fx=fx)                                 # earlier dates, same object
+
+
+def test_research_mode_reports_share_of_trades_below_min_lot() -> None:
+    r = go({"A": md(cs=100000.0), "B": md("B")}, sizing_equity=5000.0)
+    sh = r.counts["research_trades_below_min_lot_share"]
+    assert sh["A"] == 1.0 and sh["B"] == 0.0

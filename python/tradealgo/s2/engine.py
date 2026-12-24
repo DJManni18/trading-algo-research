@@ -263,9 +263,13 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
     per_lot = stop * spec.contract_size * fx.aud_per(spec.quote_ccy, t)
     check_point_in_time({"fx": fx.last_used}, t)
     lots = risk_per_trade * eq / per_lot
+    finite = math.isfinite(lots)                 # NaN with placeholder costs + MTM equity
+    stepped_lots = math.floor(lots / spec.volume_step + 1e-9) * spec.volume_step if finite \
+        else math.nan
+    below_min = finite and stepped_lots < spec.volume_min - 1e-12
     if mode == "realistic":
-        stepped = math.floor(lots / spec.volume_step + 1e-9) * spec.volume_step
-        if stepped < spec.volume_min - 1e-12:
+        stepped = stepped_lots
+        if below_min:
             min_risk = spec.volume_min * per_lot
             return rec(Status.SKIPPED, ReasonCode.BELOW_MIN_LOT, lots=lots,
                        min_lot=spec.volume_min, min_lot_risk_aud=min_risk,
@@ -280,6 +284,8 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
                        max=cap)
     if mode == "realistic":
         risk_ratio.append((m, risk_frac / risk_per_trade))
+    if mode == "research":                         # G3: would this trade fail the min lot?
+        risk_ratio.append((m, -1.0 if below_min else stepped_lots * per_lot / eq / risk_per_trade))
     pend[m] = {"kind": "enter", "fill_idx": i + 1, "dir": d, "lots": lots, "risk_frac": risk_frac,
                "risk_aud": risk_frac * eq, "stop_dist": stop, "signal_idx": i}
     return rec(Status.EXECUTED, ReasonCode.OK, lots=lots, risk_aud=risk_frac * eq)
@@ -329,7 +335,12 @@ def _counts(tr: pd.DataFrame, dec: pd.DataFrame, risk_ratio, data, mode) -> dict
         sig = dec.groupby("market").size()
         out["min_lot_skip_share"] = {m: round(float(sk.get(m, 0) / sig[m]), 4) if m in sig
                                      else None for m in markets}
-    if risk_ratio:
+    if risk_ratio and mode == "research":
+        rr = pd.DataFrame(risk_ratio, columns=["market", "ratio"])
+        out["research_trades_below_min_lot_share"] = {
+            m: round(float((g["ratio"] < 0).mean()), 4) for m, g in rr.groupby("market")}
+        out["research_trades_below_min_lot_total"] = round(float((rr["ratio"] < 0).mean()), 4)
+    elif risk_ratio:
         rr = pd.DataFrame(risk_ratio, columns=["market", "ratio"])
         out["risk_vs_target"] = {m: {k: round(float(v), 3) for k, v in g["ratio"].describe(
             percentiles=[0.05, 0.5, 0.95]).items() if k in ("count", "min", "5%", "50%", "95%",
