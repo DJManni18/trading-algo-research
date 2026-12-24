@@ -23,9 +23,16 @@ SUB_PERIODS = [("2013-01-01", "2015-12-31"), ("2016-01-01", "2018-12-31"),
 
 # ---- returns and basic metrics ---------------------------------------------------------------
 def daily_equity(equity: pd.Series) -> pd.Series:
-    """Last equity per New York trading date (17:00 NY day boundary = server day)."""
-    idx = (equity.index.tz_convert("America/New_York") + pd.Timedelta(hours=7)).normalize()
-    return equity.groupby(idx.tz_localize(None)).last()
+    """Last equity per trading day (J1). Each point belongs to the trading day ending at the next
+    17:00 New York boundary at or after it: a point at exactly 17:00 NY belongs to the day
+    ending then, 1 ns later to the next. Trading days are Monday to Friday, so a point after
+    Friday 17:00 NY (old-convention 00:00 UTC closes of US500/HK50/XTIUSD/XNGUSD) belongs to
+    Monday, not to a Saturday."""
+    idx = (equity.index.tz_convert("America/New_York") - pd.Timedelta(1, "ns")
+           + pd.Timedelta(hours=7)).normalize().tz_localize(None)
+    wd = idx.day_of_week
+    idx = idx + pd.to_timedelta(np.where(wd == 5, 2, np.where(wd == 6, 1, 0)), unit="D")
+    return equity.groupby(idx).last()
 
 
 def daily_returns(equity: pd.Series) -> pd.Series:

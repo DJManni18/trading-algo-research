@@ -616,3 +616,46 @@ def test_calibration_share_counts_the_last_active_day() -> None:
     for i in e[[0, 2, 3]]:                                       # day e[1] spent in a position
         pol2.pick("A", int(i))
     assert pol2.observed_share()["A"] == pytest.approx(3 / 4)
+
+
+# ---- J1: equity dating -----------------------------------------------------------------------------
+def _ny(s):
+    return pd.Timestamp(s, tz="America/New_York").tz_convert("UTC")
+
+
+def test_close_at_exactly_17_00_new_york_belongs_to_that_trading_day() -> None:
+    t = pd.DatetimeIndex([_ny("2015-01-09 17:00"), _ny("2015-07-10 17:00"),   # Fridays, EST/EDT
+                          _ny("2024-12-31 17:00")])
+    d = v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))
+    assert list(d.index) == [pd.Timestamp("2015-01-09"), pd.Timestamp("2015-07-10"),
+                             pd.Timestamp("2024-12-31")]                        # not Saturday
+
+
+def test_open_just_after_17_00_belongs_to_the_next_trading_day() -> None:
+    t = pd.DatetimeIndex([_ny("2015-01-08 17:00"), _ny("2015-01-08 17:00")
+                          + pd.Timedelta(microseconds=1)])
+    d = v.daily_equity(pd.Series([1.0, 2.0], index=t))
+    assert list(d.index) == [pd.Timestamp("2015-01-08"), pd.Timestamp("2015-01-09")]
+
+
+def test_last_test_day_stays_in_2024_for_sub_periods_and_years() -> None:
+    t = pd.DatetimeIndex([_ny("2022-01-03 17:00"), _ny("2024-12-31 17:00")])
+    eqd = v.daily_equity(pd.Series([1.0, 2.0], index=t))
+    assert v.sub_period_returns(eqd)[3] == pytest.approx(1.0)
+    y = v.yearly_pnl(eqd, 1.0)
+    assert list(y.index) == [2022, 2024] and y[2024] == pytest.approx(1.0)
+
+
+def test_first_test_day_is_not_pulled_into_the_next_year() -> None:
+    t = pd.DatetimeIndex([_ny("2012-12-31 17:00"), _ny("2013-01-02 17:00")])
+    y = v.yearly_pnl(v.daily_equity(pd.Series([1.0, 2.0], index=t)), 1.0)
+    assert list(y.index) == [2012, 2013]
+
+
+def test_point_after_friday_17_00_belongs_to_monday() -> None:
+    t = pd.DatetimeIndex([_ny("2015-01-09 17:00"), _ny("2015-01-09 19:00"),    # old 00:00 UTC
+                          _ny("2015-01-12 17:00")])
+    d = v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))
+    assert list(d.index) == [pd.Timestamp("2015-01-09"), pd.Timestamp("2015-01-12")]
+    assert list(d) == [1.0, 3.0]
+    assert (pd.DatetimeIndex(d.index).day_of_week < 5).all()

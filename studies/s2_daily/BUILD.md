@@ -348,3 +348,30 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
       P&L, and 2012-12-31 into 2013. Not fixed under the stop; it needs a ruling.
     - The test fixtures use atr == breakout and triple_weekday = 5 everywhere, which hides
       parameter mix-ups.
+
+### Addendum J work (2026-12-24)
+- **J1, equity dating: bug confirmed, then fixed.**
+  - **Failing tests first:** 4 tests failed under the old dating.
+  - **Old dating:** every 17:00 NY close was dated the next day. All 3,152–4,867 closes per
+    market were a day out, Friday closes fell on Saturday, and the 2024-12-31 close fell in
+    2025.
+  - **Fix** (`validation.daily_equity`): subtract 1 ns, then apply the 17:00 NY server day, so
+    a point at exactly 17:00 belongs to the day ending then.
+  - **Old-convention 00:00 UTC closes** (19:00/20:00 NY: US500 and HK50 to 2018-03-09,
+    XTIUSD to 2013-04-19, XNGUSD to 2014-05-09) fall after 17:00, so they belong to the next
+    trading day.
+    - Without a further rule, their Friday closes made a Saturday row: 51–52 a year,
+      2013–2018.
+    - Reading of J1: trading days are Monday to Friday, so a point after Friday 17:00 NY
+      belongs to Monday.
+  - **Daily rows per year now:** 259–261 in 2019–2024. In 2013–2018 the Saturday rows are gone.
+  - **Still a day out:** in the old-convention period, those markets' day-d close lands in
+    day d+1's daily return. The account only knew it then. Gold and FX are on their own day.
+  - **Equity points come only from close events.** Open fills (FX Monday opens at exactly
+    17:00 NY Sunday) change cash but record no point.
+  - **Other date uses:** daily Sharpe, the bootstrap, sub-periods, best year, drawdown and the
+    log-equity R² all use `daily_equity`. Day count and years are fixed parameters (K = 252,
+    years = 12). The sealed equity keeps raw UTC timestamps. The holdout guard filters bars by
+    trading date (< 2025-01-01) and was never affected.
+  - **Study 1** has its own `tradealgo/backtest/metrics.daily_equity`, which already subtracts
+    1 ns. It does not share this code and was not changed.
