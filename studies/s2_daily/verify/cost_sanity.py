@@ -1,0 +1,147 @@
+"""Addendum N3: finite-and-sensible check of the REAL Study 2 cost config (outside the hash).
+
+Must pass before the user is asked to flip ``blind``. It runs on top of the frozen loader:
+1. every number in the raw YAML is finite (independent of the loader's own scan);
+2. the frozen loader (``load_costs``) accepts the file;
+3. every loaded value lies in the ranges below.
+
+The RANGES are the builder's PROPOSAL (Addendum N3), not yet approved by the user. They are
+wide on purpose: they catch unit and typing errors (a % typed as a fraction, points typed as a
+price, a sign flip, a missing decimal point), not ordinary broker terms. Price-relative checks
+use a reference price per market: the last real close on or before 2024-12-31 (pre-holdout).
+
+Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/verify/cost_sanity.py
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from tradealgo.s2.cost_config import load_costs
+from tradealgo.s2.costs import Costs
+
+# ---- PROPOSED ranges (Addendum N3; awaiting the user's approval) ---------------------------
+RANGES: dict[str, tuple[float, float]] = {
+    "slippage_spreads": (0.5, 3.0),               # B2 fixes 1.0
+    "spread_frac_of_price": (0.0, 0.005),         # p90 spread x point / price, > 0
+    "commission_per_lot_rt_aud": (0.0, 50.0),     # A$ per lot, round turn equivalent
+    "commission_pct_rt": (0.0, 0.001),            # fraction of notional, round turn
+    "swap_annual": (-0.25, 0.10),                 # annual_pct values, or points as annual rate
+    "markup_annual": (0.0, 0.10),                 # all markups, as annual fractions
+    "benchmark_fixing": (-0.01, 0.10),            # annual fractions (-1 % .. 10 %)
+    "dividend_yield": (0.0, 0.08),
+    "dividend_amount_frac": (0.0, 0.03),          # one ex-date amount / price, > 0
+    "dividend_share": (0.0, 1.5),
+}
+
+
+def nonfinite(node: Any, path: str = "") -> list[str]:
+    """Every int/float anywhere in the raw YAML must be finite (bools and dates skipped)."""
+    out: list[str] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            out += nonfinite(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += nonfinite(v, f"{path}[{i}]")
+    elif isinstance(node, float) and not math.isfinite(node):
+        out.append(f"{path}: non-finite {node}")
+    return out
+
+
+def _in(name: str, v: float, what: str, out: list[str], open_low: bool = False) -> None:
+    lo, hi = RANGES[name]
+    bad = not math.isfinite(v) or v > hi or (v <= lo if open_low else v < lo)
+    if bad:
+        side = "(" if open_low else "["
+        out.append(f"{what} = {v:.6g} outside {side}{lo}, {hi}] ({name})")
+
+
+def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> list[str]:
+    """Range problems in a loaded cost model (empty = pass)."""
+    out: list[str] = []
+    _in("slippage_spreads", c.slippage_spreads, "slippage_spreads", out)
+    for m in c.spread_points:
+        px, pt = ref_price[m], point[m]
+        _in("spread_frac_of_price", c.spread_points[m] * pt / px, f"{m} spread", out, True)
+        cm = c.commission.get(m)
+        if cm is not None:
+            rt = cm.value * (2.0 if cm.per == "side" else 1.0)
+            name = "commission_per_lot_rt_aud" if cm.kind == "per_lot" else "commission_pct_rt"
+            _in(name, rt, f"{m} commission ({cm.kind}, round turn)", out)
+        f = c.financing.get(m)
+        if f is not None:
+            if f.kind in ("annual_pct", "points"):
+                conv = 1.0 if f.kind == "annual_pct" else pt * 365.0 / px
+                for side, t in (("long", f.long), ("short", f.short)):
+                    for d, v in t:
+                        _in("swap_annual", v * conv, f"{m} {side} swap from {d}", out)
+                for side, v in (("long", f.markup_long), ("short", f.markup_short)):
+                    _in("markup_annual", v * conv, f"{m} markup {side}", out)
+            else:
+                for side, t in (("long", f.m_long), ("short", f.m_short)):
+                    for d, v in t:
+                        _in("markup_annual", v, f"{m} markup {side} from {d}", out)
+        dv = c.dividends.get(m)
+        if dv is not None and dv.kind != "none":
+            _in("dividend_share", dv.share_long, f"{m} dividend share_long", out)
+            _in("dividend_share", dv.share_short, f"{m} dividend share_short", out)
+            for d, a in dv.events:
+                _in("dividend_amount_frac", a / px, f"{m} dividend {d}", out, True)
+            for d, y in dv.yield_table:
+                _in("dividend_yield", y, f"{m} dividend yield from {d}", out)
+    for ccy, t in c.benchmarks.items():
+        lo, hi = RANGES["benchmark_fixing"]
+        bad = [(d, v) for d, v in t if not (lo <= v <= hi)]
+        if bad:
+            out.append(f"benchmark {ccy}: {len(bad)} fixing(s) outside [{lo}, {hi}], first "
+                       f"{bad[0][0]} = {bad[0][1]:.6g}")
+    return out
+
+
+def check(path: Path, markets: list[str], *, points: dict[str, float],
+          ref_price: dict[str, float], spreads_p90: dict[str, float] | None = None,
+          root: Path | None = None) -> list[str]:
+    """All problems (empty list = PASS)."""
+    if not path.exists():
+        return [f"{path}: no cost config yet"]
+    probs = nonfinite(yaml.safe_load(path.read_text("utf-8")))
+    try:
+        c = load_costs(path, markets, points=points, spreads_p90=spreads_p90, root=root)
+    except Exception as e:
+        return [*probs, f"frozen loader refused: {e}"]
+    return probs + ranges(c, ref_price, points)
+
+
+def main() -> int:
+    from tradealgo.config import REPO_ROOT, load_base
+    from tradealgo.s2.load import market_bars
+    from tradealgo.s2.specs import load_markets, load_strategy
+    from tradealgo.s2.spreads import logger_p90
+    from tradealgo.studies import load_study
+
+    cfg = load_study("s2")
+    markets, _, _ = load_markets(cfg.symbols)
+    pts = {m: s.point for m, s in markets.items()}
+    bars = market_bars(cfg, load_strategy(), markets)
+    ref = {m: float(md.bars["close"].iloc[-1]) for m, md in bars.items()}   # real, <= 2024
+    spread_dir = load_base().paths.resolve().data_dir / "spreads" / "fusion" / "s2"
+    try:
+        p90 = logger_p90(spread_dir, dict(cfg.symbols), pts,
+                         {m: s.open_hour_ny for m, s in markets.items()})
+    except Exception as e:
+        p90 = None
+        print(f"logger p90 not available yet: {e}")
+    probs = check(REPO_ROOT / "config" / "studies" / "s2" / "costs.yaml", list(markets),
+                  points=pts, ref_price=ref, spreads_p90=p90, root=REPO_ROOT)
+    print("PASS" if not probs else "FAIL:\n- " + "\n- ".join(probs))
+    return 0 if not probs else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

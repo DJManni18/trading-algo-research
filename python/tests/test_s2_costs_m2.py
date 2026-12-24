@@ -3,6 +3,7 @@ SYNTHETIC prices and FAKE cost values only."""
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -330,3 +331,36 @@ def test_spread_window_completeness(tmp_path) -> None:
     (tmp_path / "2027-01-14.csv").unlink()
     ok, why = window_complete(tmp_path, now=datetime(2027, 2, 2, tzinfo=UTC))
     assert not ok and "2027-01-14" in why[0]
+
+
+# ---- Addendum N3 ------------------------------------------------------------------------------
+@pytest.mark.parametrize("where", ["commission", "table", "markup", "current", "share"])
+@pytest.mark.parametrize("value", [math.inf, -math.inf])
+def test_loader_rejects_infinite_values(tmp_path, where, value) -> None:
+    """KNOWN GAP (M5 plant #20): until Addendum N no test fed an infinite value, so a loader
+    that rejected only NaN passed every test. The frozen loader itself rejects +/-inf (its
+    ``_scan`` uses math.isfinite); this test pins that."""
+    cfg = good_cfg()
+    a, b = cfg["markets"]["A"], cfg["markets"]["B"]
+    if where == "commission":
+        a["commission"]["value"] = value
+    elif where == "table":
+        b["financing"]["long"][1][1] = value
+    elif where == "markup":
+        b["financing"]["markup_short"] = value
+    elif where == "current":
+        cfg["current_benchmark"]["USD"]["value"] = value
+    else:
+        a["dividends"]["share_short"] = value
+    with pytest.raises(CostConfigError, match="non-finite"):
+        load(tmp_path, cfg)
+
+
+def test_benchmark_file_rejects_infinite_rate(tmp_path) -> None:
+    """KNOWN GAP (M5 plant #20), benchmark files: an 'inf' fixing is refused."""
+    bench_csv(tmp_path / "x.csv")
+    df = pd.read_csv(tmp_path / "x.csv")
+    df.loc[100, "rate_pct"] = math.inf
+    df.to_csv(tmp_path / "x.csv", index=False)
+    with pytest.raises(CostConfigError, match="non-numeric"):
+        load_benchmark(tmp_path / "x.csv", "USD")
