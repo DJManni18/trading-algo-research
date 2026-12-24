@@ -99,7 +99,7 @@ Full brief: `docs/PROJECT_BRIEF.md` (phase-by-phase requirements live there).
 - `docs/PHASE3_GATE.md` — engine as built, verification evidence, blindness rule
 - `docs/NEWS_DATA.md` — Phase 4 decisions, core event list, historical calendar coverage
 - `docs/PHASE4_GATE.md` — news filter/costs as built, blind blocked-signal and cost figures
-- `studies/README.md` — study index; Study 2 (daily diversified) pre-registration FROZEN 2026-12-19, data phase awaits user go
+- `studies/README.md` — study index; Study 2 (daily diversified) pre-registration FROZEN 2026-12-19 (Addenda A–F); data gate closed 2026-12-24, blind build awaits user go
 - Study 3 (`studies/s3_topstep/`, gitignored): PARKED until Study 2 has a verdict and the user starts it; stored brief, don't act on it
 - `docs/GO_NO_GO.md` — Phase 5 verdict: **NO-GO** (2026-12-19); lessons, future study, infrastructure
 - `docs/PROPOSAL_H1H2_PORTFOLIO.md` — H1+H2 portfolio test, drafted and not pursued

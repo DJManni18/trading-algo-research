@@ -145,6 +145,159 @@ y
 HistData HKXHKD M1 bars by UTC hour (2012-2020): {0: 11, 1: 97848, 2: 131396, 3: 131788, 4: 763, 5: 129450, 6: 130685, 7: 129564, 8: 48683, 9: 93168, 10: 106279, 11: 105106, 12: 106803, 13: 109478, 14: 111090, 15: 77808, 16: 45386, 17: 56, 18: 16, 19: 16, 20: 19, 21: 15, 22: 9, 23: 14}
 ```
 
+## Addendum F runs (2026-12-24), after commit `b26ea34`
+
+**Source:** official Hang Seng and Nikkei 225 daily OHLC, from the CRAN R package `quarks` 1.1.6
+(datasets `HSI` and `NIK225`, originally from Yahoo Finance) [USER-RAN rule; downloaded
+2026-12-24 from cran.r-project.org; stored under `data/raw/hsi_quarks/`]. This is a **secondary
+source**. It ends on 2023-12-29. It matches the two closes the user quoted (24,309.07 on
+2020-03-12 and 22,663.49 on 2020-03-24). The official STOXX and Hang Seng Indexes sites offer no
+free daily history.
+
+**F1(a): 0 of 11 misses. HK50 is cleared for the data gate.** Every flagged Fusion price lies
+inside the official high–low range ± 0.25 × ATR. The user had seen 2020-03-12 and 2020-03-24
+before setting the rule. The test (a) failure and the E1 condition stay on record.
+
+**F1(b): Fusion HK50 hours.**
+- The signed median gap to the official close is near 0 in every year (−0.05 to +0.05 ATR).
+- The absolute median is about 0.2 ATR, except 2019 at 0.08. The level gap includes the
+  futures-versus-index basis.
+- The cleaner test is the correlation of daily returns with the official close: same day
+  against next day.
+  - **2019-06 to 2020-02: 0.98–1.00 every month.** Fusion's close is the Hong Kong day-session
+    close.
+  - All other periods: about 0.55–0.85 (next day about 0.0–0.5). Fusion's close comes after the
+    Hong Kong session.
+- The switches are gradual. The match begins in late May / early June 2019 and breaks down
+  through March 2020 (the last close-matching days are about 2020-03-19 to 03-24).
+
+**F1(c): the hypothesis holds only for 2019-06 to about 2020-03.**
+- **Correction to E1 above:** the reading "the flagged closes are a 4–5 hour timing gap" was
+  wrong for the 2019–2020 days. In that period Fusion's HK50 close was the Hong Kong day close.
+  It did not include the US session (e.g. the roughly 9% US moves on 2020-03-12 and 03-24 are
+  missing from Fusion's closes).
+- **Disclosure:** from about 2019-06 to 2020-03, HK50 closes are **earlier prices** (about 08:00
+  UTC) than their assumed close (17:00 NY). Before that, the closes lie between the Hong Kong
+  session and the next one, as assumed.
+- **No lookahead:**
+  - A close that is earlier than assumed means the decision at the assumed close uses older
+    information, never newer. The fill is at the next bar's open.
+  - For the old-close period (bars to 2018-03-09), Fusion's close D is nearer HistData's next
+    session **open** than its next session **close** on 67–80% of days in every year
+    (2011: 67%), so the bars don't contain the next Hong Kong session.
+  - The high next-day correlation in 2011 reflects US overnight moves.
+- **JPN225** (HistData, built at 17:00 NY) vs the official Nikkei close: median |gap|
+  0.24–0.35 ATR every year 2015–23, consistent with a late close as built. No sign of an early
+  close. (Fusion JPN225 D1 in 2019: 0.15; not a price source.)
+- **EUSTX50:** Fusion's close matches HistData at 17:00 NY better than at the 17:30 Frankfurt
+  cash close every year 2013–18 (0.05–0.21 vs 0.19–0.31 ATR; 2012 equal). It closes as
+  assumed.
+
+**F2:** the AUDJPY 2020-03-09 bar is kept with no repair. It stays listed as suspected, with the
+HistData low of 64.356 (01:50 UTC) as supporting evidence.
+
+**F4: contract rolls (XTIUSD, XNGUSD). Proposed rule, not adopted.**
+- **Pre-registration:**
+  - §3 requires a roll check before any backtest ("test for clustering of jumps on roll days");
+    it has **not** been run.
+  - The data-pipeline row says a roll jump must not become a fake return.
+  - Nothing says how a jump would be handled.
+- **Fusion question:** pending item 5 asks how the roll is applied (price adjustment, cash
+  adjustment or swap), and on which dates. Item 7 asks how the pre-2020 history was rolled.
+- **What the EIA files allow:**
+  - **Oil:** contracts 1 and 2 give each day which contract Fusion's close is nearer (as in E4).
+    A switch marks a roll date, and CL2 − CL1 on that day is the roll gap Fusion would show if
+    unadjusted.
+  - **Gas:** contract 1 only. A roll shows as Fusion's gap to CL1 collapsing at expiry, which
+    gives an approximate roll date but not the gap size. EIA publishes Henry Hub contracts
+    2–4 (`RNGC2d.xls` …) [UNVERIFIED]; with contract 2, gas can be tested like oil.
+- **Proposed rule:**
+  1. **Roll days:** the days on which Fusion switches contract (oil from CL1/CL2; gas once
+     contract 2 is supplied).
+  2. **Roll residual** on each roll day: Fusion's return minus the return of the contract it
+     holds after the switch, in ATR(100).
+  3. **Pass** if the median |residual| on roll days is ≤ 0.25 ATR **and** ≤ 2 × the median on
+     other days. The comparison accounts for the 14:30 vs 17:00 timing difference.
+  4. **If it fails,** the backtest must not trade on roll jumps: signals use a series
+     back-adjusted by the roll gap, and P&L uses Fusion's prices plus the roll adjustment Fusion
+     applies to positions, per its answer to item 5.
+  5. Settle before unblinding.
+
+### Run output (`runs/run_f.py`)
+
+```
+### F1(a) 11 flagged HK50 prices vs official Hang Seng range +- 0.25 x ATR(100) (source: CRAN quarks 1.1.6 HSI, from Yahoo Finance)
+       day field  fusion  off_low  off_high  off_same_field result
+2017-06-01 close 25906.0  25614.6   25834.8         25809.2 inside
+2019-06-18 close 27504.0  27201.0   27584.1         27498.8 inside
+2019-08-05 close 26108.0  26086.9   26502.6         26151.3 inside
+2019-08-23 close 26162.0  25940.4   26241.2         26179.3 inside
+2020-03-12 close 24286.4  24117.9   24657.7         24309.1 inside
+2020-03-16 close 22749.9  22842.2   23631.5         23063.6 inside
+2020-03-18 close 22344.9  22167.4   23425.0         22291.8 inside
+2020-03-24 close 22605.4  22383.2   22753.0         22663.5 inside
+2012-05-22  open 19068.9  19002.6   19182.7         19061.4 inside
+2014-02-04  open 21430.2  21388.6   21609.6         21561.7 inside
+2020-03-16  open 23387.9  22842.2   23631.5         23317.8 inside
+misses: 0
+
+### F1(b) Fusion close - official close, in ATR (median per year), and lag check
+        n  med_signed  med_abs  share_within_0p1
+y                                               
+2011   66         NaN      NaN             0.000
+2012  246      -0.023    0.204             0.248
+2013  244       0.004    0.239             0.238
+2014  247      -0.011    0.178             0.312
+2015  247      -0.016    0.210             0.251
+2016  245      -0.018    0.211             0.233
+2017  246       0.052    0.198             0.276
+2018  246      -0.018    0.259             0.183
+2019  246      -0.033    0.077             0.589
+2020  248      -0.050    0.166             0.302
+2021  247      -0.023    0.181             0.304
+2022  246      -0.031    0.256             0.240
+2023  243      -0.002    0.234             0.280
+median |gap| by quarter: 2011Q3:nan 2011Q4:nan 2012Q1:0.19 2012Q2:0.28 2012Q3:0.13 2012Q4:0.2 2013Q1:0.21 2013Q2:0.26 2013Q3:0.22 2013Q4:0.25 2014Q1:0.2 2014Q2:0.14 2014Q3:0.16 2014Q4:0.24 2015Q1:0.2 2015Q2:0.19 2015Q3:0.22 2015Q4:0.23 2016Q1:0.26 2016Q2:0.25 2016Q3:0.18 2016Q4:0.19 2017Q1:0.16 2017Q2:0.14 2017Q3:0.23 2017Q4:0.26 2018Q1:0.42 2018Q2:0.24 2018Q3:0.24 2018Q4:0.23 2019Q1:0.19 2019Q2:0.1 2019Q3:0.05 2019Q4:0.07 2020Q1:0.12 2020Q2:0.26 2020Q3:0.17 2020Q4:0.14 2021Q1:0.2 2021Q2:0.14 2021Q3:0.17 2021Q4:0.24 2022Q1:0.31 2022Q2:0.25 2022Q3:0.18 2022Q4:0.27 2023Q1:0.25 2023Q2:0.19 2023Q3:0.25 2023Q4:0.2
+
+### F1(c) EUSTX50 and JPN225: does the bar close at the assumed time?
+JPN225 (HistData-built 17:00 NY) vs official Nikkei close, median |gap| ATR by year: {2015: 0.32, 2016: 0.26, 2017: 0.27, 2018: 0.29, 2019: 0.24, 2020: 0.25, 2021: 0.26, 2022: 0.35, 2023: 0.31}
+JPN225_FUSION (Fusion D1) vs official Nikkei close, median |gap| ATR by year: {2019: 0.15, 2020: 0.26, 2021: 0.26, 2022: 0.35, 2023: 0.31}
+EUSTX50 Fusion close vs HistData at 17:00 NY / at 17:30 Frankfurt, median |gap| ATR by year:
+y       2012   2013   2014   2015   2016   2017   2018
+g17    0.123  0.051  0.059  0.050  0.104  0.198  0.212
+gcash  0.123  0.189  0.222  0.208  0.194  0.255  0.309
+
+### F1(b) hours test: correlation of Fusion HK50 daily returns with official Hang Seng returns, same day vs next day
+y                   2011   2012   2013   2014   2015   2016   2017   2018   2019   2020   2021   2022   2023
+same_day           0.374  0.643  0.653  0.690  0.766  0.606  0.707  0.642  0.902  0.756  0.758  0.708  0.677
+official_next_day  0.635  0.267  0.349  0.225  0.305  0.342  0.267  0.231  0.137  0.096  0.148  0.350  0.319
+same-day corr by half-year: 2011H2:0.37 2012H1:0.66 2012H2:0.62 2013H1:0.62 2013H2:0.68 2014H1:0.68 2014H2:0.70 2015H1:0.79 2015H2:0.75 2016H1:0.61 2016H2:0.59 2017H1:0.69 2017H2:0.72 2018H1:0.56 2018H2:0.72 2019H1:0.81 2019H2:0.99 2020H1:0.76 2020H2:0.75 2021H1:0.76 2021H2:0.75 2022H1:0.72 2022H2:0.69 2023H1:0.71 2023H2:0.64
+
+### F1(c) lookahead test, old-close period (bars to 2018-03-09): Fusion close D vs HistData D+1 session open (~01:30 UTC) and close (~08:00 UTC)
+y         2011   2012   2013   2014   2015   2016   2017   2018
+to_open    NaN  0.178  0.180  0.163  0.116  0.111  0.146  0.186
+to_close   NaN  0.292  0.301  0.338  0.384  0.315  0.357  0.572
+share of days closer to next open than next close: {2011: 0.0, 2012: 0.564, 2013: 0.643, 2014: 0.686, 2015: 0.762, 2016: 0.803, 2017: 0.772, 2018: 0.8}
+same test in %, median by year:
+y              2011   2012   2013   2014   2015   2016   2017   2018
+to_open_pct   0.424  0.329  0.290  0.236  0.215  0.217  0.172  0.220
+to_close_pct  0.899  0.578  0.488  0.488  0.701  0.667  0.408  0.734
+2011 share closer to next open: 0.671
+
+### F1(b) monthly same-day / next-day correlation, 2018-07 .. 2021-06
+      2018-07  2018-08  2018-09  2018-10  2018-11  2018-12  2019-01  2019-02  2019-03  2019-04  2019-05  2019-06  2019-07  2019-08  2019-09  2019-10  2019-11  2019-12  2020-01  2020-02  2020-03  2020-04  2020-05  2020-06  2020-07  2020-08  2020-09  2020-10  2020-11  2020-12  2021-01  2021-02  2021-03  2021-04  2021-05  2021-06
+same     0.79     0.77     0.75     0.75     0.53     0.82     0.84     0.65     0.60     0.83     0.76     1.00     0.99     0.98     0.99     0.98     0.99     0.99     0.99     0.98     0.75     0.71     0.70     0.62     0.78     0.87     0.61     0.72     0.67     0.75     0.69     0.81     0.84     0.79     0.59     0.76
+next     0.33     0.47     0.39    -0.06     0.25     0.18     0.03    -0.02     0.67    -0.10    -0.53     0.19    -0.06     0.39    -0.08    -0.09     0.15    -0.05    -0.01    -0.02    -0.06     0.12     0.32     0.10     0.01     0.21     0.19     0.01     0.19     0.33     0.04    -0.06    -0.28    -0.11     0.38     0.22
+
+### F1(b) switch dates: rolling 10-day median |Fusion close / official close - 1| (%), 2019-04 .. 2020-05
+day      2019-05-15  2019-05-16  2019-05-17  2019-05-20  2019-05-21  2019-05-22  2019-05-23  2019-05-24  2019-05-27  2019-05-28  2019-05-29  2019-05-30  2019-05-31  2019-06-03  2019-06-04  2019-06-05  2019-06-06  2019-06-10  2019-06-11  2019-06-12  2019-06-13  2019-06-14  2019-06-17  2019-06-18  2019-06-19  2019-06-20
+gap_pct       0.218       0.671       0.060       0.555       0.053       0.270       0.186       0.301       0.186       0.058       0.083       0.077       0.190       0.252       0.129       0.069       0.034       0.013       0.124       0.166       0.160       0.054       0.036       0.019       0.043       0.027
+roll10        0.308       0.245       0.219       0.245       0.219       0.202       0.186       0.135       0.186       0.186       0.186       0.158       0.106       0.080       0.080       0.103       0.126       0.126       0.096       0.061       0.049       0.040       0.049       0.049       0.045       0.043
+day      2020-02-20  2020-02-21  2020-02-24  2020-02-25  2020-02-26  2020-02-27  2020-02-28  2020-03-02  2020-03-03  2020-03-04  2020-03-05  2020-03-06  2020-03-09  2020-03-10  2020-03-11  2020-03-12  2020-03-13  2020-03-16  2020-03-17  2020-03-18  2020-03-19  2020-03-20  2020-03-23  2020-03-24  2020-03-25  2020-03-26  2020-03-27  2020-03-30  2020-03-31  2020-04-01  2020-04-02  2020-04-03  2020-04-06  2020-04-07  2020-04-08  2020-04-09
+gap_pct       0.226       0.214       0.134       0.141       0.024        0.35       0.362       0.073       0.007       0.159       0.299       0.259       0.138       0.189       0.504       0.093       1.997       1.360       0.515       0.238       0.010       0.856       0.269       0.256       0.384       3.651       3.046       1.430       0.903       2.750       0.349       0.808       1.088       1.191       0.634       0.016
+roll10        0.090       0.094       0.137       0.137       0.137        0.15       0.150       0.150       0.150       0.174       0.224       0.174       0.174       0.224       0.279       0.279       0.249       0.371       0.386       0.386       0.326       0.449       0.449       0.449       0.620       0.879       0.879       0.855       0.995       1.139       1.139       0.995       0.855       0.855       0.754       0.667
+```
+
 ## Addendum E runs (2026-12-24), after commit `292b7fe`
 
 The EIA files `RCLC1d.xls`, `RCLC2d.xls` and `RNGC1d.xls` [USER-RAN download, 2026-12-24] are in
@@ -190,8 +343,9 @@ Fusion bars in 2011, so the gap is the ATR warm-up, not missing data.
 - **Fusion never showed the −37.63 May settlement.** It had rolled before expiry. The 7.393 low
   on 04-21 is in the June contract and is plausible. Not a bad print.
 
-**E5 (bad-print listing; list only, no repairs):** 7 candidates over 8 × ATR.
-- 6 are confirmed by the independent source: US500 2018-02-05, XAGUSD 2020-03-16, XTIUSD
+**E5 (bad-print listing; list only, no repairs):** 7 rows over 8 × ATR, covering **6 market-days**
+(corrected under F3: XNGUSD 2018-11-15 appears twice, as its low and its close).
+- **5 market-days (6 rows)** are confirmed by the independent source: US500 2018-02-05, XAGUSD 2020-03-16, XTIUSD
   2020-03-09, and XNGUSD 2018-11-14 and 2018-11-15 (×2).
 - **1 is listed as suspected:** the AUDJPY low on 2020-03-09 (−8.4 ATR). The pre-set source
   (AUDUSD × USDJPY close) moved only −3.6 ATR. For information, outside the rule: HistData
