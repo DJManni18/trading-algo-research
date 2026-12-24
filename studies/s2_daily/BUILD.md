@@ -388,7 +388,7 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
   - Early version 17 business days before expiry, late version the business day before
     expiry. Each removes that day's whole C2 − C1. Code: `eia_rolls.stress_removals`;
     config: `rolls.yaml` `oil_stress`.
-  - **May 2020:** the late version falls on 2020-04-14 and removes 3.27 ATR. The −37.63 print
+  - **May 2020:** the late version falls on 2020-04-08 (Addendum L1; was 2020-04-14) and removes that day's whole C2 − C1 gap, US$5.08 (30.17 − 25.09) [RAN]. The −37.63 print
     never enters.
   - **Disclosed (corrected under K4):** EIA shows Fusion's close nearer the June contract
     on 2020-04-01 and from 2020-04-03 onward, not "from 04-08" as first written.

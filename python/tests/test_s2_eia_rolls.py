@@ -383,7 +383,7 @@ def test_rolls_config_may_2020_late_day() -> None:
     from tradealgo.s2.rolls import load_params
     o = load_params()["eia"]["oil_stress"]
     assert (o["early_bd"], o["late_bd"]) == (17, 1)
-    assert o["late_override"] == {"2020-04-21": "2020-04-14"}
+    assert o["late_override"] == {"2020-04-21": "2020-04-08"}   # Addendum L1
 
 
 def test_frame_keeps_fusion_days_missing_from_both_eia_series() -> None:
