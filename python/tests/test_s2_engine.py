@@ -465,3 +465,42 @@ def test_market_ending_early_closes_there_and_frees_cap_room() -> None:
     capped_after = r.decisions[(r.decisions.market == "A") & (r.decisions.reason_code
                                                              == "CLUSTER_CAP")]
     assert all(pd.Timestamp(x) < e.bars.close_utc[24] for x in capped_after.signal_time_utc)
+
+
+# ---- third (fresh) blind round: tests for its misses (I5) ----------------------------------------
+def test_exact_instant_tie_close_is_processed_before_the_open() -> None:
+    """A's close is at exactly the instant Z's exit fills at Z's session open. Closes come
+    first (H1), so A's decision at that instant still sees the cap full."""
+    from tradealgo.s2.engine import open_times
+    from tradealgo.s2.timing import session_open_utc
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    z = updown(30, 15)
+    k = int(trades_of(go({"Z": md("Z", closes=z)}, caps=caps)).iloc[0].exit_idx)
+    z = z[:k] + [z[k - 1] + 0.5 * j for j in range(1, len(z) - k + 1)]   # no re-entry
+    bz = bars(z)
+    zo = open_times(list(bz.close_utc), list(session_open_utc(bz["day"], [18])))
+    a = [100.0] * (k - 1) + [100.0 + 5 * j for j in range(1, len(z) - k + 2)]
+    ba = bars(a)
+    cu = [*zo[1:], zo[-1] + pd.Timedelta(days=1)]                 # A close j = Z open j+1
+    ba["close_utc"] = pd.Series(cu)
+    first = date(2015, 1, 1)
+    r = go({"A": MarketBars(mk("A"), ba, first), "Z": MarketBars(mk("Z"), bz, first)},
+           caps=caps, priority=["A", "Z"])
+    da = r.decisions[r.decisions.market == "A"].reset_index(drop=True)
+    assert da.signal_time_utc[0] == zo[k]                               # exact tie
+    assert da.reason_code[0] == "CLUSTER_CAP" and da.reason_code[1] == "OK"
+
+
+def test_mark_to_market_never_uses_a_later_fx_rate() -> None:
+    """The open-position value at close k uses the rate known at k, not a later one: AUDUSD
+    halves only on the very last bar; equity before then must not see it."""
+    b = bars(updown())
+    s = fx_series()
+    t_last = b.close_utc.iloc[-1]
+    s["AUDUSD"] = s["AUDUSD"].where(s["AUDUSD"].index < t_last, 0.25)
+    r = go({"A": md()}, fx=PointInTimeFX(s), sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"].iloc[0]
+    k = 16
+    assert pay["equity"][b.close_utc[k]] == pytest.approx(
+        5000.0 + (b.close[k] - t.entry_px) * t.lots * 2.0)

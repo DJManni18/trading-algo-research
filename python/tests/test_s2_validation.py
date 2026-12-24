@@ -453,3 +453,55 @@ def test_period_counts_uses_the_four_3_year_periods() -> None:
     d = pd.Series(pd.to_datetime(["2013-01-02", "2015-12-31", "2016-01-04", "2021-06-01",
                                   "2024-12-31", "2012-12-31"]))
     assert period_counts(d) == {"2013-2015": 2, "2016-2018": 1, "2019-2021": 1, "2022-2024": 1}
+
+
+# ---- third (fresh) blind round: tests for its misses (I5) ----------------------------------------
+def test_daily_equity_day_boundary_is_17_00_new_york() -> None:
+    t = pd.DatetimeIndex(["2015-01-05 21:30", "2015-01-05 22:30"], tz="UTC")  # 16:30 / 17:30 NY
+    d = v.daily_equity(pd.Series([1.0, 2.0], index=t))
+    assert list(d.index) == [pd.Timestamp("2015-01-05"), pd.Timestamp("2015-01-06")]
+
+
+def test_market_with_zero_expectancy_is_not_positive() -> None:
+    t = pd.DataFrame({"market": ["A", "A", "B"], "r": [1.0, -1.0, 0.5], "net_aud": [1, -1, 1]})
+    b = v.breadth(t, {"A": "indices", "B": "fx"}, pd.Series([1.0], index=[pd.Timestamp(
+        "2015-06-01")]), 1.0)
+    assert b["markets_positive"] == 1 and b["sectors_positive"] == 1
+
+
+def test_edge_halving_shifts_by_half_the_mean_not_scales() -> None:
+    r = np.r_[np.full(40, 2.0), np.full(60, -1.0)]               # mean 0.2
+    got = v.mc_edge_halved(r, 0.005, n_draws=300)
+    assert got == v.mc_trades(r - 0.1, 0.005, n_draws=300)
+    assert got != v.mc_trades(r * 0.5, 0.005, n_draws=300)
+
+
+def test_criteria_drawdown_uses_every_daily_close() -> None:
+    eq = _eq([100, 101, 90, 102, 103, 104, 105, 106, 107, 108, 109, 110])   # dip on day 3
+    t = pd.DataFrame({"market": ["A"] * 4, "r": [1.0, -1.0, 2.0, 0.5],
+                      "net_aud": [5.0, -5.0, 10.0, 2.5], "risk_aud": [5.0] * 4})
+    out = v.criteria(trades=t, equity=eq, sectors={"A": "indices"}, trial_sharpes=[0.1, 0.2],
+                     stressed={"pf": 1.5, "sharpe": 0.5}, random_r=[0.0] * 20, risk=0.005,
+                     start_equity=100.0, years=1.0)
+    assert out["metrics"]["max_dd"] == pytest.approx(1 - 90 / 101)
+
+
+def test_first_entry_day_itself_is_eligible() -> None:
+    data = _synthetic_universe()
+    m = data["A"]
+    b = m.bars.reset_index(drop=True)
+    i0 = int(np.flatnonzero(pd.to_datetime(b["day"]).dt.date.to_numpy() >= m.first_entry_day)[0])
+    pol = RandomEntryPolicy(data, P, {"A": 1}, 1, "random")
+    ind = indicators(b, P)
+    assert pd.notna(ind.atr[i0]) and ind.ema_f[i0] != ind.ema_s[i0]
+    assert pol.elig["A"][0] == i0
+
+
+def test_calibration_share_ignores_days_after_the_last_needed_entry() -> None:
+    data = _synthetic_universe()
+    pol = RandomEntryPolicy(data, P, {"A": 1}, 1, "random", {"A": 1e-9})   # enters at once
+    e = pol.elig["A"]
+    assert pol.pick("A", int(e[0])) != 0 and pol.need["A"] == 0
+    for i in e[50:100]:                                               # flat, nothing needed
+        pol.pick("A", int(i))
+    assert pol.asked["A"] == 1 and pol.observed_share()["A"] == 1.0

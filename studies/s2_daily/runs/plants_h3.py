@@ -1,7 +1,7 @@
-"""Addendum H3: re-plant the 22 errors of the first gate review (plus 5 for the H1 fixes) and
+"""Addenda H3/I5: re-plant the 22 errors of the first gate review (plus 5 for the H1 fixes) and
 check that the Study 2 tests catch each one. Each plant is applied to a throwaway copy of
 python/ and the Study 2 tests run against that copy; the repository is never modified.
-Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/runs/plants_h3.py
+Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/runs/plants_h3.py [ids...]
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[3] / "python"
 TESTS = ["tests/test_s2.py", "tests/test_s2_engine.py", "tests/test_s2_validation.py",
          "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_specs.py",
-         "tests/test_s2_rolls.py"]
+         "tests/test_s2_rolls.py", "tests/test_s2_eia_rolls.py"]
+RE, ER, LD = ("tradealgo/s2/random_entries.py", "tradealgo/s2/eia_rolls.py",
+              "tradealgo/s2/load.py")
 E, V = "tradealgo/s2/engine.py", "tradealgo/s2/validation.py"
 
 PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, must pass
@@ -99,13 +101,63 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
      " or (tripped and any(tripped.values()))", ""),
     (39, "roll window opens at w > 0.05, not when w leaves 0", "../config/studies/s2/rolls.yaml",
      "open_w: 0.0", "open_w: 0.05"),
+    # third (fresh) blind round, Addendum I5: the reviewer's 21 misses, verbatim
+    (40, "R3-4 audit lets 1 h of lookahead through", "tradealgo/s2/timing.py",
+     "if v > t}", "if v > t + pd.Timedelta(hours=1)}"),
+    (41, "R3-5 opens before closes at the same instant", E,
+     "CLOSE_EV, OPEN_EV = 0, 1", "CLOSE_EV, OPEN_EV = 1, 0"),
+    (42, "R3-10 FX audit keeps the earliest rate used", "tradealgo/s2/fx.py",
+     "max(self.last_used, used)", "min(self.last_used, used)"),
+    (43, "R3-11 mark-to-market at the last FX rate in the data", E,
+     "\\\n                fx.aud_per(spec.quote_ccy, t)\n",
+     '\\\n                fx.aud_per(spec.quote_ccy, pm["cu"][-1])\n'),
+    (44, "R3-17 zero-expectancy markets count as positive", V,
+     "int((mkt > 0).sum())", "int((mkt >= 0).sum())"),
+    (45, "R3-22 edge halving scales R", V,
+     "mc_trades(r - 0.5 * r.mean(), risk, **kw)", "mc_trades(r * 0.5, risk, **kw)"),
+    (46, "R3-24 drawdown on weekly-sampled equity", V,
+     '"max_dd": max_drawdown(eqd)', '"max_dd": max_drawdown(eqd.iloc[::5])'),
+    (47, "R3-25 daily equity cut at NY midnight", V,
+     "+ pd.Timedelta(hours=7)).normalize()", ").normalize()"),
+    (48, "R3-30 calibration counts days after the last needed entry", RE,
+     "if self.need[m] > 0:", "if True:"),
+    (49, "R3-33 first entry day not eligible", RE,
+     "ok = ((days >= md.first_entry_day)", "ok = ((days > md.first_entry_day)"),
+    (50, "R3-37 window start at w >= 0.25", ER,
+     'v > prm["w_start"]), None)', 'v >= prm["w_start"]), None)'),
+    (51, "R3-38 backwardation unclassifiable", ER,
+     'g.abs() >= prm["classify_gap_atr"]', 'g >= prm["classify_gap_atr"]'),
+    (52, "R3-39 business days before expiry off by one", ER,
+     "(bd.date > x) & (bd.date <= expiry)", "(bd.date >= x) & (bd.date <= expiry)"),
+    (53, "R3-40 year median needs 5 rolls", ER,
+     'if len(k) >= prm["min_rolls_per_year"]:', 'if len(k) > prm["min_rolls_per_year"]:'),
+    (54, "R3-43 fractional medians rounded inward", ER,
+     "s_i, e_i = int(np.ceil(s)), int(np.floor(e))",
+     "s_i, e_i = int(np.floor(s)), int(np.ceil(e))"),
+    (55, "R3-44 every window day removes the last day's gap", ER,
+     "share = gap.loc[days] / n", "share = pd.Series(gap.loc[days[-1]] / n, index=days)"),
+    (56, "R3-47 roll ATR includes today's bar", ER,
+     'atr(f["high"], f["low"], f["close"], 100).shift(1)',
+     'atr(f["high"], f["low"], f["close"], 100)'),
+    (57, "R3-48 settlements back-filled", ER, 'd[["cl1", "cl2"]].ffill()',
+     'd[["cl1", "cl2"]].bfill()'),
+    (58, "R3-49 flag misses removed below raw", ER,
+     'y["diff_pct"].abs() > tol', 'y["diff_pct"] > tol'),
+    (59, "R3-51 energy end date excluded", LD,
+     'b[b["day"] <= pd.Timestamp(strat.market_test_end[name]).date()]',
+     'b[b["day"] < pd.Timestamp(strat.market_test_end[name]).date()]'),
+    (60, "R3-52 roll stress variant ignored by the loader", LD,
+     'er.removals(p["d"], p["exp"], p["table"], p["bd"], variant)',
+     'er.removals(p["d"], p["exp"], p["table"], p["bd"])'),
 ]
 
 
 def main() -> int:
     caught = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for pid, desc, rel, old, new in PLANTS:
+        only = {int(x) for x in sys.argv[1:]}
+        todo = [p for p in PLANTS if not only or p[0] in only or p[0] == 0]
+        for pid, desc, rel, old, new in todo:
             root = Path(tmp) / f"p{pid}"                 # same layout: python/ and config/
             dst = root / "python"
             shutil.copytree(SRC, dst, ignore=shutil.ignore_patterns("__pycache__", ".pytest*"))
@@ -132,8 +184,9 @@ def main() -> int:
             first = next((ln for ln in r.stdout.splitlines() if ln.startswith("FAILED")), "")
             print(f"{pid:2d} {'caught' if ok else 'MISSED'}: {desc}  {first[:90]}")
             shutil.rmtree(root, ignore_errors=True)
-    print(f"caught {caught} of {len(PLANTS) - 1}")
-    return 0 if caught == len(PLANTS) - 1 else 1
+        n = len(todo) - 1
+    print(f"caught {caught} of {n}")
+    return 0 if caught == n else 1
 
 
 if __name__ == "__main__":

@@ -55,3 +55,21 @@ def test_hkd_and_jpy_and_eur_conversions() -> None:
     assert fx.aud_per("JPY", at) == pytest.approx(1 / (0.5 * 100.0))
     assert fx.aud_per("EUR", at) == pytest.approx(1.6)
     assert fx.aud_per("USD", at) == pytest.approx(2.0)
+
+
+def test_point_in_time_audit_boundaries() -> None:
+    import pandas as pd
+
+    from tradealgo.s2.fx import PointInTimeFX
+    from tradealgo.s2.timing import LookaheadError, check_point_in_time
+    t = pd.Timestamp("2020-01-02 22:00", tz="UTC")
+    check_point_in_time({"x": t}, t)                                 # at t: allowed
+    with pytest.raises(LookaheadError):
+        check_point_in_time({"x": t + pd.Timedelta(microseconds=1)}, t)
+    with pytest.raises(LookaheadError):
+        check_point_in_time({"x": t + pd.Timedelta(minutes=30)}, t)
+    i = pd.DatetimeIndex([t - pd.Timedelta(days=1), t])
+    fx = PointInTimeFX({"AUDUSD": pd.Series([0.5, 0.6], i)})
+    fx.rate("AUDUSD", t)
+    fx.rate("AUDUSD", t - pd.Timedelta(hours=1))                     # earlier use afterwards
+    assert fx.last_used == t                                         # keeps the LATEST used

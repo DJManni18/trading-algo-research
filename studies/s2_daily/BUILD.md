@@ -277,3 +277,18 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
     at tolerance 4 are AUDJPY 4.8%, JPN225 3.8%, EUSTX50 1.8% and US500 1.4%.
   - Evenness: entries by period are 23.7%, 24.8%, 25.5% and 25.9%, against eligible-day shares
     of 23.6%, 25.9%, 25.9% and 24.5%.
+- **I5, third round (fresh, blind):**
+  - gate-reviewer planted 59 new errors, weighted towards the areas missed last time and the
+    new I1/I2/I4 code. **38 of 59 were caught = 64%: FAIL** (bar 90%, counted before any fix).
+  - **Weakest areas:** EIA rolls 5 of 14, loader 0 of 2, validation 8 of 12, FX/mark-to-market
+    4 of 6.
+  - All 21 misses now have tests, and their exact plants are in `runs/plants_h3.py` (ids
+    40–60): 21 of 21 caught.
+  - The first re-run missed id 60: the loader test had stubbed out the function the plant
+    changed. A direct test was added.
+  - Full suite: 439 passed.
+  - **Reviewer notes:**
+    - Real same-instant ties exist: EUSTX50's 20:00 NY open equals 00:00 UTC in summer, the
+      old-convention close time. The new tie test covers this.
+    - `timing.known_at` is unused (left as is; noted).
+  - Under I5, one more fresh round follows. If it fails, stop.

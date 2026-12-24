@@ -108,3 +108,122 @@ def test_engine_offsets_from_removed_back_adjust() -> None:
     days = pd.Series(pd.bdate_range("2016-01-04", periods=5).date)
     rem = pd.Series([0.0, 2.0, 0.0, 3.0, 0.0], index=list(days))
     assert list(offsets_from_removed(rem, days)) == [5.0, 3.0, 3.0, 0.0, 0.0]
+
+
+# ---- third (fresh) blind round: tests for its misses (I5) ----------------------------------------
+def _exact_cycle(sign=1.0):
+    """One roll cycle with exact weights: w = 0 until 9 bd before expiry, then 0.25 (8 bd),
+    0.5 (7), 0.75 (6), 1 (<= 5). C1 = 50, C2 = 50 + 4 x sign, ATR 1."""
+    d, exp, bd = _world()
+    b = exp[3]
+    days = [x for x in d.index if exp[2] < x <= b]
+    w_by_k = {8: 0.25, 7: 0.5, 6: 0.75}
+    for x in days:
+        k = er._bdays_before(x, b, bd)
+        w = 0.0 if k > 8 else w_by_k.get(k, 1.0)
+        d.loc[x, ["cl1", "cl2", "close"]] = [50.0, 50.0 + 4 * sign, 50.0 + 4 * sign * w]
+    return d, exp, bd, b
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_window_bounds_strict_start_and_negative_gaps(sign) -> None:
+    d, exp, bd, b = _exact_cycle(sign)
+    cyc = er.measure(d, exp, bd, PRM).set_index("expiry")
+    row = cyc.loc[b]
+    assert row.classifiable                                    # backwardation too
+    assert (row.start_bd, row.end_bd) == (7, 6)                # w = 0.25 is not > 0.25
+
+
+def test_business_days_before_expiry_counting() -> None:
+    bd = er.business_days(2015, 2016)
+    e = bd[30].date()
+    assert er._bdays_before(e, e, bd) == 0
+    assert er._bdays_before(bd[29].date(), e, bd) == 1
+    assert er._bdays_before(bd[25].date(), e, bd) == 5
+
+
+def test_window_table_exactly_four_rolls_and_fractional_medians() -> None:
+    cyc = pd.DataFrame({"year": [2015] * 4, "classifiable": True,
+                        "start_bd": [12, 12, 13, 13], "end_bd": [5, 5, 6, 6]})
+    t = er.window_table(cyc, "XTIUSD", [2015], PRM).set_index("year")
+    assert t.loc[2015, "source"] == "year median"              # 4 rolls is enough
+    assert (t.loc[2015, "start_bd"], t.loc[2015, "end_bd"]) == (13, 5)   # 12.5 -> 13, 5.5 -> 5
+
+
+def test_each_window_day_removes_its_own_gap() -> None:
+    d, exp, bd = _world()
+    table = pd.DataFrame({"year": [2015], "start_bd": [6], "end_bd": [2],
+                          "source": ["x"], "n_classifiable": [9]})
+    _, rep = er.removals(d, exp, table, bd, "even")
+    r0 = rep.iloc[1]
+    days = [x for x in d.index if r0["first"] <= x <= r0["last"]]
+    d.loc[days[1], "cl2"] += 1.0                               # gap 6 on day 2 only
+    rem, _ = er.removals(d, exp, table, bd, "even")
+    assert rem[days[1]] == pytest.approx(6.0 / 5)
+    assert rem[days[0]] == pytest.approx(5.0 / 5) and rem[days[-1]] == pytest.approx(5.0 / 5)
+
+
+def test_frame_atr_is_at_the_previous_close_and_settlements_forward_filled() -> None:
+    from datetime import date
+
+    from tradealgo.strategy.indicators import atr
+    rng = np.random.default_rng(1)
+    days = pd.bdate_range("2015-01-02", periods=150).date
+    c = 50 + np.cumsum(rng.normal(0, 1, 150))
+    f = pd.DataFrame({"day": days, "open": c, "high": c + 1 + rng.random(150),
+                      "low": c - 1 - rng.random(150), "close": c})
+    s1 = pd.Series(c - 1, index=list(days)).drop(days[120])   # settlement missing on day 120
+    s2 = pd.Series(c + 1, index=list(days))
+    d = er.frame(f, s1, s2, date(2030, 1, 1))
+    want = atr(f["high"], f["low"], f["close"], 100).shift(1).to_numpy()
+    np.testing.assert_allclose(d["atr_prev"].to_numpy(), want, equal_nan=True)
+    assert d.loc[days[120], "cl1"] == pytest.approx(c[119] - 1)   # previous, not next
+
+
+def test_year_report_flags_removed_below_raw_too() -> None:
+    rep = pd.DataFrame({"year": [2015], "removed_atr": [0.85], "raw_gap_atr": [1.0]})
+    assert er.year_report(rep).loc[2015, "flag"]
+
+
+def test_loader_cuts_energy_at_its_end_date_inclusive_and_passes_the_roll_variant(
+        monkeypatch) -> None:
+    from datetime import date
+
+    from tradealgo.s2 import load
+    from tradealgo.s2.specs import Market, load_strategy
+    days = pd.bdate_range("2024-03-01", "2024-04-30").date
+    b = pd.DataFrame({"day": days, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0})
+    seen = {}
+
+    def fake_offsets(name, bars, variant):
+        seen["variant"], seen["last"] = variant, bars["day"].iloc[-1]
+        return pd.Series(0.0, index=range(len(bars)))
+
+    monkeypatch.setattr(load, "load_d1", lambda name, cfg: b.copy())
+    monkeypatch.setattr(load, "real_close_utc", lambda name, d, cfg: pd.Series(
+        pd.to_datetime(d).dt.tz_localize("UTC") + pd.Timedelta(hours=21)))
+    monkeypatch.setattr(load, "eia_offsets", fake_offsets)
+    mkt = Market(name="XTIUSD", symbol="XTIUSD", kind="commodity", sector="energy",
+                 cluster="energy", open_hour_ny=[18], quote_ccy="USD", contract_size=100,
+                 volume_min=0.01, volume_step=0.01, point=0.01, triple_weekday=5)
+    strat = load_strategy().model_copy(update={"warmup_bars": 5})
+    out = load.market_bars(None, strat, {"XTIUSD": mkt}, roll_variant="last_day")
+    assert out["XTIUSD"].bars["day"].iloc[-1] == date(2024, 4, 5)   # inclusive
+    assert seen == {"variant": "last_day", "last": date(2024, 4, 5)}
+
+
+@pytest.mark.parametrize("variant", ["even", "first_day", "last_day"])
+def test_eia_offsets_passes_the_variant_to_removals(monkeypatch, variant) -> None:
+    from tradealgo.s2 import load
+    days = pd.Series(pd.bdate_range("2016-01-04", periods=3).date)
+    seen = {}
+    monkeypatch.setattr(load, "eia_roll_parts", lambda name, bars: {
+        "d": None, "exp": None, "table": None, "bd": None})
+
+    def fake_removals(d, exp, table, bd, v="even"):
+        seen["v"] = v
+        return pd.Series([0.0, 1.0, 0.0], index=list(days)), pd.DataFrame()
+
+    monkeypatch.setattr(er, "removals", fake_removals)
+    off = load.eia_offsets("XTIUSD", pd.DataFrame({"day": days}), variant)
+    assert seen["v"] == variant and list(off) == [1.0, 0.0, 0.0]
