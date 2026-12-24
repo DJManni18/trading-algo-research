@@ -1784,6 +1784,46 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
 - **N6. A one-page form for Fusion's reply:** each of the 11 items, the config field it fills
   and the format needed.
 
+## Addendum O (2026-12-24): rulings on joins, ranges, past-year financing, spread window
+
+The user's rulings, recorded before anything is changed. The frozen code (`s2-code-freeze-m`,
+hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is produced.
+
+- **O1. EUR and JPY joins: option (a).** The loaded files hold only `date,rate_pct`; side files
+  mark each EUR row's source (EONIA − 0.085 / €STR) and each filled JPY day (last published
+  rate, with the reason); a check outside the hash confirms the loaded files and the side files
+  agree.
+- **O2. Ranges (N3) approved, except:**
+  - slippage must equal exactly 1 spread per side (the frozen value; the ×1.5 stress is applied
+    separately);
+  - XTIUSD and XNGUSD swaps: −100 % to +100 % a year (the demo XTIUSD long swap of +25.78
+    points may already exceed +10 %; its point size is checked);
+  - XNGUSD and XAGUSD spreads: up to 2 % of price;
+  - a value outside a range goes to the user for review; it is never adjusted to fit.
+- **O3. M-1..M-6:** the builder's recommendations are accepted. M-2: if Fusion's markup changed
+  over time and cannot be loaded as dated values, the largest markup is used.
+- **O4. Financing for past years (set before any result).** Fusion's own dated swap history is
+  used where it exists. Otherwise:
+  - markup = −(long swap + short swap) / 2 in annual percent, from the same date, unless Fusion
+    states the markup;
+  - XAUUSD, XAGUSD: the historical USD benchmark ± markup;
+  - USDJPY, AUDJPY: the historical interest-rate difference between the two currencies
+    ± markup; the official AUD overnight rate history to 2024-12-31 is fetched with URL and
+    date;
+  - XTIUSD, XNGUSD: if the swap includes the roll cost, the markup only, charged to longs and
+    shorts (the roll gap is already out of P&L); if it does not, the USD benchmark ± markup.
+  - Each case is shown with fake values to load through config alone, with the long and short
+    signs right. If any case needs a code change, stop and tell the user.
+- **O5. January spread window.** A check outside the hash counts valid opening hours per
+  market, including the Sunday files. An opening hour is valid with at least 80 % of its
+  expected samples. Each market needs at least 18 valid opening hours. If a market falls short,
+  or a full weekday is lost, the window is extended by the missing weekdays; it is never
+  shortened and gaps are never filled. Whether the end date can move through config is
+  reported; if it needs code, the smallest change is described but not made (used only if a
+  day is actually lost). The running count is added to `spread-status` or a separate read-only
+  command.
+- **O6. Fusion form:** item 12 added: swaps for all 10 markets, with the units for each.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1831,3 +1871,7 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
   fill in the joined file, loader unchanged; finite/range check outside the hash before the
   blind flip, plus the infinity test; reports on M-1..M-6, the spread window and a Fusion
   reply form). Recorded before any change.
+- 2026-12-24: Addendum O: joins with side files; ranges (slippage exactly 1, energy swaps ±100 %,
+  XNGUSD/XAGUSD spreads to 2 %, out-of-range values to the user); M-1..M-6 accepted (M-2 largest
+  markup); past-year financing per market group; spread-window valid-hour check and extension
+  rule; Fusion form item 12. Recorded before any change.
