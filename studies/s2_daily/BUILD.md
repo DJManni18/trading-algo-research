@@ -428,3 +428,10 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
 - **J3(d) PASS / J3(e) freeze:** 38 of 40 non-equivalent planted errors caught (95%). Code
   frozen; the hash is in `verify/FREEZE.md` (tag `s2-code-freeze`). Any change in scope means
   rerunning J3(c).
+- **Addendum L:**
+  - **L1:** the May 2020 late roll moves to 2020-04-08 (config).
+  - **L2:** tests pin plants #16 and #30, and both are caught.
+  - **L3:** d30 and d31 reach GO = True; d32 fails criterion 7 only. J3(c) matches on 33 of 33.
+  - **L4:** the Fusion readiness table is in COSTS.md. 7 code needs, including the missing cost
+    loader.
+  - **L5:** the hash prints MATCH, and the spread logger runs.

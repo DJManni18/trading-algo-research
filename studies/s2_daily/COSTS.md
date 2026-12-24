@@ -63,3 +63,37 @@ and list what is still unanswered.
 | Date received | Items answered | Items still pending | Notes |
 |---|---|---|---|
 | — | — | 1–10 | Request sent 2026-12-19. No reply yet (2026-12-23). |
+
+## Fusion readiness of the frozen code (Addendum L4, 2026-12-24) [RAN, fake values only]
+Script: `verify/fusion_ready.py`. The frozen cost model (`s2/costs.py` `Costs`) holds per-market
+**constants**: spread in points, slippage in spreads, commission in A$ per lot round turn, a
+signed annual financing rate for longs and for shorts, and a markup. Financing is charged
+nightly as rate/365 × weight × real close × lots × contract size × FX (K1). The triple day
+comes from each market's MT5 `swap_rollover3days` in the specs file.
+
+| Possible Fusion answer | Through config alone? |
+|---|---|
+| Commission per side, A$ per lot | Yes: doubled into the round-turn value |
+| Commission per round turn, A$ per lot | Yes |
+| Commission in another currency per lot | Only approximately: the model holds one A$ constant, with no conversion at the fill |
+| Commission as a % of notional | **No**: the charge is per lot, so it doesn't change with price or FX |
+| Swap as an annual % | Yes. A 360-day basis can be rescaled in config (× 365/360) |
+| Swap in points per lot per night | **No**: the engine charges a rate × price, so a points swap would need a price-dependent rate |
+| Swap rates that change over time | **No**: one constant per market and side (a dated table fails validation) |
+| Benchmark + markup | Only with a constant benchmark. A benchmark history needs the time-varying change above. A short credit floored at 0 works only with constants |
+| Triple-swap day by market | Yes: per market from the specs file (verified: Wednesday vs Friday gives 34 vs 32 nights on the same trade). Extra holiday nights: no |
+| Dividends by ex-date (long credit, short charge) | **No**: there is no dividend field. **An extra `dividends` key is silently ignored** (pydantic default), so a config could look applied when it isn't |
+| Roll cost inside the swap | Yes: the swap rates carry it, and the I2 offsets remove the gap from P&L |
+| Roll as a cash adjustment equal to the gap | Yes: the same as the I2 offsets |
+| A separate per-roll fee or spread | **No**: there is no field |
+| **Any answer at all** | **No loader exists from a config file to `Costs`.** `blind_run.py` hard-codes `placeholder(...)`, so even constant answers need code to read them |
+
+**Needs a code change (listed, not changed; any change means rerunning J3(c) and a new hash):**
+1. A config file for costs plus a loader into `Costs`. Make the model reject unknown keys
+   (`extra="forbid"`), and wire it into the unblind run script, which is still to be built.
+2. Commission as a % of notional, half at each fill on that fill's notional.
+3. Swaps in points per lot per night, converted at the rollover FX.
+4. Dated financing tables (benchmark history + markup; swap changes over time).
+5. Dividends by ex-date, credit for longs and charge for shorts (COSTS.md rule 6 style).
+6. A separate per-roll charge, if Fusion has one.
+7. A non-A$ commission currency converted at the fill, if Fusion quotes one.
