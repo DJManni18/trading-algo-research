@@ -93,8 +93,8 @@ def cmp_json(e, i, path="") -> list[str]:
     return [] if e == i else [f"{path}: {e} vs {i}"]
 
 
-def one(name: str, ind: Path) -> list[str]:
-    e, i = ROOT / "engine_out" / name, ind / name
+def one(name: str, ind: Path, engine: Path | None = None) -> list[str]:
+    e, i = (engine or ROOT / "engine_out") / name, ind / name
     if not i.exists():
         return [f"{name}: no independent output"]
     out = []

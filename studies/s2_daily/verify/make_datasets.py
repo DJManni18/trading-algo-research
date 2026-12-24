@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import json
 import shutil
-import sys
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from tradealgo.config import load_base
 from tradealgo.s2 import validation as v
 from tradealgo.s2.costs import Costs
@@ -98,7 +97,9 @@ def fx_frame(rng, start, end, stale=False):
     return out
 
 
-def one(k: int, attempt: int = 0) -> None:
+def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
+    """Build dataset k. ``engine_only``: write the engine outputs to engine_only/dNN and the
+    inputs to a scratch folder under it (J3(d): datasets/ and engine_out/ stay untouched)."""
     rng = np.random.default_rng(1000 + k + 100 * attempt)
     start = date(2013 + k % 7, 1 + (k * 5) % 12, 1)
     n = int(rng.integers(420, 800))
@@ -174,9 +175,9 @@ def one(k: int, attempt: int = 0) -> None:
     if len(tr) < 8:                      # too few trades to compare: redraw this dataset
         if attempt >= 5:
             raise RuntimeError(f"d{k:02d}: only {len(tr)} trades")
-        return one(k, attempt + 1)
-    din = ROOT / "datasets" / f"d{k:02d}"
-    dout = ROOT / "engine_out" / f"d{k:02d}"
+        return one(k, attempt + 1, engine_only)
+    din = (engine_only / "_inputs" if engine_only else ROOT / "datasets") / f"d{k:02d}"
+    dout = (engine_only or ROOT / "engine_out") / f"d{k:02d}"
     for d in (din, dout):
         shutil.rmtree(d, ignore_errors=True)
         (d / "bars").mkdir(parents=True) if d == din else d.mkdir(parents=True)
@@ -272,6 +273,22 @@ def one(k: int, attempt: int = 0) -> None:
           f"end-of-test {int((tr.exit_reason == 'END_OF_TEST').sum())}, go {c['go']}")
 
 
+def _job(args: tuple) -> None:
+    one(args[0], 0, args[1])
+
+
 if __name__ == "__main__":
-    for k in range(int(sys.argv[1]) if len(sys.argv) > 1 else 30):
-        one(k)
+    import argparse
+    from multiprocessing import Pool
+    ap = argparse.ArgumentParser()
+    ap.add_argument("n", type=int, nargs="?", default=30)
+    ap.add_argument("--engine-only", type=Path, default=None)
+    ap.add_argument("--procs", type=int, default=1)
+    a = ap.parse_args()
+    jobs = [(k, a.engine_only) for k in range(a.n)]
+    if a.procs > 1:
+        with Pool(a.procs) as pool:
+            pool.map(_job, jobs)
+    else:
+        for j in jobs:
+            _job(j)
