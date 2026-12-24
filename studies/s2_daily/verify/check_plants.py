@@ -54,6 +54,10 @@ def run_compare(tmp: Path) -> tuple[int, int, str]:
     names = sorted(p.name for p in (compare.ROOT / "datasets").iterdir())
     vs_ind, vs_base, first = 0, 0, ""
     for n in names:
+        if not (tmp / n / "trades_out.csv").exists():   # the planted engine produced nothing
+            vs_ind, vs_base = vs_ind + 1, vs_base + 1
+            first = first or f"{n}: no engine output"
+            continue
         d = compare.one(n, compare.ROOT / "independent_out", engine=tmp)
         if d:
             vs_ind += 1

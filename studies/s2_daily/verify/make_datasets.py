@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
 from tradealgo.config import load_base
 from tradealgo.s2 import validation as v
 from tradealgo.s2.costs import Commission, Costs, Dividends, Financing
@@ -407,7 +408,7 @@ if __name__ == "__main__":
     import argparse
     from multiprocessing import Pool
     ap = argparse.ArgumentParser()
-    ap.add_argument("n", type=int, nargs="?", default=30)
+    ap.add_argument("n", type=int, nargs="?", default=41)   # d00-d40 (L3, M5)
     ap.add_argument("--engine-only", type=Path, default=None)
     ap.add_argument("--procs", type=int, default=1)
     ap.add_argument("--only", type=int, nargs="*", default=None)
