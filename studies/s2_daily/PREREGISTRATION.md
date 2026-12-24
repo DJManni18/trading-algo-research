@@ -1367,6 +1367,70 @@ trailing-stop exit, sizing and costs. Direction is random 50/50."*
     these four checks.
 - A GO applies only at or above that minimum account size (recorded in `docs/GO_NO_GO.md`).
 
+## Addendum I (2026-12-24): rulings after the second gate review
+
+Recorded on the user's instruction **before any code change**. No Study 2 performance figure
+exists or may be produced.
+
+**I1. No Databento; energy test period shortened.**
+- Databento needs a card, and nothing in this project may cost real money without the user's
+  explicit approval. The Databento code stays **disabled**: a config switch that is off, and
+  `fetch` refuses while it is off.
+- **CHANGE THRESHOLD (user, verbatim):** "XTIUSD and XNGUSD test period to 2024-12-31 -> to 5
+  April 2024, reason: no free contract prices after that date".
+- No new oil or gas entries after 2024-04-05. Open oil and gas positions close at the last close
+  on or before that date, with full exit costs (as H1).
+- Counts are rerun and checked against the 300 total and 20 per-market minimums.
+- H4's daily-weight method is **withdrawn**: no daily weights are fitted. The 14:30 settlement
+  vs 17:00 close timing noise would otherwise be removed as if it were roll gap.
+
+**I2. Rolls from EIA (contracts 1 and 2), for XTIUSD and XNGUSD.**
+- **Window per roll.** Each G1-classifiable roll (|gap| ≥ 0.5 ATR; jump, blend or unclear)
+  gets a window. It starts on the first day Fusion's weight w = (Fusion − C1) / (C2 − C1)
+  exceeds 0.25 and ends on the first day w ≥ 0.75. Both are measured in business days before
+  that roll's expiry (expiry rules as in G1/E3).
+- **Window used** for each market and year: the median start and median end of that year's
+  classifiable rolls. With fewer than 4 classifiable rolls in a year, that market's all-years
+  median is used. **Gas up to 2012 keeps its expiry-day jump** (window = the expiry day).
+- **Removal.** Each roll is spread evenly across its window. Each Fusion day in the window
+  removes 1/n × that day's C2 − C1 gap (EIA settlements). The adjusted series is the additive
+  back-adjustment; signals, ATR and stops use it; P&L excludes the gap; financing uses the real
+  price.
+- **Stress versions (H4 CHANGE THRESHOLD):** the same windows, with each roll's whole removed
+  amount on the window's first day, or on its last day.
+- **Report:** the windows, and the total removed per year in ATR against the raw gaps (C2 − C1
+  on the window's last day, in ATR). Any market-year where they differ by more than 10% is shown
+  to the user.
+
+**I3. Criterion 7 direction: the frozen text wins.**
+- The official benchmark is **50/50 random direction**. The earlier ruling is withdrawn.
+- A filter-direction version is also built. It is labelled **information only** and has no
+  effect on the verdict.
+
+**I4. Criterion 7 entry counts: option (b).**
+- On each flat eligible day, the entry chance is the entries still needed ÷ the estimated flat
+  eligible days left.
+  - The estimate is the eligible days left × the market's flat share. The flat share is
+    calibrated on counts only (pilot random runs, no performance).
+  - A cap-blocked entry still counts as needed.
+- The validity rule (each market within 2 trades, total within 5%) and the 10% replacement limit
+  are unchanged.
+- **Evenness:** show that entries are spread evenly across the four 3-year periods.
+- **If over 10% are still replaced:** widen the per-market tolerance to 4 trades, keeping 5% in
+  total. If that also fails, stop.
+
+**I5. Error-catching tests.**
+- **The second round is recorded as a MISS: 28 of 38 = 74%, below the 90% bar.** (The 18-of-20
+  target used in the build record was wrong.) Fixing known misses does not show that new errors
+  would be caught.
+- **A fresh blind round** of at least 20 new errors, weighted towards the areas missed last time
+  (session-open timing, FX conversion and mark-to-market, criteria internals, contract-price
+  lookup, random-entry eligibility, thresholds), must catch **≥ 90% before any fixes**.
+- If it fails: fix, then run one more fresh round. If that fails, stop.
+
+**I6. Account size.** A$50,000 is accepted. It rests on end-2024 prices, so it is rechecked
+before any demo or live stage.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1392,3 +1456,6 @@ trailing-stop exit, sizing and costs. Direction is random 50/50."*
 - 2026-12-24: Addendum H: gate-review fixes, criterion 7 (direction conflict stopped), tests,
   roll method and data (CHANGE THRESHOLD: GO must also hold with roll gaps on the first and last
   window day), account-size counts. Recorded before any code change.
+- 2026-12-24: Addendum I: no Databento (disabled); XTIUSD/XNGUSD test period to 2024-04-05
+  (CHANGE THRESHOLD); EIA roll windows; criterion 7 random 50/50 official, entry-count option (b);
+  second test round recorded as a miss, fresh blind round; A$50k accepted. Recorded before code.
