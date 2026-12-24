@@ -6,8 +6,8 @@ Usage (from the repo root): .venv/Scripts/python studies/s2_daily/benchmarks/che
 Checks: EUR.csv = EONIA - 0.085 before 2019-10-01 and ESTR from then, row for row with
 EUR_join.csv; JPY_joined.csv = JPY.csv plus exactly the filled rows of JPY_filled.csv, all inside
 the documented Golden Week gap at the last published rate; each *_DIFF.csv row = quote - base
-from its parts file, each part the latest source fixing on or before the date; and the frozen
-loader (load_benchmark) accepts every loaded file.
+on a 365-day basis (P5: USD x 365/360, recorded in the parts file), each part the latest source
+fixing on or before the date; and the frozen loader (load_benchmark) accepts every loaded file.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from pathlib import Path
 SWITCH, SPREAD = date(2019, 10, 1), 0.085
 GAP = (date(2019, 4, 26), date(2019, 5, 7))
 TOL = 1e-9
-DIFFS = {"USDJPY_DIFF": ("USD.csv", "JPY_joined.csv"), "AUDJPY_DIFF": ("AUD.csv", "JPY_joined.csv")}
+DIFFS = {"USDJPY_DIFF": ("USD.csv", "JPY_joined.csv", 360),     # base file, quote file, base basis
+         "AUDJPY_DIFF": ("AUD.csv", "JPY_joined.csv", 365)}
 LOADED = ["USD.csv", "EUR.csv", "HKD.csv", "JPY_joined.csv", "AUD.csv", "USDJPY_DIFF.csv",
           "AUDJPY_DIFF.csv"]
 
@@ -68,7 +69,7 @@ def check(b: Path) -> list[str]:
     if inside:
         bad.append(f"JPY: original fixings inside the gap {inside}")
     # differences
-    for name, (bf, qf) in DIFFS.items():
+    for name, (bf, qf, basis) in DIFFS.items():
         base, quote = series(b / bf), series(b / qf)
         bk, qk = sorted(base), sorted(quote)
         loaded = series(b / f"{name}.csv")
@@ -77,8 +78,12 @@ def check(b: Path) -> list[str]:
             bd, qd = date.fromisoformat(r["base_date"]), date.fromisoformat(r["quote_date"])
             lb = bk[bisect.bisect_right(bk, d) - 1]
             lq = qk[bisect.bisect_right(qk, d) - 1]
-            want = quote[lq] - base[lb]
-            if bd != lb or qd != lq or abs(float(r["rate_pct"]) - want) > 5e-5 \
+            b365 = base[lb] * 365.0 / basis
+            want = quote[lq] - b365
+            if bd != lb or qd != lq or int(r["base_basis"]) != basis \
+                    or int(r["quote_basis"]) != 365 or abs(float(r["base_pct"]) - base[lb]) > TOL \
+                    or abs(float(r["base_pct_365"]) - b365) > 1e-6 \
+                    or abs(float(r["rate_pct"]) - want) > 1e-6 \
                     or abs(loaded[d] - float(r["rate_pct"])) > TOL:
                 bad.append(f"{name} {d}: disagrees with its sources")
                 break

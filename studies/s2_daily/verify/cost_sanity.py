@@ -8,13 +8,14 @@ Must pass before the user is asked to flip ``blind``. It runs on top of the froz
 RANGES were approved by the user in Addendum O2 (N3 proposal with the O2 exceptions:
 slippage exactly 1 spread; XTIUSD/XNGUSD swaps -100 % .. +100 %; XNGUSD/XAGUSD spreads
 to 2 %).
-A value outside a range goes to the user for review and is never adjusted to fit. The range of
-rate-difference benchmarks (``*_DIFF``, O4) is DERIVED from the approved fixing range
-(quote - base, each in [-1 %, 10 %], gives [-11 %, 11 %]) and awaits the user's confirmation.
+A value outside a range goes to the user for review and is never adjusted to fit. Rate-difference
+benchmarks (``*_DIFF``, quote - base) must lie in -7 % .. +1 % (P4), so a file with the sign
+flipped fails.
 They are wide on purpose: they catch unit and typing errors (a % typed as a fraction,
 points typed as a price, a sign flip, a missing decimal point), not ordinary broker terms.
-Price-relative checks use a reference price per market: the last real close on or before
-2024-12-31 (pre-holdout).
+Spread and dividend checks use a reference price per market: the last real close on or before
+2024-12-31 (pre-holdout). Swaps in points are converted ONLY with the quote read together with
+the swap (P2): the mid of the latest entry in the daily swap log. Without one they fail.
 
 Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/verify/cost_sanity.py
 """
@@ -43,7 +44,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "dividend_yield": (0.0, 0.08),
     "dividend_amount_frac": (0.0, 0.03),          # one ex-date amount / price, > 0
     "dividend_share": (0.0, 1.5),
-    "diff_benchmark_fixing": (-0.11, 0.11),       # DERIVED for *_DIFF (O4); to be confirmed
+    "diff_benchmark_fixing": (-0.07, 0.01),       # *_DIFF, quote - base (P4)
 }
 OVERRIDES: dict[tuple[str, str], tuple[float, float]] = {    # O2, per market
     ("XTIUSD", "swap_annual"): (-1.0, 1.0),
@@ -76,8 +77,10 @@ def _in(name: str, v: float, what: str, out: list[str], open_low: bool = False,
         out.append(f"{what} = {v:.6g} outside {side}{lo}, {hi}] ({name})")
 
 
-def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> list[str]:
-    """Range problems in a loaded cost model (empty = pass)."""
+def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float],
+           swap_price: dict[str, float] | None = None) -> list[str]:
+    """Range problems in a loaded cost model (empty = pass). ``swap_price``: the quote read with
+    the swap, per market (P2), needed for any market whose swap is in points."""
     out: list[str] = []
     if c.slippage_spreads != SLIPPAGE_SPREADS:
         out.append(f"slippage_spreads = {c.slippage_spreads} (must be exactly "
@@ -94,7 +97,14 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> li
         f = c.financing.get(m)
         if f is not None:
             if f.kind in ("annual_pct", "points"):
-                conv = 1.0 if f.kind == "annual_pct" else pt * 365.0 / px
+                sp = (swap_price or {}).get(m)
+                if f.kind == "annual_pct":
+                    conv = 1.0
+                elif sp:
+                    conv = pt * 365.0 / sp
+                else:                                 # inf fails every range below
+                    out.append(f"{m} swap in points: no quote read with the swap (P2)")
+                    conv = math.inf
                 for side, t in (("long", f.long), ("short", f.short)):
                     for d, v in t:
                         _in("swap_annual", v * conv, f"{m} {side} swap from {d}", out,
@@ -125,7 +135,7 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> li
 
 def check(path: Path, markets: list[str], *, points: dict[str, float],
           ref_price: dict[str, float], spreads_p90: dict[str, float] | None = None,
-          root: Path | None = None) -> list[str]:
+          root: Path | None = None, swap_price: dict[str, float] | None = None) -> list[str]:
     """All problems (empty list = PASS)."""
     if not path.exists():
         return [f"{path}: no cost config yet"]
@@ -134,11 +144,12 @@ def check(path: Path, markets: list[str], *, points: dict[str, float],
         c = load_costs(path, markets, points=points, spreads_p90=spreads_p90, root=root)
     except Exception as e:
         return [*probs, f"frozen loader refused: {e}"]
-    return probs + ranges(c, ref_price, points)
+    return probs + ranges(c, ref_price, points, swap_price)
 
 
 def main() -> int:
     from tradealgo.config import REPO_ROOT, load_base
+    from tradealgo.data.swap_log import log_path, read_rows
     from tradealgo.s2.load import market_bars
     from tradealgo.s2.specs import load_markets, load_strategy
     from tradealgo.s2.spreads import logger_p90
@@ -149,6 +160,9 @@ def main() -> int:
     pts = {m: s.point for m, s in markets.items()}
     bars = market_bars(cfg, load_strategy(), markets)
     ref = {m: float(md.bars["close"].iloc[-1]) for m, md in bars.items()}   # real, <= 2024
+    name = {s: m for m, s in cfg.symbols.items()}
+    quote = {name[r["symbol"]]: (float(r["bid"]) + float(r["ask"])) / 2.0     # latest entry
+             for r in read_rows(log_path("fusion", "s2")) if r["symbol"] in name}
     spread_dir = load_base().paths.resolve().data_dir / "spreads" / "fusion" / "s2"
     try:
         p90 = logger_p90(spread_dir, dict(cfg.symbols), pts,
@@ -157,7 +171,7 @@ def main() -> int:
         p90 = None
         print(f"logger p90 not available yet: {e}")
     probs = check(REPO_ROOT / "config" / "studies" / "s2" / "costs.yaml", list(markets),
-                  points=pts, ref_price=ref, spreads_p90=p90, root=REPO_ROOT)
+                  points=pts, ref_price=ref, spreads_p90=p90, root=REPO_ROOT, swap_price=quote)
     print("PASS" if not probs else "FAIL:\n- " + "\n- ".join(probs))
     return 0 if not probs else 1
 

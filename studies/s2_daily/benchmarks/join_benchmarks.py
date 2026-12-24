@@ -11,9 +11,12 @@ Writes, in <bench_dir>:
   published rate (O1/N2; this one gap only).
 - AUD.csv: the RBA interbank overnight cash rate, 2010-01-01..2024-12-31.
 - USDJPY_DIFF.csv, AUDJPY_DIFF.csv + *_DIFF_parts.csv: rate difference quote - base
-  (JPY - USD, JPY - AUD), on each date either currency publishes, each side the latest fixing on
-  or before that date (M3 rule). With the frozen benchmark formula (long = -(b + m),
-  short = b - m) this gives long = base - quote - m, short = quote - base - m (O4).
+  (JPY - USD, JPY - AUD) on a 365-day basis (P5: USD fixings, quoted on 360 days, are multiplied
+  by 365/360 first; the parts file shows the published rate, its basis and the converted rate),
+  on each date either currency publishes, each side the latest fixing on or before that date
+  (M3 rule); 6 decimals, because converted rates need more than the published 4. With the
+  frozen benchmark formula (long = -(b + m_L), short = b - m_S) this gives
+  long = base - quote - m_L, short = quote - base - m_S (O4, P3).
 Only date,rate_pct is in the loaded files (the frozen loader's format); the side files carry
 the provenance. check_joins.py verifies that they agree.
 """
@@ -88,7 +91,7 @@ write("AUD.csv", ["date", "rate_pct"], [(d, fmt(v)) for d, v in aud])
 
 
 # ---- rate differences quote - base (O4) -----------------------------------------------------
-def diff(base, quote, name):
+def diff(base, quote, name, base_basis):
     days = sorted({d for d, _ in base} | {d for d, _ in quote})
     bi = qi = -1
     out = []
@@ -99,17 +102,19 @@ def diff(base, quote, name):
             qi += 1
         if bi < 0 or qi < 0:
             continue
-        out.append((d, round(quote[qi][1] - base[bi][1], 6), base[bi], quote[qi]))
-    write(f"{name}.csv", ["date", "rate_pct"], [(d, fmt(v)) for d, v, _, _ in out])
-    write(f"{name}_parts.csv", ["date", "rate_pct", "base_date", "base_pct", "quote_date",
-                                "quote_pct"],
-          [(d, fmt(v), b[0], fmt(b[1]), q[0], fmt(q[1])) for d, v, b, q in out])
+        b365 = base[bi][1] * 365.0 / base_basis          # P5: to a 365-day basis
+        out.append((d, round(quote[qi][1] - b365, 6), base[bi], b365, quote[qi]))
+    write(f"{name}.csv", ["date", "rate_pct"], [(d, f"{v:.6f}") for d, v, *_ in out])
+    write(f"{name}_parts.csv", ["date", "rate_pct", "base_date", "base_pct", "base_basis",
+                                "base_pct_365", "quote_date", "quote_pct", "quote_basis"],
+          [(d, f"{v:.6f}", b[0], fmt(b[1]), base_basis, f"{b365:.6f}", q[0], fmt(q[1]), 365)
+           for d, v, b, b365, q in out])
     return out
 
 
 usd = read("USD.csv")
-u = diff(usd, joined, "USDJPY_DIFF")
-a = diff(aud, joined, "AUDJPY_DIFF")
+u = diff(usd, joined, "USDJPY_DIFF", 360)
+a = diff(aud, joined, "AUDJPY_DIFF", 365)
 print(f"EUR {len(eur)} rows ({sum(s != 'ESTR' for *_, s in eur)} EONIA-based), "
       f"{eur[0][0]}..{eur[-1][0]}")
 print(f"JPY {len(joined)} rows, {len(fill)} filled: {', '.join(str(d) for d, _ in fill)}")

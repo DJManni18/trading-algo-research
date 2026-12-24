@@ -17,12 +17,13 @@ from test_s2_costs_m2 import MKTS, PTS, bench_csv, good_cfg
 REF = {"A": 2000.0, "B": 1000.0}
 
 
-def run(tmp_path, cfg, spreads=None):
+def run(tmp_path, cfg, spreads=None, swap_price=None):
     bench_csv(tmp_path / "usd.csv")
     p = tmp_path / "costs.yaml"
     p.write_text(yaml.safe_dump(cfg), "utf-8")
     return S.check(p, MKTS, points=PTS, ref_price=REF,
-                   spreads_p90={"B": 30.0} if spreads is None else spreads, root=tmp_path)
+                   spreads_p90={"B": 30.0} if spreads is None else spreads, root=tmp_path,
+                   swap_price=swap_price)
 
 
 def test_a_sensible_config_passes(tmp_path) -> None:
@@ -79,9 +80,35 @@ def test_points_swaps_are_judged_as_annual_rates(tmp_path) -> None:
               "short": [[__import__("datetime").date(2010, 1, 1), -1.0]],
               "markup_long": 0.5, "markup_short": 0.5})
     b.pop("basis")
-    assert run(tmp_path, cfg) == []                 # -2 x 0.1 x 365 / 1000 = -7.3 % a year
+    q = {"B": 1000.0}                               # the quote read with the swap (P2)
+    assert run(tmp_path, cfg, swap_price=q) == []   # -2 x 0.1 x 365 / 1000 = -7.3 % a year
     b["long"][0][1] = -200.0                        # -730 % a year: a unit error
-    assert any("swap_annual" in p for p in run(tmp_path, cfg))
+    assert any("swap_annual" in p for p in run(tmp_path, cfg, swap_price=q))
+
+
+def test_points_swap_never_falls_back_to_the_reference_price(tmp_path) -> None:
+    from datetime import date
+    cfg = good_cfg()
+    b = cfg["markets"]["B"]["financing"]
+    b.update({"kind": "points", "long": [[date(2010, 1, 1), -2.0]],
+              "short": [[date(2010, 1, 1), -1.0]], "markup_long": 0.5, "markup_short": 0.5})
+    b.pop("basis")
+    assert any("no quote read with the swap" in p for p in run(tmp_path, cfg))
+
+
+@pytest.mark.parametrize("sign, ok", [(1.0, True), (-1.0, False)])
+def test_rate_difference_file_with_the_sign_flipped_fails(tmp_path, sign, ok) -> None:
+    """P4: quote - base lies in -7 % .. +1 %; base - quote does not."""
+    import pandas as pd
+    cfg = good_cfg()
+    d = pd.bdate_range("2010-01-01", "2024-12-31")
+    pct = [sign * (-0.1 if x.year < 2022 else -5.4) for x in d]      # FAKE, low then high
+    pd.DataFrame({"date": d.strftime("%Y-%m-%d"), "rate_pct": pct}).to_csv(
+        tmp_path / "diff.csv", index=False)
+    cfg["benchmarks"]["USDJPY_DIFF"] = {"file": "diff.csv", "source": "FAKE"}
+    probs = run(tmp_path, cfg)
+    assert (probs == []) is ok
+    assert ok or any("benchmark USDJPY_DIFF" in p for p in probs)
 
 
 def test_benchmark_fixing_range(tmp_path) -> None:

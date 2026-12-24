@@ -14,7 +14,7 @@ import yaml
 from tradealgo.s2.cost_config import load_costs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "studies" / "s2_daily" / "verify"))
-from financing_cases import symmetric_markup
+from financing_cases import annual, needs_review, split_markups, symmetric_markup
 
 E = date(2000, 1, 1)
 D = date(2016, 6, 1)                       # a rollover day inside the fake histories
@@ -23,7 +23,8 @@ POINT = {"US500": 0.01, "EUSTX50": 0.01, "HK50": 0.01, "JPN225": 0.01, "XAUUSD":
          "XAGUSD": 0.001, "XTIUSD": 0.001, "XNGUSD": 0.0001, "USDJPY": 0.001, "AUDJPY": 0.001}
 BENCH = {"USD": 5.0, "EUR": 2.0, "HKD": 3.0, "JPY": 0.0, "AUD": 4.0}     # per cent, FAKE
 DIFF = {"USDJPY_DIFF": BENCH["JPY"] - BENCH["USD"], "AUDJPY_DIFF": BENCH["JPY"] - BENCH["AUD"]}
-M = 0.01                                    # FAKE markup, 1 % a year
+M = 0.01                                    # FAKE long markup, 1 % a year
+MS = 0.02                                   # FAKE short markup (P3: separate from the long one)
 
 
 def files(tmp: Path) -> dict:
@@ -38,7 +39,7 @@ def files(tmp: Path) -> dict:
 
 def bench_fin(ccy: str, basis: int, m: float = M) -> dict:
     return {"kind": "benchmark", "benchmark": ccy, "basis": basis, "short_credit": True,
-            "m_long": [[E, m]], "m_short": [[E, m]], **SRC}
+            "m_long": [[E, m]], "m_short": [[E, MS]], **SRC}
 
 
 def market(fin: dict) -> dict:
@@ -80,12 +81,12 @@ def test_every_case_loads_through_config_alone_with_the_right_signs(tmp_path, ro
     usd = BENCH["USD"] / 100
     # metals on the USD benchmark: long pays b + m, short receives b - m
     assert rate(c, "XAGUSD", 1, 360) == pytest.approx(-(usd + M))
-    assert rate(c, "XAGUSD", -1, 360) == pytest.approx(usd - M)
+    assert rate(c, "XAGUSD", -1, 360) == pytest.approx(usd - MS)
     # FX on the rate difference: long base earns base - quote - m, short pays it plus m
     assert rate(c, "USDJPY", 1, 365) == pytest.approx(0.05 - 0.00 - M)     # +4 %
-    assert rate(c, "USDJPY", -1, 365) == pytest.approx(0.00 - 0.05 - M)    # -6 %
+    assert rate(c, "USDJPY", -1, 365) == pytest.approx(0.00 - 0.05 - MS)   # -7 %
     assert rate(c, "AUDJPY", 1, 365) == pytest.approx(0.04 - M)            # +3 %
-    assert rate(c, "AUDJPY", -1, 365) == pytest.approx(-0.04 - M)          # -5 %
+    assert rate(c, "AUDJPY", -1, 365) == pytest.approx(-0.04 - MS)         # -6 %
     # energy
     for m in ("XTIUSD", "XNGUSD"):
         if roll_in_swap:                  # markup only, charged to both sides
@@ -93,10 +94,10 @@ def test_every_case_loads_through_config_alone_with_the_right_signs(tmp_path, ro
             assert rate(c, m, -1, 365) == pytest.approx(-M)
         else:
             assert rate(c, m, 1, 360) == pytest.approx(-(usd + M))
-            assert rate(c, m, -1, 360) == pytest.approx(usd - M)
+            assert rate(c, m, -1, 360) == pytest.approx(usd - MS)
     # indices on their own currency's benchmark
     assert rate(c, "EUSTX50", 1, 360) == pytest.approx(-(0.02 + M))
-    assert rate(c, "JPN225", -1, 365) == pytest.approx(0.0 - M)
+    assert rate(c, "JPN225", -1, 365) == pytest.approx(0.0 - MS)
     # Fusion dated history in points: the 2016 row applies on D
     pts = c.financing_night("XAUUSD", D, 1, 100.0, 1.0, 1.0, 0.01, 1.0, 1)
     assert pts == pytest.approx(-50.0 * 0.01)
@@ -115,10 +116,25 @@ def test_stress_raises_every_cost_in_every_case(tmp_path) -> None:
             c.financing_night("XAUUSD", D, 1, 100.0, 1, 1, 0.01, 1.0, 1)
 
 
-def test_symmetric_markup_in_both_units() -> None:
-    assert symmetric_markup(-6.44, 2.02, units="annual_pct") == pytest.approx(0.0221)
-    # points: -(5 + -15)/2 = 5 points x 0.001 x 365 / 73 = 2.5 % a year
-    assert symmetric_markup(5.0, -15.0, units="points", price=73.0, point=0.001) == \
-        pytest.approx(0.025)
-    with pytest.raises(ValueError, match="price"):
-        symmetric_markup(1.0, 1.0, units="points")
+def test_annual_conversion_uses_the_quote_read_with_the_swap() -> None:
+    assert annual(-6.44, units="annual_pct") == pytest.approx(-0.0644)
+    # -20 points x 0.001 x 365 / 73 = -10 % a year; on a 360-day basis 360/365 of that
+    kw = {"units": "points", "price": 73.0, "point": 0.001}
+    assert annual(-20.0, **kw) == pytest.approx(-0.10)
+    assert annual(-20.0, basis=360, **kw) == pytest.approx(-0.10 * 360 / 365)
+    with pytest.raises(ValueError, match="read with the swap"):
+        annual(1.0, units="points", point=0.001)
+
+
+def test_split_markups_recover_the_swaps_and_floor_at_zero() -> None:
+    b = -0.03                                              # FX: quote - base (long base earns)
+    m_l, m_s = split_markups(0.02, -0.045, b)              # FAKE swaps
+    assert (m_l, m_s) == (pytest.approx(0.01), pytest.approx(0.015))
+    assert -(b + m_l) == pytest.approx(0.02) and b - m_s == pytest.approx(-0.045)
+    assert split_markups(-0.03, 0.06, 0.05) == (0.0, 0.0)  # better than benchmark: no credit
+
+
+def test_symmetric_markup_and_the_review_flag() -> None:
+    assert symmetric_markup(0.03, -0.09) == pytest.approx(0.03)
+    assert symmetric_markup(0.05, -0.01) == 0.0
+    assert needs_review(0.1001) and not needs_review(0.10)

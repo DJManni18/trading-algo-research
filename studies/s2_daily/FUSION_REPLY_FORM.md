@@ -23,7 +23,7 @@ with the first date on or before 2013-01-01 (one row if the value never changed)
 | 10 | Margin / leverage | none (realistic mode doesn't model margin) | Per symbol leverage for a retail AUD account. Recorded; affects no criterion. |
 | 11 | Roll cost inside commodity financing | none directly: decides how item 5's swaps are read (I2 offsets stay) | Yes/no: does the XTIUSD/XNGUSD swap already include the roll cost? Is there a **separate per-roll fee or price adjustment**? A separate fee isn't supported (item f, not built) and goes to the user. |
 
-| 12 | Swaps for all 10 markets (Addendum O6) | `markets.<M>.financing` (pattern per O4, see `verify/financing_cases.py`) | Per symbol, today's long and short swap **with its date**, in the units below, and the history as dated rows if Fusion has it; the markup if Fusion states it (else markup = −(long + short) / 2 in annual terms, O4). |
+| 12 | Swaps for all 10 markets (Addendum O6) | `markets.<M>.financing` (pattern per O4, see `verify/financing_cases.py`) | Per symbol, today's long and short swap **with its date**, in the units below, and the history as dated rows if Fusion has it; the markup if Fusion states it; and **whether the demo account's swaps equal live** (P1). Otherwise the markups are worked out per P3: long and short separately against the benchmark on the same date, a negative one set to 0; −(long + short) / 2 only for XTIUSD/XNGUSD when the swap includes the roll cost. Points are converted with the quote read with the swap (P2). A markup above 10 % a year goes to the user before use. |
 
 **Item 12 units** (MT5 `swap_mode` from `data/specs/fusion_s2.json`, read 2026-12-24 [RAN]):
 
@@ -38,6 +38,9 @@ with the first date on or before 2013-01-01 (one row if the value never changed)
 
 One point per night on one contract unit = point × contract size in the quote currency per lot.
 If a markup changed over time and can't be loaded as dated values, the largest is used (O3).
+If demo swaps match live but there is no history, the median markup over the days logged from
+2027-01-04 is used (daily swap log, `data/swaps/fusion/s2/swaps.csv`); if live is more
+expensive, live is used (P1).
 
 **Note on financing coverage (found while preparing this form).** The loader needs a financing
 spec for **all 10 markets**. Items 3 and 5 cover the indices and energy. XAUUSD, XAGUSD,

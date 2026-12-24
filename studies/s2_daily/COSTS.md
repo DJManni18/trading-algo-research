@@ -118,3 +118,18 @@ tables, and weekend ex-dates. Spreads come from the logger's p90 (M2), never fro
 
 Benchmark histories (M3): `benchmarks/BENCHMARKS.md`. The EUR join and the JPY Golden Week gap
 await the user's ruling; until then the loader refuses EUR (no file) and JPY (11-day gap).
+
+## Swap readings and the daily swap log (Addendum P, 2026-12-24) [RAN, demo values]
+- `tradealgo log-swaps` (task "tradealgo s2 swap logger", every 15 minutes and at logon) writes
+  one reading per symbol each weekday, at or after 12:00 UTC, to
+  `data/swaps/fusion/s2/swaps.csv`. `spread-status` shows the last entry and missed weekdays.
+- Energy swaps converted at the quote read with them (2026-12-24 14:36 UTC, mid price):
+
+| Market | Quote | Long | Short | Symmetric markup (only if the roll is in the swap) |
+|---|---|---|---|---|
+| XTIUSD | 80.967 | +2.63 % a year | −8.53 % | 2.95 % |
+| XNGUSD | 3.3575 | **−157.5 %** | +28.1 % | **64.7 %: above 10 %, needs the user's review** |
+
+- These replace the figures converted at the 2024-04-05 price, which must not be used.
+- XNGUSD's long swap is also outside the ±100 % range (O2), so it goes to the user for that too.
+  Real costs are charged in full and gas is not dropped because of them (P2).

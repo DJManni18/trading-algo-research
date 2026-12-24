@@ -822,9 +822,15 @@ def _cmd_spread_status(args: argparse.Namespace) -> int:
     from tradealgo.data import spread_status
     print(spread_status.report(args.broker, args.study, args.since))
     if args.study == "s2":
-        from tradealgo.data import spread_window
+        from tradealgo.data import spread_window, swap_log
         print(spread_window.report(args.broker, args.study))
+        print(swap_log.report(args.broker, args.study))
     return 0
+
+
+def _cmd_log_swaps(args: argparse.Namespace) -> int:
+    from tradealgo.data import swap_log
+    return swap_log.main(args.broker, args.study)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -898,6 +904,10 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     ls.add_argument("--study", default="s2")
     ls.set_defaults(func=_cmd_log_spreads_supervisor)
+    sw = sub.add_parser("log-swaps", help="read-only: record today's MT5 swaps once (P1)")
+    sw.add_argument("--broker", default="fusion", choices=["fusion"])
+    sw.add_argument("--study", default="s2")
+    sw.set_defaults(func=_cmd_log_swaps)
     ub = sub.add_parser("s2-unblind", help="Study 2 verdict (Addendum M4): refuses unless "
                         "every precondition holds and the user types the phrase")
     ub.set_defaults(func=_cmd_s2_unblind)

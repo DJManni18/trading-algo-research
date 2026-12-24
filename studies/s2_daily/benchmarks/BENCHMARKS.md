@@ -54,7 +54,10 @@ Script: `join_benchmarks.py` (run with `-I`); agreement check: `check_joins.py` 
   date 24-Dec-2026]; 3,542 fixings 2011-01-04..2024-12-31, longest gap 6 days. Raw file in
   `data/raw/benchmarks/AUD/`.
 - **USDJPY_DIFF.csv, AUDJPY_DIFF.csv** (+ `*_parts.csv`): quote − base (JPY − USD,
-  JPY − AUD) on each date either publishes, each side the latest fixing on or before it. With
+  JPY − AUD) on each date either publishes, each side the latest fixing on or before it, on a
+  365-day basis: USD fixings (360-day) are multiplied by 365/360 before subtracting, and the
+  parts file records the published rate, its basis and the converted rate (P5). With
   the frozen benchmark formula this gives long = base − quote − m, short = quote − base − m.
-  Ranges: USDJPY_DIFF −5.406 .. +0.035 %, AUDJPY_DIFF −4.690 .. −0.036 %.
+  Ranges: USDJPY_DIFF −5.480 .. +0.034 %, AUDJPY_DIFF −4.690 .. −0.036 % (allowed: −7 .. +1 %,
+  P4).
 - The frozen loader accepts USD, EUR, HKD, JPY_joined, AUD and both DIFF files.
