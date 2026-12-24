@@ -1,4 +1,6 @@
 @echo off
+rem SUPERSEDED 2026-12-24 by the logon task (scripts/register_s2_logger_task.ps1, Addendum M1); running
+rem this by hand is harmless: a second logger exits on the single-instance lock.
 rem Supervisor for the read-only Study 2 spread logger (10 symbols, config/studies/s2/study.yaml).
 rem Restarts it 30 s after any exit. Close the window to stop it.
 rem Log: logs\log_spreads_fusion_s2.log   Data: data\spreads\fusion\s2\YYYY-MM-DD.csv (UTC dates)

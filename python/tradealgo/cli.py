@@ -761,6 +761,10 @@ def _cmd_log_spreads(args: argparse.Namespace) -> int:
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logging.getLogger().addHandler(fh)
     logging.info("log-spreads starting (pid %d)", os.getpid())
+    lock = spread_logger.acquire_lock(log_dir / f"log_spreads_{tag}.lock")    # M1: one logger
+    if lock is None:
+        logging.error("another log-spreads %s is already running; exiting", tag)
+        return 3
 
     broker, reader = _mt5_reader(args.broker)
     cfg = broker.spread_logger
@@ -786,7 +790,8 @@ def _cmd_log_spreads(args: argparse.Namespace) -> int:
         spread_logger.run(reader, symbols, out_dir,
                           cfg.interval_s, reconnect=reconnect,
                           reconnect_after=cfg.reconnect_after_failures,
-                          heartbeat_s=cfg.heartbeat_s, watchdog=dog)
+                          heartbeat_s=cfg.heartbeat_s, watchdog=dog,
+                          heartbeat_file=log_dir / f"heartbeat_{tag}.json")
     except KeyboardInterrupt:
         logging.info("stopped by user (Ctrl+C)")
         return 0
@@ -796,6 +801,17 @@ def _cmd_log_spreads(args: argparse.Namespace) -> int:
     finally:
         dog.stop()
         reader.shutdown()
+    return 0
+
+
+def _cmd_log_spreads_supervisor(args: argparse.Namespace) -> int:
+    from tradealgo.data import logger_supervisor
+    return logger_supervisor.main(args.broker, args.study)
+
+
+def _cmd_spread_status(args: argparse.Namespace) -> int:
+    from tradealgo.data import spread_status
+    print(spread_status.report(args.broker, args.study, args.since))
     return 0
 
 
@@ -865,6 +881,16 @@ def main(argv: list[str] | None = None) -> int:
     al.add_argument("symbols", nargs="*")
     al.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     al.set_defaults(func=_cmd_align_check)
+    ls = sub.add_parser("log-spreads-supervisor",
+                        help="keep MT5 and exactly one spread logger running (M1)")
+    ls.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
+    ls.add_argument("--study", default="s2")
+    ls.set_defaults(func=_cmd_log_spreads_supervisor)
+    st = sub.add_parser("spread-status", help="read-only: last entry, symbols, gaps (M1)")
+    st.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
+    st.add_argument("--study", default="s2")
+    st.add_argument("--since", default="2027-01-04", help="UTC date; gaps counted from here")
+    st.set_defaults(func=_cmd_spread_status)
     for cmd, fn, hlp in (
         ("mt5-symbols", _cmd_mt5_symbols, "list broker symbols (read-only)"),
         ("mt5-specs", _cmd_mt5_specs, "save symbol specs to data/specs/<broker>.json"),

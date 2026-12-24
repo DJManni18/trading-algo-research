@@ -12,6 +12,7 @@ a heartbeat, and a watchdog exits the process if an MT5 call hangs, so a supervi
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import os
 import threading
@@ -50,6 +51,29 @@ def append_rows(out_dir: Path, rows: list[dict], now: datetime) -> Path:
             w.writeheader()
         w.writerows(rows)
     return path
+
+
+def write_heartbeat(path: Path, now: datetime, rows_total: int, last_row_ts: str | None) -> None:
+    """Atomically replace the heartbeat file (M1): time of the latest poll, process id, rows
+    written by this process, and the timestamp of the latest row written."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps({"ts_utc": now.isoformat(timespec="seconds"), "pid": os.getpid(),
+                               "rows_total": rows_total, "last_row_ts": last_row_ts}), "utf-8")
+    os.replace(tmp, path)
+
+
+def acquire_lock(path: Path):
+    """Single-instance lock (M1): an exclusive byte lock on ``path``, held while the process
+    lives. Returns None if another process holds it."""
+    import msvcrt
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = path.open("a+")
+    try:
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        fh.close()
+        return None
+    return fh
 
 
 class Watchdog:
@@ -97,6 +121,7 @@ def run(
     reconnect_after: int = 6,
     heartbeat_s: float = 600.0,
     watchdog: Watchdog | None = None,
+    heartbeat_file: Path | None = None,
 ) -> None:
     """Main loop. ``max_iterations`` is for tests; None = run until interrupted.
 
@@ -106,6 +131,7 @@ def run(
     ``heartbeat_s`` seconds with the rows written since the last one.
     """
     i, failures, rows_since, last_beat = 0, 0, 0, clock()
+    rows_total, last_row_ts = 0, None
     while max_iterations is None or i < max_iterations:
         now = clock()
         try:
@@ -113,6 +139,8 @@ def run(
             if rows:
                 append_rows(out_dir, rows, now)
                 rows_since += len(rows)
+                rows_total += len(rows)
+                last_row_ts = rows[-1]["ts_utc"]
                 failures = 0
             else:
                 failures += 1
@@ -128,6 +156,11 @@ def run(
             log.info("heartbeat: %d rows written in the last %.0f s", rows_since,
                      (now - last_beat).total_seconds())
             rows_since, last_beat = 0, now
+        if heartbeat_file is not None:
+            try:
+                write_heartbeat(heartbeat_file, now, rows_total, last_row_ts)
+            except OSError:
+                log.exception("heartbeat file not written")
         if watchdog is not None:
             watchdog.kick()
         i += 1
