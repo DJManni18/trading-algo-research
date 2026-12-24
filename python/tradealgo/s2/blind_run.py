@@ -123,18 +123,18 @@ def account_size_counts(variant: int = 1) -> dict[str, Any]:
 
 def random_entry_validity(direction: str = "random", n_runs: int = 1000, variant: int = 1,
                           processes: int | None = None) -> dict[str, Any]:
-    """I3/I4 counts only. Calibrates each market's flat share (counts), then asks for
-    ``n_runs`` valid random-entry runs (each market within 2 trades of the strategy, total
-    within 5%); above 10% replaced, retries once with 4 trades per market (I4 fallback); if that
-    also fails, ``stopped``. Placeholder costs: every sealed mean R is NaN; only counts leave.
-    ``direction`` "random" is official (I3); "filter" is information only."""
+    """J2 counts only. Calibrates each market's flat share (counts), runs exactly ``n_runs``
+    random-entry runs (none replaced), and reports the spread of entry counts, how many runs
+    are within 4 trades per market and 5% in total, and whether the median run total is within
+    5% of the strategy's (``median_ok``; if False, the caller stops). Placeholder costs: every
+    sealed mean R is NaN; only counts leave. "random" is official (I3); "filter" information."""
     from tradealgo.s2.random_entries import (
         OFFICIAL_DIRECTION,
         PERIODS,
         RandomEntryPolicy,
         calibrate,
         period_counts,
-        run_many,
+        run_all,
     )
 
     cfg = load_study("s2")
@@ -159,46 +159,33 @@ def random_entry_validity(direction: str = "random", n_runs: int = 1000, variant
                      config={"n_runs": n_runs, "target": target, "flat_share": share},
                      data_start=strat.test_start, data_end=strat.test_end, sample="OOS_BLIND",
                      cost_model="PLACEHOLDER_NAN", sizing_mode="research_fixed_equity",
-                     notes=f"criterion 7 validity counts only (Addendum I4), {label}")
+                     notes=f"criterion 7 counts only (Addendum J2), {label}")
     try:
-        res = run_many(data, p, target, n_runs, direction=direction, processes=processes,
-                       flat_share=share, **kw)
-        tol = 2
-        stage2 = None
-        if res["stopped"]:                                    # I4 fallback: 4 per market
-            tol = 4
-            stage2 = {"attempted": len(res["tried"]), "replaced": res["replaced"],
-                      "valid": len(res["runs"])}
-            res = run_many(data, p, target, n_runs, direction=direction, processes=processes,
-                           flat_share=share, tol_market=4, seed0=30261224, **kw)
+        res = run_all(data, p, target, n_runs, direction=direction, processes=processes,
+                      flat_share=share, **kw)
     except Exception as e:
         elog.fail(rid, repr(e))
         raise
-    tried = pd.DataFrame([x["per_market"] for x in res["tried"]])
-    per_t = pd.DataFrame([x["periods"] for x in res["tried"]])
-    # evenness reference: the share of eligible days per period (summed over markets)
+    per = pd.DataFrame([x["per_market"] for x in res["runs"]])
+    per_t = pd.DataFrame([x["periods"] for x in res["runs"]])
+    tot = pd.Series(res["totals"])
+    q = [0.0, 0.05, 0.25, 0.5, 0.75, 0.95, 1.0]
     pol = RandomEntryPolicy(data, p, target, 0, direction)
-    elig_days = []
-    for m, e in pol.elig.items():
-        d = pd.to_datetime(data[m].bars["day"].iloc[e])
-        elig_days.append(d.dt.year)
-    ey = pd.concat(elig_days)
-    elig_share = {f"{a}-{b}": round(float(((ey >= a) & (ey <= b)).mean()), 3) for a, b in PERIODS}
-    tot = per_t.sum(axis=1)
-    out = {"run_id": rid, "direction": direction, "label": label, "tol_market_used": tol,
-           "tol2_stage": stage2 or "passed",
-           "valid_runs": len(res["runs"]), "attempted": len(res["tried"]),
-           "replaced": res["replaced"], "stopped": res["stopped"], "target": target,
-           "target_total": int(sum(target.values())),
+    ey = pd.concat([pd.to_datetime(data[m].bars["day"].iloc[e]).dt.year
+                    for m, e in pol.elig.items()])
+    out = {"run_id": rid, "direction": direction, "label": label, "n_runs": len(res["runs"]),
+           "target": target, "target_total": int(sum(target.values())),
+           "n_within_4_and_5pct": res["n_within"], "median_total": res["median_total"],
+           "median_ok": res["median_ok"],
+           "total_quantiles": {str(k): float(v) for k, v in tot.quantile(q).items()},
+           "per_market_quantiles": {m: [float(x) for x in per[m].quantile(q)] for m in target},
+           "per_market_outside_4": {m: int(((per[m] - target[m]).abs() > 4).sum())
+                                    for m in target},
            "flat_share": {m: round(v, 3) for m, v in share.items()},
-           "mean_trades_per_market": tried.mean().round(2).to_dict(),
-           "invalid_share_by_market_tol": {
-               m: round(float(((tried[m] - target[m]).abs() > tol).mean()), 3) for m in target},
-           "max_abs_miss_per_market": (tried - pd.Series(target)).abs().max().astype(int)
-           .to_dict(),
-           "mean_total": round(float(tried.sum(axis=1).mean()), 1),
-           "period_share_random": (per_t.div(tot, axis=0).mean().round(3).to_dict()),
-           "period_share_eligible_days": elig_share,
+           "period_share_random": per_t.div(per_t.sum(axis=1), axis=0).mean().round(3).to_dict(),
+           "period_share_eligible_days": {f"{a}-{b}": round(float(((ey >= a) & (ey <= b))
+                                                                  .mean()), 3)
+                                          for a, b in PERIODS},
            "strategy_period_counts": period_counts(strat_run.trade_dates["entry_day"])}
     elog.finish(rid, {k: v for k, v in out.items() if k != "run_id"})
     return out

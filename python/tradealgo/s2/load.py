@@ -74,8 +74,12 @@ def eia_roll_parts(name: str, bars: pd.DataFrame) -> dict:
 
 def eia_offsets(name: str, bars: pd.DataFrame, variant: str) -> pd.Series:
     from tradealgo.s2 import eia_rolls as er
-    from tradealgo.s2.rolls import offsets_from_removed
+    from tradealgo.s2.rolls import load_params, offsets_from_removed
 
     p = eia_roll_parts(name, bars)
-    rem, _ = er.removals(p["d"], p["exp"], p["table"], p["bd"], variant)
+    stress = load_params()["eia"].get("oil_stress")
+    if name == "XTIUSD" and variant != "even" and stress:          # J4
+        rem, _ = er.stress_removals(p["d"], p["exp"], p["bd"], variant, stress)
+    else:
+        rem, _ = er.removals(p["d"], p["exp"], p["table"], p["bd"], variant)
     return offsets_from_removed(rem, bars["day"])

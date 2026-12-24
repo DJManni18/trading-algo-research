@@ -13,6 +13,9 @@ removed as if it were roll gap. Instead:
    window removes 1/n x that day's C2 - C1. Stress versions put the roll's whole removed amount
    on the window's first or last day (H4 CHANGE THRESHOLD).
 The removed amounts become additive back-adjustment offsets (``rolls.offsets_from_removed``).
+XTIUSD stress versions (J4, ``stress_removals``): the whole roll on the business day
+``early_bd`` (17) before expiry, or ``late_bd`` (1) before it, removing that day's C2 - C1;
+``late_override`` fixes the late day for named expiries (May 2020: 2020-04-14).
 Parameters: ``eia`` in config/studies/s2/rolls.yaml.
 """
 
@@ -173,3 +176,35 @@ def year_report(rep: pd.DataFrame, tol: float = 0.10) -> pd.DataFrame:
     y["diff_pct"] = (y["removed_atr"] - y["raw_gap_atr"]) / y["raw_gap_atr"].abs()
     y["flag"] = y["diff_pct"].abs() > tol
     return y
+
+
+def stress_removals(d: pd.DataFrame, exp: list[date], bd: pd.DatetimeIndex, variant: str,
+                    prm: dict) -> tuple[pd.Series, pd.DataFrame]:
+    """J4 XTIUSD stress: each roll's whole gap (that day's C2 - C1) on one day: ``first_day`` =
+    the business day ``early_bd`` before expiry, ``last_day`` = ``late_bd`` before expiry (or
+    ``late_override[expiry]``). A day that is not a Fusion day moves to the next Fusion day;
+    rolls whose day is past the data are skipped."""
+    if variant not in ("first_day", "last_day"):
+        raise ValueError(variant)
+    rem = pd.Series(0.0, index=d.index)
+    bdl = list(bd.date)
+    gap = d["cl2"] - d["cl1"]
+    over = {pd.Timestamp(k).date(): pd.Timestamp(v).date()
+            for k, v in (prm.get("late_override") or {}).items()}
+    rep = []
+    for b in exp:
+        if b not in set(bdl):
+            continue
+        k = bdl.index(b)
+        if variant == "first_day":
+            x = bdl[k - int(prm["early_bd"])]
+        else:
+            x = over.get(b, bdl[k - int(prm["late_bd"])])
+        later = [y for y in d.index if y >= x]
+        if not later or later[0] > b:
+            continue
+        x = later[0]
+        rem.loc[x] += float(gap.loc[x])
+        rep.append({"expiry": b, "year": b.year, "day": x,
+                    "removed_atr": float(gap.loc[x] / d.loc[x, "atr_prev"])})
+    return rem, pd.DataFrame(rep)

@@ -225,7 +225,7 @@ def test_eia_offsets_passes_the_variant_to_removals(monkeypatch, variant) -> Non
         return pd.Series([0.0, 1.0, 0.0], index=list(days)), pd.DataFrame()
 
     monkeypatch.setattr(er, "removals", fake_removals)
-    off = load.eia_offsets("XTIUSD", pd.DataFrame({"day": days}), variant)
+    off = load.eia_offsets("XNGUSD", pd.DataFrame({"day": days}), variant)   # J4: oil differs
     assert seen["v"] == variant and list(off) == [1.0, 0.0, 0.0]
 
 
@@ -329,3 +329,58 @@ def test_loader_warmup_first_entry_day_and_jpn225_start(monkeypatch) -> None:
     short = strat.model_copy(update={"warmup_bars": len(days)})
     assert load.market_bars(None, short, {"US500": mk("US500")})["US500"].first_entry_day \
         is None
+
+
+# ---- J4: oil stress versions at fixed days before expiry -----------------------------------------
+def test_oil_stress_days_and_amounts() -> None:
+    d, exp, bd = _world()
+    prm = {"early_bd": 17, "late_bd": 1, "late_override": {}}
+    bdl = list(bd.date)
+    for variant, back in (("first_day", 17), ("last_day", 1)):
+        rem, rep = er.stress_removals(d, exp, bd, variant, prm)
+        r = rep.set_index("expiry").loc[exp[3]]
+        k = bdl.index(exp[3])
+        assert r["day"] == bdl[k - back]
+        gap = d.loc[r["day"], "cl2"] - d.loc[r["day"], "cl1"]
+        assert rem[r["day"]] == pytest.approx(gap)                 # that day's whole gap
+        assert (rem[(rem.index > exp[2]) & (rem.index <= exp[3])] != 0).sum() == 1
+    with pytest.raises(ValueError):
+        er.stress_removals(d, exp, bd, "even", prm)
+
+
+def test_oil_stress_late_override_and_no_negative_print() -> None:
+    d, exp, bd = _world()
+    b = exp[3]
+    bdl = list(bd.date)
+    k = bdl.index(b)
+    d.loc[bdl[k - 1], "cl1"] = -37.63                              # an expiry-eve print
+    over = bdl[k - 5]
+    prm = {"early_bd": 17, "late_bd": 1, "late_override": {str(b): str(over)}}
+    rem, rep = er.stress_removals(d, exp, bd, "last_day", prm)
+    r = rep.set_index("expiry").loc[b]
+    assert r["day"] == over and rem[bdl[k - 1]] == 0.0
+    assert rem[over] == pytest.approx(d.loc[over, "cl2"] - d.loc[over, "cl1"])
+
+
+def test_loader_uses_oil_stress_only_for_xtiusd_stress_variants(monkeypatch) -> None:
+    from tradealgo.s2 import load
+    days = pd.Series(pd.bdate_range("2016-01-04", periods=3).date)
+    calls = []
+    monkeypatch.setattr(load, "eia_roll_parts", lambda name, bars: {
+        "d": None, "exp": None, "table": None, "bd": None})
+    z = (pd.Series([0.0, 1.0, 0.0], index=list(days)), pd.DataFrame())
+    monkeypatch.setattr(er, "removals", lambda *a, **k: calls.append("window") or z)
+    monkeypatch.setattr(er, "stress_removals", lambda *a, **k: calls.append(("fixed", a[3])) or z)
+    bars = pd.DataFrame({"day": days})
+    load.eia_offsets("XTIUSD", bars, "first_day")
+    load.eia_offsets("XTIUSD", bars, "last_day")
+    load.eia_offsets("XTIUSD", bars, "even")
+    load.eia_offsets("XNGUSD", bars, "last_day")
+    assert calls == [("fixed", "first_day"), ("fixed", "last_day"), "window", "window"]
+
+
+def test_rolls_config_may_2020_late_day() -> None:
+    from tradealgo.s2.rolls import load_params
+    o = load_params()["eia"]["oil_stress"]
+    assert (o["early_bd"], o["late_bd"]) == (17, 1)
+    assert o["late_override"] == {"2020-04-21": "2020-04-14"}

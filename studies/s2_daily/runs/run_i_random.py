@@ -1,5 +1,5 @@
 """Addendum I3/I4: criterion 7 random-entry validity, COUNTS ONLY (placeholder costs: every
-sealed mean R is NaN). Usage (from python/): run_i_random.py [random|filter] [n_runs]"""
+sealed mean R is NaN). Addendum J2: all runs kept. Usage (from python/): run_i_random.py [random|filter] [n_runs]"""
 import json
 import sys
 import warnings

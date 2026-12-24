@@ -214,7 +214,14 @@ def judge(m: dict[str, Any]) -> dict[int, bool]:
     """The 8 frozen thresholds (§4b) applied to computed metrics ``m``:
     n_trades, trades_per_market {market: n}, n_universe, sharpe, max_dd, mc_dd_p95,
     sectors_positive, markets_positive, net_without_best_year, pf_stress, sharpe_stress, dsr,
-    expectancy_r, random_r (mean R of each random-entry run), sub_period_returns (4)."""
+    expectancy_r, random_r (mean R of each of the 1,000 random-entry runs, none replaced),
+    random_r_in_tol (the same, only runs within 4 trades per market and 5% in total),
+    sub_period_returns (4).
+
+    Criterion 7 (J2 CHANGE THRESHOLD): expectancy strictly above the 95th percentile of BOTH
+    random_r and random_r_in_tol."""
+    if len(m["random_r_in_tol"]) == 0:
+        raise ValueError("criterion 7: no random run within tolerance (J2); stop and report")
     tpm = m["trades_per_market"]
     return {
         1: m["n_trades"] >= 300 and len(tpm) == m["n_universe"] and min(tpm.values()) >= 20,
@@ -224,7 +231,8 @@ def judge(m: dict[str, Any]) -> dict[int, bool]:
            and m["net_without_best_year"] > 0,
         5: m["pf_stress"] > 1.0 and m["sharpe_stress"] > 0.20,
         6: m["dsr"] >= 0.95,
-        7: m["expectancy_r"] > float(np.quantile(m["random_r"], 0.95)),
+        7: (m["expectancy_r"] > float(np.quantile(m["random_r"], 0.95))
+            and m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),
         8: sum(x > 0 for x in m["sub_period_returns"]) >= 3 and len(m["sub_period_returns"]) == 4,
     }
 
@@ -250,11 +258,12 @@ def go_decision(all_8: bool, e1: dict[int, bool] | None,
 
 def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str],
              trial_sharpes: list[float], stressed: dict[str, float], random_r: list[float],
+             random_r_in_tol: list[float],
              risk: float, start_equity: float, years: float = 12.0,
              without_hk50: dict[str, float] | None = None,
              roll_variants_go: dict[str, bool] | None = None) -> dict[str, Any]:
     """The 8 frozen criteria (§4b), tripwires, E1 and the H4 roll condition.
-    ``stressed``: {'pf', 'sharpe'} at costs x1.5. ``random_r``: mean net R of each valid
+    ``stressed``: {'pf', 'sharpe'} at costs x1.5. ``random_r``: mean net R of each
     random-entry run. ``without_hk50``: {'sharpe', 'pf_stress', 'sharpe_stress', 'dsr'} of the
     run without HK50 (E1). ``roll_variants_go``: {'first_day': go, 'last_day': go} (H4)."""
     r = daily_returns(equity)
@@ -271,6 +280,7 @@ def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str]
          "net_without_best_year": br["net_without_best_year"], "pf_stress": stressed["pf"],
          "sharpe_stress": stressed["sharpe"], "dsr": ds["dsr"],
          "expectancy_r": float(trades["r"].mean()), "random_r": random_r,
+         "random_r_in_tol": random_r_in_tol,
          "sub_period_returns": sub_period_returns(eqd)}
     c = judge(m)
     win = float((trades["net_aud"] > 0).mean())

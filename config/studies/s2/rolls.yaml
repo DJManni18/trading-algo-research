@@ -18,3 +18,7 @@ eia:
   min_rolls_per_year: 4        # fewer classifiable rolls in a year: all-years median
   gas_expiry_jump_until: 2012  # XNGUSD up to this year: window = the expiry day
   end: "2024-04-05"            # last EIA day; energy test period ends here (I1)
+  # Addendum J4 (CHANGE THRESHOLD): XTIUSD stress versions at fixed days before expiry, each
+  # removing that day's whole C2 - C1 gap. May 2020 contract (expiry 2020-04-21): late version
+  # on 2020-04-14, the last day before DATA.md E4 shows Fusion following June (never -37.63).
+  oil_stress: {early_bd: 17, late_bd: 1, late_override: {"2020-04-21": "2020-04-14"}}

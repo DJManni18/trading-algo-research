@@ -129,11 +129,6 @@ def calibrate(data: dict[str, MarketBars], params, target: dict[str, int], *,
     return share
 
 
-def over_limit(replaced: int, n_runs: int, max_replaced_share: float = 0.10) -> bool:
-    """H2: stop once more than ``max_replaced_share`` of the requested runs were replaced."""
-    return replaced > max_replaced_share * n_runs
-
-
 def valid(per_market: dict[str, int], target: dict[str, int], tol_market: int = 2,
           tol_total: float = 0.05) -> bool:
     """H2 validity: every market within ``tol_market`` trades, the total within ``tol_total``."""
@@ -159,34 +154,29 @@ def _one(args: tuple) -> dict[str, Any]:
             "dropped": pol.finish(), "periods": period_counts(r.trade_dates["entry_day"])}
 
 
-def run_many(data: dict[str, MarketBars], params, target: dict[str, int], n_runs: int, *,
-             direction: str, seed0: int = 20261224, processes: int | None = None,
-             tol_market: int = 2, tol_total: float = 0.05, max_replaced_share: float = 0.10,
-             flat_share: dict[str, float] | None = None, **kw: Any) -> dict[str, Any]:
-    """``n_runs`` valid random-entry runs (H2). ``target``: the strategy's executed entries per
-    market. ``flat_share``: from ``calibrate`` (I4). ``kw`` are ``engine.run`` keywords.
-    Returns the valid runs (mean R sealed), the number replaced, ``stopped`` = True if
-    replacements exceeded the allowed share, and ``tried`` (counts of every attempt)."""
+TOL_MARKET, TOL_TOTAL = 4, 0.05            # J2: the within-tolerance subset
+MEDIAN_TOTAL_TOL = 0.05                     # J2: median run total within 5% of the strategy's
+
+
+def run_all(data: dict[str, MarketBars], params, target: dict[str, int], n_runs: int, *,
+            direction: str, seed0: int = 20261224, processes: int | None = None,
+            flat_share: dict[str, float] | None = None, **kw: Any) -> dict[str, Any]:
+    """J2: exactly ``n_runs`` random-entry runs with seeds ``seed0 .. seed0 + n_runs - 1``;
+    none is replaced. Each run is flagged ``within`` (every market within 4 trades of the
+    strategy's count and the total within 5%). ``median_ok``: the median run total is within 5%
+    of the strategy's total (else the caller stops). ``kw`` are ``engine.run`` keywords."""
     if direction not in DIRECTIONS:
         raise ValueError(f"direction must be one of {DIRECTIONS}")
-    runs: list[dict] = []
-    tried: list[dict] = []                       # every attempted run (counts, diagnostics)
-    replaced, seed = 0, seed0
+    jobs = [(data, params, target, seed0 + k, direction, flat_share, kw) for k in range(n_runs)]
     with ProcessPoolExecutor(max_workers=processes) if processes != 1 else _Serial() as ex:
-        while len(runs) < n_runs:
-            need = n_runs - len(runs)
-            jobs = [(data, params, target, seed + k, direction, flat_share, kw)
-                    for k in range(need)]
-            seed += need
-            for res in ex.map(_one, jobs, chunksize=max(1, need // 64)):
-                tried.append({"per_market": res["per_market"], "periods": res["periods"]})
-                if valid(res["per_market"], target, tol_market, tol_total):
-                    runs.append(res)
-                else:
-                    replaced += 1
-            if over_limit(replaced, n_runs, max_replaced_share):
-                return {"runs": runs, "replaced": replaced, "stopped": True, "tried": tried}
-    return {"runs": runs, "replaced": replaced, "stopped": False, "tried": tried}
+        runs = list(ex.map(_one, jobs, chunksize=max(1, n_runs // 64)))
+    for r in runs:
+        r["within"] = valid(r["per_market"], target, TOL_MARKET, TOL_TOTAL)
+    totals = [sum(r["per_market"].values()) for r in runs]
+    want = sum(target.values())
+    med = float(np.median(totals)) if totals else float("nan")
+    return {"runs": runs, "n_within": sum(r["within"] for r in runs), "totals": totals,
+            "median_total": med, "median_ok": abs(med - want) <= MEDIAN_TOTAL_TOL * want}
 
 
 class _Serial:
