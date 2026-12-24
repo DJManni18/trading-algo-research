@@ -1500,6 +1500,105 @@ patch round.
   - Fusion never showed the −37.63 price, so that gap must not enter the test.
 - XNGUSD stress versions are unchanged (I2: same windows).
 
+## Addendum K (2026-12-24): rulings on the six text-silent points (J3c), J1 late closes
+
+The user's rulings, recorded before any code change. No Study 2 performance result may be
+produced. Where a ruling left a detail open, the detail below is the user's choice from the S1–S6
+questions, named as such. These are the rules both versions (engine and independent) follow.
+
+**K1. Account mechanics (S1–S5).**
+- **Financing (S1):** charged nightly, at each rollover in B3 (the end of server day d, 17:00 NY,
+  Monday–Friday, the triple weekday counting 3).
+  - Amount = signed annual rate / 365 × weight × real price × lots × contract size × AUD rate.
+  - The real price is that night's real close: the close of the market's latest bar with a
+    trading date on or before d, minus its roll offset.
+  - The AUD rate is the latest rate stamped at or before the rollover.
+  - Booked into cash at the rollover.
+- **FX for fills (S2):** price P&L converts at the latest rate stamped at or before the exit
+  fill. An end-of-test exit converts at its close time. Sizing is unchanged: the stop distance
+  converts at the latest rate at or before the signal close.
+- **Commission (S3):** half the round-turn commission is paid at each fill.
+- **Marking (S4, engine):**
+  - Each open position is marked at its own market's closes only, at that close's AUD rate.
+  - A new position counts from its first close. Until then its mark is zero, though the
+    entry's half commission is already in cash.
+- **Same instant (S5):** at one instant, all closes are processed first. That covers marks,
+  stop triggers, end-of-test exits and the financing booked at that instant. Then entry
+  decisions run in priority order (the cap order is unchanged). Then opens fill (H1).
+  - Sizing on current equity uses cash plus every mark after all closes at that instant.
+  - An end-of-test exit at that instant frees cap room for decisions at that instant (H1: "at
+    or after that time").
+
+**K2. Daily series and statistics (S6; follows A3 everywhere).**
+- **Day of each amount (also J1 late closes, K3):**
+  - A change in a position's mark, or an end-of-test exit, at a bar's close belongs to that
+    bar's own trading date (`day`). This holds even when the bar really closed at 00:00 UTC
+    the next day.
+  - A fill at a bar's open belongs to that bar's trading date. For an exit fill the amount is
+    the realised P&L minus the half commission, less the position's last mark.
+  - Financing for the rollover ending server day d belongs to d.
+  - This dating is for daily returns only. Signals, exits, fills, sizing and cap timing still
+    use the real close and open times.
+- **Daily series:**
+  - It runs from the first trading day of the test to the last bar date of the test. The test
+    starts on the study's `test_start` (2013-01-01); for synthetic data, the earliest first
+    entry day.
+  - It contains every trading date of any market in that range, plus any other date that
+    carries an amount, so no day with P&L is dropped. Flat days are zero.
+  - Equity(d) = start equity + every amount dated on or before d.
+  - The return on a day = Equity(d) / Equity(previous day in the series) − 1. The first day uses
+    the start equity, and no placeholder return is added before the first day.
+  - Daily P&L sums to total trade P&L to the cent.
+- **Annualisation:** k = number of daily returns / years. "Years" is the length of the test
+  period: 12 for 2013–2024, and `years` for synthetic data.
+  - Sharpe = mean / standard deviation (ddof 1) × √k, used in criterion 2, criterion 5 and the
+    tripwire.
+  - **Disclosed:** with about 260 trading dates a year this gives a Sharpe about 1.6% higher
+    than using 252.
+- **DSR and the A3 interval:**
+  - T = the number of daily returns.
+  - Moments are sample (bias-corrected) moments: skewness G1, and kurtosis = excess G2 + 3
+    (non-excess). These are the values pandas `Series.skew()` and `Series.kurt() + 3` give.
+  - The trial-Sharpe variance (ddof 1, 0.15² floor) is unchanged. The annual-to-daily
+    conversion uses k.
+- **Sub-periods (criterion 8):** return = Equity(last day in the period) / Equity(the day
+  before the period's first day in the series, or start equity) − 1. A period with no day
+  reports NaN and fails.
+- **Best year:** a year's P&L = Equity(its last day) − Equity(the last day before it, or start
+  equity).
+
+**K3. J1 late closes.** For daily returns, a bar's P&L belongs to its own trading day (K2).
+- This removes the one-day lag of US500 and HK50 to 2018-03-09, XTIUSD to 2013-04-19 and XNGUSD
+  to 2014-05-09.
+- **Reason (user):** the lag puts those markets a day out from the others, which can understate
+  portfolio volatility and flatter the Sharpe.
+- The count of market-days that move is reported in BUILD.md, and a test covers it.
+
+**K4. J4 May 2020 oil: user line held, facts corrected.** The user wrote:
+> CHANGE THRESHOLD: late roll date 2020-04-14 -> 2020-04-07, reason: EIA prices show Fusion
+> already closer to the June contract from 2020-04-08, so a later date removes a gap Fusion
+> never had
+- The reason rests on a wrong statement by the builder, who had printed EIA only from 04-08.
+- EIA shows Fusion's close nearer the June contract on 2020-04-01 and continuously from
+  2020-04-03 (`DATA.md` E4, corrected). So 2020-04-07 would also remove a gap Fusion never had.
+- **Not applied.** The late day stays 2020-04-14 until the user re-rules. It is a config value
+  (`rolls.yaml`), outside the code hash.
+
+**K5. Independent build.** Its agent saw recent commit titles in its git status. Accepted and
+stays disclosed.
+
+**K6. Procedure.**
+1. Apply K1–K3 to both versions separately. The independent version is updated from this text,
+   not from the engine.
+2. Rerun all 24 datasets, plus at least 6 new ones with 00:00 UTC closes, holidays with stale FX
+   rates, and several markets closing at once.
+3. A new silent point that changes no official output takes the independent version's choice
+   and is recorded. One that changes an official output stops the work for a ruling.
+4. After a full match, run J3(d): at least 30 fresh blind errors, at least 90% caught. If it
+   fails, stop without patching.
+5. If it passes, run J3(e): freeze the code and record its hash. Cost values stay in config,
+   outside the hash. Any later code change means rerunning J3(c).
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1532,3 +1631,7 @@ patch round.
   1,000 runs, beat p95 of all and of within-tolerance runs (CHANGE THRESHOLD); independent
   build + comparison + 30-plant round; oil stress at 17 bd / last day before expiry (CHANGE
   THRESHOLD), May 2020 late day 2020-04-14. Recorded before code.
+- 2026-12-24: Addendum K: S1–S6 rulings (nightly financing; fill FX at the fill; half commission
+  per fill; engine marking; closes before sizing; A3 statistics with observed k and actual T);
+  daily P&L on each bar's own trading day (J1 late closes); J4 2020-04-07 line held (its reason
+  was based on a wrong builder statement). Recorded before code.
