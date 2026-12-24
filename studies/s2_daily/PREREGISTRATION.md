@@ -1144,6 +1144,61 @@ descriptive and has no threshold.
 
 **E7.** `xlrd==2.0.2` is a pinned development dependency, used only to read the EIA `.xls` files.
 
+---
+
+## Addendum F (2026-12-24): HK50 flagged days, AUDJPY, count correction, rolls, gate
+
+Recorded and committed before any of these runs. There is still no Study 2 result. Every
+earlier failure stays on record, and the E1 condition (criteria 2, 5 and 6 must also pass
+without HK50) stays.
+
+**F1. HK50 flagged days (user ruling).**
+- **Hypothesis (user):** Fusion's older HK50 bars end with the Hong Kong day session, not at
+  17:00 New York.
+- **The user had already seen two days when setting this rule:** 2020-03-12 (Fusion 24,286 vs
+  official 24,309) and 2020-03-24 (22,605 vs about 22,663).
+- **Source:** the official Hang Seng daily open, high, low and close, by normal means. Any
+  secondary source is named.
+- **(a) Pass rule.** Each of the 11 flagged Fusion prices must lie inside that day's official
+  high–low range, widened by 0.25 × ATR(100). The 11 prices are:
+  - the closes on 2017-06-01, 2019-06-18, 2019-08-05, 2019-08-23, 2020-03-12, 2020-03-16,
+    2020-03-18 and 2020-03-24;
+  - the opens on 2012-05-22, 2014-02-04 and 2020-03-16.
+
+  The ATR is Fusion's ATR(100) at the previous close, as in D2.
+  - **0–2 misses:** listed as suspected and disclosed, no repairs. HK50 is cleared for the data
+    gate.
+  - **3 or more misses, or no usable source:** stop.
+- **(b) Information only:**
+  - for each year 2011–2024, the median of (Fusion close − official close) ÷ ATR, signed and
+    absolute;
+  - any date on which Fusion's HK50 hours appear to change.
+- **(c) If the hypothesis holds:**
+  - confirm there's no lookahead: the signal waits for the bar's assumed close and fills at the
+    next bar's open;
+  - correct `DATA.md`, and disclose that older HK50 closes are earlier prices than their
+    timestamp suggests;
+  - check JPN225 and EUSTX50 for the same issue.
+
+**F2. AUDJPY 2020-03-09:**
+- The bar is kept, with no repair. It stays listed as suspected.
+- The HistData M1 low of 64.356 (01:50 UTC) is noted as supporting evidence.
+- It does not block the gate.
+
+**F3. Correction to the E5 count:** the listing had **7 rows covering 6 market-days**. XNGUSD
+2018-11-15 appears twice (low and close). So 5 market-days are confirmed and 1 (AUDJPY) is
+suspected. No day was left out.
+
+**F4. Contract rolls:**
+- §3 requires a roll check for XTIUSD and XNGUSD before any backtest ("test for clustering of
+  jumps on roll days"). It has not been done yet.
+- Pending Fusion item 5 asks how the roll is applied.
+- A rule is proposed (in `DATA.md`), **not adopted**. It must be settled before unblinding. It
+  does not block the data gate.
+
+**F5. Gate:** if F1 clears and F3 is explained, the data-phase gate is approved to close with
+the disclosures listed in `DATA.md`.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1162,3 +1217,5 @@ descriptive and has no threshold.
   before these runs.
 - 2026-12-24: Addendum E: HK50 must not carry a GO (stricter), cleaning limited to ETXEUR
   2018-12-17+, XNGUSD 5-day test, WTI April 2020, bad-print listing. Recorded before these runs.
+- 2026-12-24: Addendum F: HK50 flagged-day test against official Hang Seng, AUDJPY kept, E5 count
+  corrected, roll rule to be proposed, gate condition. Recorded before these runs.
