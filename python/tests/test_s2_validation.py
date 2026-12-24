@@ -292,7 +292,7 @@ def test_blocked_entries_are_redrawn() -> None:
     dropped = pol.finish()
     got = r.counts["trades_per_market"]
     assert n_cap > 0
-    assert all(got[m] + dropped[m] == target[m] for m in target)     # capped picks redrawn
+    assert all(got[m] + dropped[m] == target[m] for m in target)     # blocked still needed
     assert len(r.decisions) == sum(got.values()) + n_cap
 
 
@@ -357,7 +357,8 @@ def test_random_entries_never_on_a_neutral_filter_day() -> None:
     flat = MarketBars(mk("F"), bars([100.0] * 120, start="2012-01-02", gap=0.0),
                       date(2012, 1, 1))                           # EMAs equal every day
     pol = RandomEntryPolicy({"F": flat}, P, {"F": 5}, 1, "random")
-    assert len(pol.elig["F"]) == 0 and pol.draws["F"] == []
+    assert len(pol.elig["F"]) == 0 and pol.need["F"] == 0
+    assert all(pol.pick("F", i) == 0 for i in range(120))
 
 
 def test_replacement_stop_threshold_is_10_percent() -> None:
@@ -372,3 +373,83 @@ def test_tripwire_blocks_a_go() -> None:
                                         "log_equity_r2": False}) is True
     assert v.go_decision(True, e1, rv, {"sharpe": True, "win_rate": False,
                                         "log_equity_r2": False}) is None
+
+
+# ---- I3/I4: official direction, sequential sampling, calibration, evenness -----------------------
+def test_official_direction_is_random_50_50() -> None:
+    from tradealgo.s2.random_entries import OFFICIAL_DIRECTION
+    assert OFFICIAL_DIRECTION == "random"
+
+
+def test_entry_chance_is_needed_over_estimated_flat_days_left() -> None:
+    data = _synthetic_universe()
+    pol = RandomEntryPolicy(data, P, {"A": 10}, 1, "random", {"A": 0.5})
+    e = pol.elig["A"]
+    i = int(e[len(e) - 40])                              # 40 eligible days left incl. today
+    assert pol.chance("A", i) == pytest.approx(10 / (40 * 0.5))
+    pol.need["A"] = 3
+    assert pol.chance("A", i) == pytest.approx(3 / 20)
+    assert pol.chance("A", int(e[-1])) == 1.0            # last eligible day: capped at 1
+
+
+def test_blocked_entry_still_counts_as_needed() -> None:
+    data = _synthetic_universe()
+    pol = RandomEntryPolicy(data, P, {"A": 5}, 1, "random", {"A": 1e-9})   # chance 1
+    i = int(pol.elig["A"][0])
+    assert pol.pick("A", i) != 0 and pol.need["A"] == 4
+    pol.blocked("A", i)
+    assert pol.need["A"] == 5
+
+
+def test_calibrated_runs_hit_the_target_counts() -> None:
+    from tradealgo.s2.random_entries import calibrate
+    data = _synthetic_universe()
+    target = {"A": 4, "B": 7, "C": 8, "D": 6}            # well inside capacity (A holds ~70 d)
+    kw = _kw(data)
+    share = calibrate(data, P, target, seeds=(1, 2), rounds=2, **kw)
+    assert all(0.0 < v <= 1.0 for v in share.values())
+    ok = 0
+    for seed in range(10):
+        pol = RandomEntryPolicy(data, P, target, 100 + seed, "random", share)
+        got = run(data, P, entry_policy=pol, **kw).counts["trades_per_market"]
+        ok += valid(got, target)
+        assert sum(got.values()) + sum(pol.finish().values()) == sum(target.values())
+    assert ok >= 8, ok
+
+
+def test_calibration_reads_counts_only() -> None:
+    """calibrate never opens a sealed result: it must work on real-mode (sealed) runs."""
+    from tradealgo.s2.random_entries import calibrate
+    data = _synthetic_universe()
+    kw = {**_kw(data), "synthetic": False}
+    share = calibrate(data, P, {"A": 5, "B": 5}, seeds=(1,), rounds=1, **kw)
+    assert set(share) == set(data)
+
+
+def test_entries_spread_evenly_over_time() -> None:
+    """Entries per flat eligible day are about the same in each quarter of the eligible days
+    (option b does not bunch entries at the end, unlike the H2 redraw policy)."""
+    from tradealgo.s2.random_entries import calibrate
+    rng = np.random.default_rng(5)
+    c = list(100 * np.exp(np.cumsum(rng.normal(0, 0.01, 1600))))
+    data = {"A": MarketBars(mk("A"), bars(c, start="2012-01-02", gap=0.0), date(2012, 6, 1))}
+    target = {"A": 30}
+    share = calibrate(data, P, target, seeds=(1, 2, 3, 4), rounds=4, **_kw(data))
+    ent, flat = np.zeros(4), np.zeros(4)
+    for seed in range(20):
+        pol = RandomEntryPolicy(data, P, target, seed, "random", share)
+        r = run(data, P, entry_policy=pol, **_kw(data))
+        e = pol.elig["A"]
+        q = lambda idx, e=e: np.histogram(np.searchsorted(e, idx) / len(e), 4, (0, 1))[0]  # noqa: E731
+        ent += q(r.sealed.open_synthetic()["trades"]["signal_idx"].to_numpy())
+        flat += q(np.asarray(pol.asked_idx["A"]))
+    rate = ent / flat
+    assert rate.max() / rate.min() < 1.6, rate      # H2 redraw policy: entries piled at the end
+    assert ent[3] / ent.sum() < 0.35, ent
+
+
+def test_period_counts_uses_the_four_3_year_periods() -> None:
+    from tradealgo.s2.random_entries import period_counts
+    d = pd.Series(pd.to_datetime(["2013-01-02", "2015-12-31", "2016-01-04", "2021-06-01",
+                                  "2024-12-31", "2012-12-31"]))
+    assert period_counts(d) == {"2013-2015": 2, "2016-2018": 1, "2019-2021": 1, "2022-2024": 1}
