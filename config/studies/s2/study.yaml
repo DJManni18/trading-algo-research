@@ -47,6 +47,7 @@ cost_model_blockers:
   8: "Trading hours, breaks and holidays per symbol — PENDING FUSION"
   9: "Gap and stop fills; guaranteed stops — PENDING FUSION"
   10: "Margin / leverage per symbol, retail AUD — PENDING FUSION"
+  11: "Whether XTIUSD/XNGUSD financing already includes roll cost (H4: not counted twice) — PENDING FUSION"
 
 # Study 2's holdout checklist (pre-registration D10). H1's news blockers do not apply.
 # The holdout guard also refuses while cost_model_blockers is not empty.
@@ -55,3 +56,5 @@ holdout_open_blockers:
     HistData in January 2027; if still missing, fill from Fusion D1, flagged, and document in
     studies/s2_daily/DATA.md."
   - "Fusion cost answers (studies/s2_daily/COSTS.md) in the cost model."
+  - "H4 roll data for the holdout: NYMEX CL/NG hourly, nearest three contracts, 2025-01-01 to
+    2026-11-30, at Fusion's close time (requested only once the holdout may open)."

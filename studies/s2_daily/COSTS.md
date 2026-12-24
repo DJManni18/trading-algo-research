@@ -29,6 +29,7 @@ question and is not a cost item.
 | 8 | Trading hours, breaks, holidays per symbol | PENDING FUSION [UNVERIFIED] | Q9 | Daily reopen hours measured from H1 bars, 2023–24 [RAN 2026-12-24] (pre-registration B2). Pre-2020 hours can't be measured. |
 | 9 | Gap and stop fills; guaranteed stops | PENDING FUSION [UNVERIFIED] | Q10 | Since B1/B2, research uses no stop orders: exits are market fills at the next D1 open, gaps taken in full. Relevant only to a live disaster stop. |
 | 10 | Margin / leverage per symbol, retail AUD | PENDING FUSION [UNVERIFIED] | Q10 | ASIC caps [FETCHED Explanatory Statement to Instrument 2020/986, legislation.gov.au, 2026-12-24]: USDJPY, AUDJPY 30:1; US500, EUSTX50, JPN225, XAUUSD 20:1; **HK50 10:1** (Hang Seng is not a listed major index); XAGUSD, XTIUSD, XNGUSD 10:1. Fusion's own figures still pending. |
+| 11 | Whether XTIUSD/XNGUSD financing already includes the cost of contract rolls | PENDING FUSION [UNVERIFIED] | (new, H4) | The H4 roll adjustment removes each roll gap from P&L. If Fusion's financing already prices the roll, counting both would double it. Not counted twice; flagged until Fusion answers. Added 2026-12-24 (Addendum H4). |
 
 ## Proposed pessimistic fallbacks — NOT APPROVED
 
