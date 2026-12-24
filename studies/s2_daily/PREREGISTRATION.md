@@ -1824,6 +1824,37 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
   command.
 - **O6. Fusion form:** item 12 added: swaps for all 10 markets, with the units for each.
 
+## Addendum P (2026-12-24): rulings on the swap log, conversions, markups, FX differences
+
+The user's rulings, recorded before anything is changed. The frozen code (`s2-code-freeze-m`,
+hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is produced.
+
+- **P1. Daily swap log (outside the hash, read only).** Reason: the XTIUSD demo long swap went
+  from +25.78 to +5.83 points in five days, so a single reading is not reliable. Once each
+  weekday: swap long, swap short, swap mode, triple-swap day, bid, ask and time for all 10
+  symbols from MT5. Started now, added to the autostart, last entry shown in `spread-status`;
+  the spread logger is not interrupted. If Fusion confirms that demo swaps match live but gives
+  no history, the **median markup across the logged days from 2027-01-04** is used, not one
+  day. If live is more expensive, live is used.
+- **P2. Swap conversion.** Points are converted with the price at the time the swap was read,
+  never an April 2024 price, using only that single quote and no price history from the
+  holdout. Any markup above 10 % a year goes to the user before use. Real costs are charged in
+  full; gas is not dropped because of them.
+- **P3. Markups.** M3 is kept for the indices and **replaces the O4 symmetric formula for
+  XAUUSD, XAGUSD, USDJPY and AUDJPY**: long and short markups are worked out separately against
+  the benchmark on the same date (m_L = -s_L - b, m_S = b - s_S; for FX, b = the quote - base
+  rate difference). A negative markup is set to 0. The symmetric formula is used only for
+  XTIUSD and XNGUSD when the swap includes the roll cost.
+- **P4. FX rate-difference range:** -7 % to +1 %. A test shows that a file with the sign
+  flipped fails.
+- **P5. FX basis.** USD fixings are converted from a 360-day to a 365-day basis (x 365/360) in
+  the rate-difference files before subtracting; the difference is then used with basis 365.
+  Recorded in the side files. Metals keep the USD 360-day basis.
+- **P6. Spread window.** The builder's reading of the O5 extension rule is confirmed. The small
+  code change (window dates from config, files counted against the extended window) is approved
+  **only if** a weekday is lost or a market falls below 18 valid hours. It then needs the full
+  M5 rerun and must happen before unblinding.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1875,3 +1906,8 @@ hash `c480d17f...dd9e`) does not change, and no Study 2 performance result is pr
   XNGUSD/XAGUSD spreads to 2 %, out-of-range values to the user); M-1..M-6 accepted (M-2 largest
   markup); past-year financing per market group; spread-window valid-hour check and extension
   rule; Fusion form item 12. Recorded before any change.
+- 2026-12-24: Addendum P: daily swap log and median-markup rule; points converted at the quote
+  read with the swap; separate long/short markups floored at 0 for metals and FX (O4 symmetric
+  formula only for energy with the roll in the swap); FX difference range -7..+1 %; USD
+  360 -> 365 in the difference files; conditional approval of the window change. Recorded
+  before any change.
