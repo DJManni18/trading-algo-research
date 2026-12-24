@@ -1431,6 +1431,75 @@ exists or may be produced.
 **I6. Account size.** A$50,000 is accepted. It rests on end-2024 prices, so it is rechecked
 before any demo or live stage.
 
+## Addendum J (2026-12-24): rulings after the I5 stop
+
+Recorded on the user's instruction **before any code change**. **All misses stay on record**
+(BUILD.md: rounds two to four of the blind error-planting). No Study 2 performance figure exists
+or may be produced.
+
+**J1. Equity dating.**
+- First confirm the reviewer's suspected bug with a failing test, then fix it.
+- **Rule:** a bar closing at exactly 17:00 New York belongs to the trading day ending then.
+- **Checks:**
+  - whether Friday closes land on Saturday;
+  - whether gold and FX are a day out from the indices;
+  - every use of dates: daily Sharpe, day count, years, sub-periods, best year, sealed
+    outputs and the holdout guard.
+- Report whether Study 1 shares this code. **Nothing in Study 1 changes.**
+
+**J2. Criterion 7.**
+- **CHANGE THRESHOLD (user, verbatim):** "replace runs outside the entry-count tolerance, stop
+  above 10% -> keep all 1,000 runs with no replacement, and the strategy must beat the 95th
+  percentile of both (a) all runs and (b) only the runs within 4 trades per market and 5% in
+  total, reason: the shared equity cap causes the shortfall, and replacing runs selects for
+  unusual ones".
+- The median run's total must be within 5% of the strategy's total trades; if not, stop.
+- Report the spread of counts.
+- I3 (random 50/50 official; filter information only) and I4 (option b sampling, counts-only
+  calibration) stand.
+
+**J3. Code verification.** The I5 stop is lifted for one different kind of check, not another
+patch round.
+- **(a) Direct tests** for the FX loader, including timestamps, and for the areas missed in
+  round four.
+- **(b) Independent build.** A fresh agent writes its own version of everything after the
+  trade list:
+  - fills, FX, financing, rolls, daily equity and sizing;
+  - all 8 criteria and the random-run rules.
+
+  It is given the pre-registration, its addenda and the input formats, but **not** the
+  engine or validation code or the tests.
+- **(c) Comparison** of both versions on at least 20 varied synthetic datasets. They must
+  include price gaps, holidays, daylight-saving changes, FX moves, financing, rolls and full
+  caps.
+  - **Match:** money to the cent, statistics to 6 decimal places, pass or fail exactly.
+  - Every mismatch is explained and settled from the frozen text. **If the text is silent,
+    stop and ask the user.**
+- **(d) Blind plants.** gate-reviewer plants at least 30 fresh errors, blind.
+  - An error counts as caught if the tests **or** the comparison detect it.
+  - **At least 90%** must be caught.
+  - The reviewer, not the builder, lists any plant that changes no output, and those are
+    reported separately.
+- **(e) Freeze.** If (d) passes, the code is frozen and its hash recorded. Any later change
+  means rerunning (c).
+- **If (d) fails, stop. No patching.** Report which parts of the code could be made simpler.
+
+**J4. Rolls.**
+- The I2 differences above 10% are **accepted**: a gradual roll earns the gap on each day of
+  its window, not just the last one.
+- **Oil only (CHANGE THRESHOLD, user, verbatim):** "oil stress versions at the first and last
+  day of the 17 to 9 day window -> at 17 business days before expiry and at the last trading
+  day before expiry, reason: the measured window rests on few rolls".
+  - Reading: the early version puts the roll on the business day 17 business days before
+    expiry. The late version puts it on the business day before the expiry day. On that day,
+    the whole gap removed is that day's C2 − C1.
+- **Exception, May 2020 contract (expiry 2020-04-21):** the late version uses the last day
+  before DATA.md shows Fusion following June.
+  - DATA.md E4 shows Fusion on the June contract from 2020-04-15, the first row of its table,
+    so the late day is **2020-04-14**.
+  - Fusion never showed the −37.63 price, so that gap must not enter the test.
+- XNGUSD stress versions are unchanged (I2: same windows).
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1459,3 +1528,7 @@ before any demo or live stage.
 - 2026-12-24: Addendum I: no Databento (disabled); XTIUSD/XNGUSD test period to 2024-04-05
   (CHANGE THRESHOLD); EIA roll windows; criterion 7 random 50/50 official, entry-count option (b);
   second test round recorded as a miss, fresh blind round; A$50k accepted. Recorded before code.
+- 2026-12-24: Addendum J: equity dating fix (17:00 NY = that trading day); criterion 7 keeps all
+  1,000 runs, beat p95 of all and of within-tolerance runs (CHANGE THRESHOLD); independent
+  build + comparison + 30-plant round; oil stress at 17 bd / last day before expiry (CHANGE
+  THRESHOLD), May 2020 late day 2020-04-14. Recorded before code.
