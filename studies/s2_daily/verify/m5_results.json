@@ -1,0 +1,242 @@
+{
+ "1": {
+  "desc": "at(): bisect_left, so a row dated exactly d is not yet in force (off-by-one step date)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_swap_points_dated_table_charged_per_night",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 5 financing_aud: 0.321624 vs 0.365871"
+ },
+ "2": {
+  "desc": "commission: side and round_turn swapped (side halved, round turn charged in full per fill)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_pct_notional_commission_on_each_fill_round_turn_and_side",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 0 commission_aud: 0.047635 vs 0.095270"
+ },
+ "3": {
+  "desc": "pct_notional commission forgets the AUD conversion X",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_pct_notional_commission_on_each_fill_round_turn_and_side",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 0 commission_aud: 0.072463 vs 0.095270"
+ },
+ "4": {
+  "desc": "benchmark long: markup subtracted instead of added (rate_long = -(b - m_L))",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_benchmark_plus_markup_long_and_short_floor",
+  "datasets_differing_from_independent": 7,
+  "datasets_differing_from_unplanted_engine": 7,
+  "first_difference": "d33: trades row 0 financing_aud: 0.235272 vs -0.554336"
+ },
+ "5": {
+  "desc": "benchmark short uses the LONG side's markup table",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": false,
+  "tests_msg": "304 passed, 6 warnings in 179.18s (0:02:59)",
+  "datasets_differing_from_independent": 7,
+  "datasets_differing_from_unplanted_engine": 7,
+  "first_difference": "d33: trades row 3 financing_aud: -0.028221 vs -0.194018"
+ },
+ "6": {
+  "desc": "short_credit floor inverted (floor applied when short_credit is true)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_benchmark_plus_markup_long_and_short_floor",
+  "datasets_differing_from_independent": 2,
+  "datasets_differing_from_unplanted_engine": 2,
+  "first_difference": "d33: trades row 43 financing_aud: -0.174941 vs -0.087615"
+ },
+ "7": {
+  "desc": "annual_pct/benchmark financing ignores the configured day basis (always 365)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_annual_pct_dated_table_and_360_basis",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 0 financing_aud: -0.546742 vs -0.554336"
+ },
+ "8": {
+  "desc": "dividends: shorts credited instead of charged (sign)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_ex_date_dividend_booked_at_the_rollover_before_it_long_and_short",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 16 dividend_aud: 0.978455 vs -0.978455"
+ },
+ "9": {
+  "desc": "ex-date dividend booked at the rollover ending ON the ex-date (one rollover late)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_ex_date_on_entry_fill_day_is_not_received",
+  "datasets_differing_from_independent": 7,
+  "datasets_differing_from_unplanted_engine": 7,
+  "first_difference": "d33: trades row 63 dividend_aud: -18.511849 vs -18.575780"
+ },
+ "10": {
+  "desc": "annual_yield dividends ignore the yield day basis (always 365)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": false,
+  "tests_msg": "304 passed, 6 warnings in 179.32s (0:02:59)",
+  "datasets_differing_from_independent": 7,
+  "datasets_differing_from_unplanted_engine": 7,
+  "first_difference": "d33: trades row 10 dividend_aud: 1.198041 vs 1.214680"
+ },
+ "11": {
+  "desc": "stress for annual_pct/points: markup ADDED to the signed value (stress makes swaps cheaper)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_stress_scales_commission_and_markups_not_dividends",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: stressed row 2 financing_aud: -0.362291 vs -0.851247"
+ },
+ "12": {
+  "desc": "stress applied to dividends (amounts and yields x k)",
+  "file": "tradealgo/s2/costs.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_stress_scales_commission_and_markups_not_dividends",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: stressed row 2 dividend_aud: 3.053147 vs 2.035431"
+ },
+ "13": {
+  "desc": "engine ROLL: financing/dividend on the ADJUSTED close instead of the real close",
+  "file": "tradealgo/s2/engine.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_engine.py::test_roll_financing_uses_the_real_price_not_the_adjusted_one",
+  "datasets_differing_from_independent": 29,
+  "datasets_differing_from_unplanted_engine": 29,
+  "first_difference": "d00: trades row 0 financing_aud: 0.893777 vs 0.640566"
+ },
+ "14": {
+  "desc": "engine entry commission on the ADJUSTED fill price (roll offset not removed)",
+  "file": "tradealgo/s2/engine.py",
+  "status": "CAUGHT",
+  "tests_failed": false,
+  "tests_msg": "304 passed, 6 warnings in 177.36s (0:02:57)",
+  "datasets_differing_from_independent": 2,
+  "datasets_differing_from_unplanted_engine": 2,
+  "first_difference": "d34: trades row 1 lots: 0.121890772 vs 0.121890783"
+ },
+ "15": {
+  "desc": "engine exit commission on the ENTRY fill's real price instead of the exit fill's",
+  "file": "tradealgo/s2/engine.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_pct_notional_commission_on_each_fill_round_turn_and_side",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 8 commission_aud: 0.086676 vs 0.097799"
+ },
+ "16": {
+  "desc": "trade net omits dividends (booked to cash but not in net/R)",
+  "file": "tradealgo/s2/engine.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_annual_yield_dividend_accrues_per_night",
+  "datasets_differing_from_independent": 8,
+  "datasets_differing_from_unplanted_engine": 8,
+  "first_difference": "d33: trades row 2 net_aud: -43.831919 vs -41.796488"
+ },
+ "17": {
+  "desc": "loader: repeated dates in a dated table accepted (non-strict monotonic check)",
+  "file": "tradealgo/s2/cost_config.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_loader_rejections[<lambda>-increasing1]",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "18": {
+  "desc": "loader: Saturday ex-dates accepted (only Sunday rejected)",
+  "file": "tradealgo/s2/cost_config.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_loader_rejections[<lambda>-weekend] - ...",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "19": {
+  "desc": "markup_from_current: m_S sign flipped (s_short - b_now instead of b_now - s_short)",
+  "file": "tradealgo/s2/cost_config.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_loader_accepts_a_complete_config_and_derives_markups",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "20": {
+  "desc": "loader: +-inf accepted (only NaN rejected as non-finite)",
+  "file": "tradealgo/s2/cost_config.py",
+  "status": "MISSED",
+  "tests_failed": false,
+  "tests_msg": "304 passed, 6 warnings in 179.16s (0:02:59)",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "21": {
+  "desc": "spread window counted complete ON 2027-01-31 (M4 needs strictly after)",
+  "file": "tradealgo/s2/spreads.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_costs_m2.py::test_spread_window_completeness - assert (n...",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "22": {
+  "desc": "unblind phrase compare loosened (strip + case-insensitive)",
+  "file": "tradealgo/s2/unblind.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_unblind.py::test_wrong_phrase_is_refused[unblind study 2]",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "23": {
+  "desc": "unblind interactive-console check skipped (piped stdin accepted)",
+  "file": "tradealgo/s2/unblind.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_unblind.py::test_non_interactive_console_is_refused_even_with_the_phrase",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "24": {
+  "desc": "unblind headline printed before the result is saved",
+  "file": "tradealgo/s2/unblind.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_unblind.py::test_save_writes_everything_before_anything_is_shown",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ }
+}

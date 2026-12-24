@@ -107,3 +107,25 @@ moves, financing, triple days, rolls, full caps, both modes and both sizing styl
   **J3(c) rerun: 33 of 33 datasets match** (engine vs independent, money to the cent, statistics
   to 6 dp, pass/fail exactly). d00–d29 are unchanged: their inputs and the generator's random
   draws are identical.
+
+## Addendum M5 (2026-12-24) [RAN]
+- **Independent build:** a fresh agent extended `independent/core.py` from the Addendum M text
+  and INTERFACE only (no engine code). New questions M-1..M-6 in `independent/QUESTIONS.md`
+  (markup units for points, dated markups, loader rejections not rebuilt, ex-date holidays,
+  same-rollover events summed, negative prices keep their sign).
+- **Comparison:** 41 of 41 datasets MATCH (d33-d40 cover commission per lot / % notional,
+  side / round turn; financing annual % 360/365, points, benchmark + markup with and without
+  short credit, dated tables; dividends ex-date / yield). `dividend_aud` is now compared.
+- **Plants:** gate-reviewer (opus) wrote 24 plants blind (no tests or independent code read).
+  **23 caught, 1 missed = 95.8%, a PASS** (`m5_plants.json`, `m5_results.json`).
+  - **Missed #20:** the loader accepts +/-inf (only NaN rejected). No test feeds an infinite
+    value; nothing else downstream rejects it in the tests. Counted as non-equivalent.
+  - **Caught by the comparison only (tests passed):** #5 (short benchmark uses the long markup),
+    #10 (yield basis fixed at 365), #14 (entry commission on the adjusted price).
+  - Every other plant failed a test; 13 of them also changed the comparison.
+- **Harness incidents, no code-under-test change:** the first run crashed on plant 1 because
+  the engine-only rebuild stopped at d29 (default range never extended for L3) and a missing
+  output crashed the checker. Fixed (all 41; a missing output counts as a difference); the
+  unplanted baseline was 41/41 against the independent build before the rerun. Restores were
+  byte-exact (`python/` clean after the run).
+- **New freeze hash** `c480d17f...dd9e`, tag `s2-code-freeze-m` (`FREEZE.md`).
