@@ -26,7 +26,7 @@ def main() -> int:
     for d in dirs:
         try:
             print(d.name, process(d, args.out / d.name, args.series))
-        except Exception:  # noqa: BLE001 - report every dataset, then fail
+        except Exception:  # report every dataset, then fail
             failed.append(d.name)
             traceback.print_exc()
     print(f"processed {len(dirs) - len(failed)} of {len(dirs)}; failed: {failed or 'none'}")

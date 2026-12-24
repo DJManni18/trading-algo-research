@@ -1,7 +1,8 @@
 """Independent build (Addendum J3(b)) of everything after the Study 2 trade list.
 
-Rules: PREREGISTRATION.md (with addenda) and INTERFACE.md only. Judgement calls are
-listed in QUESTIONS.md; the Q numbers in comments refer to it. K1-K2 are Addendum K.
+Rules: PREREGISTRATION.md (with addenda, incl. M2/M3 costs) and INTERFACE.md only.
+Judgement calls are listed in QUESTIONS.md; the Q numbers in comments refer to it.
+K1-K2 are Addendum K.
 """
 from __future__ import annotations
 
@@ -55,7 +56,8 @@ class Fx:
     def __init__(self, frame: pd.DataFrame) -> None:
         self.series = {}
         for pair, g in frame.groupby("pair"):
-            pts = sorted((parse_utc(t).timestamp(), float(r)) for t, r in zip(g.close_utc, g.rate))
+            pts = sorted((parse_utc(t).timestamp(), float(r))
+                         for t, r in zip(g.close_utc, g.rate, strict=True))
             self.series[pair] = (np.array([p[0] for p in pts]), np.array([p[1] for p in pts]))
 
     def rate(self, pair: str, t: dt.datetime) -> float:
@@ -85,6 +87,7 @@ class Dataset:
     trades: pd.DataFrame
     inputs: dict
     path: Path
+    benchmarks: dict  # M3: currency -> (day ordinals, annual fractions); empty in the old format
 
 
 def load(path: Path, series: str = "file") -> Dataset:
@@ -102,9 +105,112 @@ def load(path: Path, series: str = "file") -> Dataset:
         markets[spec["name"]] = Market(
             spec, [dt.date.fromisoformat(d) for d in b.day], [parse_utc(t) for t in b.close_utc],
             *(b[c].to_numpy(float) for c in ("open", "high", "low", "close", "offset")))
+    costs, benchmarks = js("costs.json"), {}
+    if costs.get("format") == "M2":
+        for ccy, name in costs["benchmarks"].items():
+            f = pd.read_csv(path / name).dropna()
+            pts = sorted((dt.date.fromisoformat(d).toordinal(), float(r) / 100.0)
+                         for d, r in zip(f.date, f.rate_pct, strict=True))
+            benchmarks[ccy] = (np.array([x[0] for x in pts]), np.array([x[1] for x in pts]))
+        costs = {n: {**c, "slippage_spreads": costs["slippage_spreads"]}
+                 for n, c in costs["markets"].items()}
     return Dataset(js("params.json"), markets, Fx(pd.read_csv(path / "fx.csv")),
-                   js("costs.json"), pd.read_csv(path / "trades.csv"),
-                   js("criteria_inputs.json"), path)
+                   costs, pd.read_csv(path / "trades.csv"),
+                   js("criteria_inputs.json"), path, benchmarks)
+
+
+def step_value(table, day: dt.date) -> float:
+    """M2 dated step table: the last row dated <= day (a plain number is constant)."""
+    if not isinstance(table, list):
+        return float(table)
+    value = None
+    for start, v in table:
+        if dt.date.fromisoformat(start) > day:
+            break
+        value = float(v)
+    if value is None:
+        raise ValueError(f"dated table has no row on or before {day}")
+    return value
+
+
+def fixing(ds: Dataset, ccy: str, day: dt.date) -> float:
+    """M3: the latest benchmark fixing dated on or before the rollover day."""
+    days, rates = ds.benchmarks[ccy]
+    i = int(np.searchsorted(days, day.toordinal(), side="right")) - 1
+    if i < 0:
+        raise ValueError(f"no {ccy} fixing on or before {day}")
+    return float(rates[i])
+
+
+def fill_commission(cost: dict, lots: float, price: float, size: float, fx: float,
+                    stress: float) -> float:
+    """Commission of one fill, AUD (positive). `price` is on the real series."""
+    if "commission" not in cost:  # old format: AUD per lot, round turn (K1: half per fill)
+        return cost["commission_aud_rt"] * stress * lots / 2.0
+    spec = cost["commission"]
+    value = spec["value"] * stress
+    if spec["per"] == "round_turn":
+        value /= 2.0
+    elif spec["per"] != "side":
+        raise ValueError(f"unknown commission basis {spec['per']}")
+    if spec["kind"] == "per_lot":
+        return lots * value
+    if spec["kind"] == "pct_notional":
+        return value * price * lots * size * fx
+    raise ValueError(f"unknown commission kind {spec['kind']}")
+
+
+def night_financing(ds: Dataset, cost: dict, sign: int, day: dt.date, weight: int, price: float,
+                    point: float, size: float, lots: float, fx: float,
+                    stressed: bool) -> float:
+    """Signed AUD financing of one rollover (negative = paid)."""
+    side = "long" if sign > 0 else "short"
+    if "financing" not in cost:  # old format
+        rate = cost["fin_" + side]
+        if stressed:
+            rate -= (STRESS - 1.0) * cost["fin_markup"]
+        return rate / 365.0 * weight * price * size * lots * fx  # K1
+    spec = cost["financing"]
+    k = STRESS if stressed else 1.0
+    if spec["kind"] == "benchmark":
+        base = fixing(ds, spec["benchmark"], day)
+        markup = step_value(spec["m_" + side], day) * k
+        rate = -(base + markup) if sign > 0 else base - markup
+        if sign < 0 and not spec["short_credit"]:
+            rate = min(rate, 0.0)
+        return rate / spec["basis"] * weight * price * size * lots * fx
+    value = (step_value(spec[side], day)
+             - (k - 1.0) * step_value(spec["markup_" + side], day))
+    if spec["kind"] == "annual_pct":
+        return value / spec["basis"] * weight * price * size * lots * fx
+    if spec["kind"] == "points":
+        return value * point * weight * lots * size * fx
+    raise ValueError(f"unknown financing kind {spec['kind']}")
+
+
+def last_weekday_before(day: dt.date) -> dt.date:
+    day -= dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= dt.timedelta(days=1)
+    return day
+
+
+def night_dividend(cost: dict, sign: int, day: dt.date, weight: int, price: float,
+                   size: float, lots: float, fx: float) -> float:
+    """Signed AUD dividend adjustment of one rollover (M2(e); never stressed)."""
+    spec = cost.get("dividends", {"kind": "none"})
+    if spec["kind"] == "none":
+        return 0.0
+    share = spec["share_long"] if sign > 0 else -spec["share_short"]
+    if spec["kind"] == "ex_date":
+        amount = sum(a for ex, a in spec["events"]
+                     if last_weekday_before(dt.date.fromisoformat(ex)) == day)
+        return float(share * amount * lots * size * fx)
+    if spec["kind"] == "annual_yield":
+        rate = step_value(spec["yield_table"], day)
+        return float(share * (rate / spec["basis"] * weight * price * size * lots * fx))
+    raise ValueError(f"unknown dividend kind {spec['kind']}")
+
 
 
 def wilder_atr(m: Market, n: int) -> np.ndarray:
@@ -133,17 +239,20 @@ class Trade:
     exit_t: dt.datetime
     entry_px: float
     exit_px: float
+    entry_real: float  # fill prices on the real (unadjusted) series, for M2 commission
+    exit_real: float
     rollovers: list = field(default_factory=list)  # (time, price_real, weight, fx, server day)
     lots: float = 0.0
     risk_aud: float = 0.0
     gross: float = 0.0
     financing: float = 0.0
+    dividend: float = 0.0
     commission: float = 0.0
     nights: int = 0
 
     @property
     def net(self) -> float:
-        return self.gross + self.financing - self.commission
+        return self.gross + self.financing + self.dividend - self.commission
 
 
 def build_trades(ds: Dataset, stress: float) -> list:
@@ -169,7 +278,8 @@ def build_trades(ds: Dataset, stress: float) -> list:
         entry_px = m.open_[entry] + (spread if sign > 0 else 0.0) + sign * slip
         exit_px = raw + (spread if sign < 0 else 0.0) - sign * slip
         t = Trade(row.market, row.direction, sign, sig, ex, entry, x, reason,
-                  m.open_time(entry), exit_t, float(entry_px), float(exit_px))
+                  m.open_time(entry), exit_t, float(entry_px), float(exit_px),
+                  float(entry_px - m.offset[entry]), float(exit_px - m.offset[x]))
         day = m.day[entry]
         while day < m.day[x]:  # B3: server days E .. X-1, Mon-Fri
             if day.weekday() < 5:
@@ -246,7 +356,7 @@ def simulate(ds: Dataset, stressed: bool = False) -> Result:
         t = trades[k]
         m = ds.markets[t.name]
         size = m.spec["contract_size"]
-        rt_comm = ds.costs[t.name]["commission_aud_rt"] * stress
+        cost = ds.costs[t.name]
         if kind == "size":
             base = p["sizing_equity"] if p["sizing_equity"] is not None else account()
             dist = p["stop_atr"] * atr[t.name][t.signal_idx]
@@ -262,23 +372,27 @@ def simulate(ds: Dataset, stressed: bool = False) -> Result:
             if kind == "roll":
                 t.nights += payload[2]
         elif kind == "entry":
-            half = rt_comm * t.lots / 2.0  # K1
+            half = fill_commission(cost, t.lots, t.entry_real, size,
+                                   ds.fx.to_aud(m.spec["quote_ccy"], now), stress)
             cash -= half
             t.commission += half
             live.add(k)
             book(m.day[t.entry_idx], -half)
         elif kind == "roll":
             _, price, weight, fx, day = payload
-            rate = ds.costs[t.name]["fin_long" if t.sign > 0 else "fin_short"]
-            if stressed:
-                rate -= (STRESS - 1.0) * ds.costs[t.name]["fin_markup"]
-            amount = rate / 365.0 * weight * price * size * t.lots * fx  # K1
+            amount = night_financing(ds, cost, t.sign, day, weight, price, m.spec["point"],
+                                     size, t.lots, fx, stressed)
             cash += amount
             t.financing += amount
             t.nights += weight
             book(day, amount)
+            dividend = night_dividend(cost, t.sign, day, weight, price, size, t.lots, fx)
+            cash += dividend
+            t.dividend += dividend
+            book(day, dividend)
         else:  # exit
-            half = rt_comm * t.lots / 2.0
+            half = fill_commission(cost, t.lots, t.exit_real, size,
+                                   ds.fx.to_aud(m.spec["quote_ccy"], now), stress)
             t.gross = float((t.exit_px - t.entry_px) * t.sign * t.lots * size
                             * ds.fx.to_aud(m.spec["quote_ccy"], now))  # K1
             cash += t.gross - half
@@ -359,9 +473,9 @@ def criteria(ds: Dataset, base: Result, stress: Result) -> dict:
     r, taken = st["r"], st["taken"]
     names = list(ds.markets)
     sectors = ds.inputs["sectors"]
-    per_market = {n: [x for x, t in zip(r, taken) if t.name == n] for n in names}
+    per_market = {n: [x for x, t in zip(r, taken, strict=True) if t.name == n] for n in names}
     per_sector: dict = {}
-    for x, t in zip(r, taken):
+    for x, t in zip(r, taken, strict=True):
         per_sector.setdefault(sectors[t.name], []).append(x)
     markets_pos = sum(1 for v in per_market.values() if v and np.mean(v) > 0)
     sectors_pos = sum(1 for v in per_sector.values() if np.mean(v) > 0)
@@ -476,7 +590,8 @@ def trade_frame(res: Result) -> pd.DataFrame:
         "market": t.name, "direction": t.direction, "signal_idx": t.signal_idx,
         "entry_idx": t.entry_idx, "exit_idx": t.exit_idx, "entry_px": t.entry_px,
         "exit_px": t.exit_px, "lots": t.lots, "risk_aud": t.risk_aud, "gross_aud": t.gross,
-        "financing_aud": t.financing, "commission_aud": t.commission, "net_aud": t.net,
+        "financing_aud": t.financing, "dividend_aud": t.dividend,
+        "commission_aud": t.commission, "net_aud": t.net,
         "r": t.net / t.risk_aud if t.lots > 0 else None, "nights": t.nights,
         "exit_reason": t.reason} for t in res.trades])
 

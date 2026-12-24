@@ -30,7 +30,10 @@ import compare
 
 TESTS = ["tests/test_s2.py", "tests/test_s2_engine.py", "tests/test_s2_validation.py",
          "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_eia_rolls.py",
-         "tests/test_s2_specs.py", "tests/test_studies.py"]
+         "tests/test_s2_specs.py", "tests/test_studies.py",
+         # Addendum M5: the new code's tests (the slow unblind tests last)
+         "tests/test_s2_costs_m2.py", "tests/test_logger_supervisor.py",
+         "tests/test_s2_unblind.py"]
 
 
 def run_tests() -> tuple[bool, str]:

@@ -129,3 +129,27 @@ The text of Q1-Q16 below is the original record; where the table says settled, K
 - **Q25. Stress.** (D8) Spread x1.5 with `slippage_spreads` unchanged, so slippage is x1.5 (not
   x2.25); commission x1.5; each financing rate minus 0.5 x `fin_markup`. Sizing is redone on the
   stressed account only when it uses current equity.
+
+## New after Addendum M
+
+Implemented for `"format": "M2"` costs files; the older format is computed as before.
+
+- **M-1. Units of the points markup under stress.** (M2(c)) `markup_long`/`markup_short` of a
+  `points` model are read as points, the same units as the table, so stressed value = p -
+  0.5 x markup (then x point). Alternative: a price or annual-rate markup needing conversion.
+- **M-2. Dated markups for `annual_pct`/`points`.** M2(d) allows any markup to be a dated table;
+  INTERFACE shows plain numbers for these two kinds. **Used:** either is accepted; a table is
+  read at the rollover day d. Alternative: numbers only.
+- **M-3. Loader rejections (M2(a)) are not rebuilt here.** This calculator reads the INTERFACE
+  JSON, not `costs.yaml`, and the synthetic benchmark files cover only each dataset's span, not
+  2013-2024. It stops with an error only when a needed table row or fixing does not exist on or
+  before d. Alternative: replicate the whole loader.
+- **M-4. Ex-date on a market holiday.** (M2(e)) "The last weekday before the ex-date" is read as
+  Monday-Friday only: the amount is booked at that day's rollover even if the market has no bar
+  that day (X = the rate at 17:00 NY of d), consistent with the K1 rollover schedule.
+  Alternative: the last trading day with a bar.
+- **M-5. Several events with one ex-date** (or several ex-dates mapping to one rollover) are
+  summed. Alternative: reject as a repeated date.
+- **M-6. Negative real price.** (M2(b), (c), (e)) P and R enter `pct_notional` commission,
+  rate financing and yield dividends with their sign, as written, so a negative real price
+  (WTI, April 2020) would turn a commission into a credit. Alternative: |P|, |R|.
