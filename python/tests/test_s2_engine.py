@@ -229,3 +229,11 @@ def test_roll_offsets_remove_a_contract_gap_from_pnl() -> None:
         .open_synthetic()["trades"]
     assert adj.gross_aud.sum() == pytest.approx(smooth.gross_aud.sum())
     assert raw.gross_aud.sum() != pytest.approx(adj.gross_aud.sum())
+
+
+def test_fx_audit_state_does_not_leak_between_runs() -> None:
+    """Regression (2026-12-24): one FX object reused for a later-dated run and then an earlier
+    one must not raise a false lookahead (nor carry state that could hide a real one)."""
+    fx = fx_const("2014-12-01", 1500)
+    go({"A": MarketBars(mk("A"), bars(updown(), start="2019-01-07"), date(2019, 1, 1))}, fx=fx)
+    go({"A": md()}, fx=fx)                                 # earlier dates, same object

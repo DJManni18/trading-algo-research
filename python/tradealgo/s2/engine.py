@@ -131,6 +131,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
             events.append((t, rank[m], m, i))
     events.sort()
 
+    fx.last_used = None                          # no state carried over from another run
     cash = account_aud
     pos: dict[str, dict[str, Any]] = {}
     pend: dict[str, dict[str, Any]] = {}
@@ -167,7 +168,8 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     px = pm["o"][i] + sp + costs.slippage_spreads * sp
                 else:
                     px = pm["o"][i] - costs.slippage_spreads * sp
-                pos[m] = {**x, "entry_idx": i, "entry_px": px, "best": None,
+                pos[m] = {**x, "entry_idx": i, "entry_px": px, "entry_bid": pm["o"][i],
+                          "best": None,
                           "aud_entry": fx.aud_per(spec.quote_ccy, t_fill)}
             else:
                 p0 = pos.pop(m)
@@ -176,7 +178,8 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     px = pm["o"][i] - costs.slippage_spreads * sp
                 else:
                     px = pm["o"][i] + sp + costs.slippage_spreads * sp
-                trades.append(_close(p0, m, i, px, x["reason"], pm, fx, costs, t_fill))
+                trades.append(_close(p0, m, i, px, x["reason"], pm, fx, costs, t_fill,
+                                     bid=pm["o"][i]))
                 cash += trades[-1]["net_aud"]
                 mtm.pop(m, None)
         # 2) open position: trail and exit trigger at this close
@@ -256,6 +259,7 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
         return rec(Status.EXPIRED, ReasonCode.END_OF_TEST)
     eq = sizing_equity if sizing_equity is not None else mtm_eq
     stop = params.stop_atr * pm["atr"][i]
+    fx.last_used = None                          # audit this decision's own lookups (C5)
     per_lot = stop * spec.contract_size * fx.aud_per(spec.quote_ccy, t)
     check_point_in_time({"fx": fx.last_used}, t)
     lots = risk_per_trade * eq / per_lot
@@ -281,11 +285,14 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
     return rec(Status.EXECUTED, ReasonCode.OK, lots=lots, risk_aud=risk_frac * eq)
 
 
-def _close(p0, m, i, px, reason, pm, fx, costs, t_fill, at_close: bool = False) -> dict[str, Any]:
+def _close(p0, m, i, px, reason, pm, fx, costs, t_fill, at_close: bool = False,
+           bid: float | None = None) -> dict[str, Any]:
     spec: Market = pm["spec"]
     d = p0["dir"]
     aud_exit = fx.aud_per(spec.quote_ccy, t_fill)
     gross = (px - p0["entry_px"]) * d * p0["lots"] * spec.contract_size * aud_exit
+    bid = px if bid is None else bid             # at-close exits: no spread applied
+    gross_mid = (bid - p0["entry_bid"]) * d * p0["lots"] * spec.contract_size * aud_exit
     entry_day, exit_day = pm["days"][p0["entry_idx"]], pm["days"][i]
     nights = financing_nights(entry_day, exit_day, MT5_WEEKDAY[spec.triple_weekday]) \
         if exit_day > entry_day else 0
@@ -298,7 +305,8 @@ def _close(p0, m, i, px, reason, pm, fx, costs, t_fill, at_close: bool = False) 
             "exit_day": exit_day, "entry_idx": p0["entry_idx"], "exit_idx": i,
             "signal_idx": p0["signal_idx"], "entry_px": p0["entry_px"], "exit_px": px,
             "lots": p0["lots"], "risk_aud": p0["risk_aud"], "stop_dist": p0["stop_dist"],
-            "gross_aud": gross, "financing_aud": fin, "commission_aud": comm, "net_aud": net,
+            "gross_aud": gross, "gross_mid_aud": gross_mid, "financing_aud": fin,
+            "commission_aud": comm, "net_aud": net,
             "r": net / p0["risk_aud"] if p0["risk_aud"] else np.nan, "nights": nights,
             "exit_reason": reason, "exit_at_close": at_close}
 
