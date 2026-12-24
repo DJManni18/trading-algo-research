@@ -147,8 +147,118 @@ HistData HKXHKD M1 bars by UTC hour (2012-2020): {0: 11, 1: 97848, 2: 131396, 3:
 
 ## Addendum G1 runs: contract rolls (2026-12-24), after commit `2e3f4b1`
 
-**Gas:** the EIA contract-2 file (`RNGC2d.xls`) was not on this machine. **XNGUSD rolls are
-open.**
+**Gas (XNGUSD vs EIA Henry Hub contracts 1 and 2, to 2024-04-05).** The user supplied
+`RNGC2d.xls` later on 2026-12-24 [USER-RAN download]. The same G1 measurement was applied, with
+the Henry Hub expiry rule from E3. **The method is a blend or unidentified, so this item stops
+(G1).**
+- **Fusion's prices are actual contract prices:** 92.1% of days lie within 0.5 ATR of contract 1
+  or 2 (62–100% per year; lowest in 2024 Q1 and 2020). Not adjusted.
+- **The method changed around 2013–14:**
+  - **2010–2012:** jumps, mostly on the expiry day itself (switch 0 business days before
+    expiry). The jump residual is about the gap, e.g. 2010-10 +3.3 ATR and 2012-11 +2.6 ATR.
+  - **From 2015:** a gradual move from contract 1 to 2, typically starting 15–16 business days
+    before expiry (about the 5th–9th business day of the month, an index-style roll window).
+    The day residuals are small (0.0–0.4 ATR), but the whole gap enters the price over the
+    window.
+- **Classification:** of 49 classifiable rolls, 38 blend, 8 jump and 3 unclear. That's 16%
+  jumps, short of 80%.
+- **Signed gap totals per year in ATR** (all cycles):
+
+  | | 2011 | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 (Q1) |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | Signed total | +4.51 | +11.21 | +3.93 | +0.14 | +7.39 | +12.15 | +7.74 | −1.05 | +2.58 | **+17.65** | +1.55 | +1.97 | +5.32 | −0.96 |
+
+  - The largest single gaps are +4.85 (2020-10) and +4.58 (2020-09).
+  - Gas is mostly in contango, so an unadjusted series gives longs a large false return,
+    whether it jumps or blends.
+- **After 2024-04-05:** same proposal as for oil (not adopted).
+
+### Gas run output (`runs/run_g_rolls.py XNGUSD`, unclassifiable rows omitted)
+
+```
+### Unadjusted-level test: share of days with min(|o1|,|o2|) <= 0.5 ATR
+overall 0.921 over 3409 days; {2010: 1.0, 2011: 1.0, 2012: 1.0, 2013: 0.992, 2014: 0.96, 2015: 0.932, 2016: 0.862, 2017: 0.923, 2018: 0.93, 2019: 0.95, 2020: 0.79, 2021: 0.952, 2022: 0.892, 2023: 0.84, 2024: 0.621}
+
+### Roll cycles
+    expiry switch_day  bdays_before_expiry           kind  gap_ATR  jump_resid_ATR  days_w_mid  days_g>=0.5
+2010-10-27 2010-10-27                  0.0           jump    3.330           3.259           0           21
+2011-10-27 2011-10-27                  0.0           jump    1.838           1.616           0           21
+2012-02-27 2012-02-27                  0.0           jump    1.174           1.084           0           20
+2012-03-28 2012-03-28                  0.0           jump    0.725           0.646           0           22
+2012-04-26 2012-04-26                  0.0           jump    0.780           0.841           0           20
+2012-05-29 2012-05-08                 14.0        unclear    0.707           0.577           5           20
+2012-09-26 2012-09-26                  0.0           jump    1.543           1.285           0           19
+2012-11-28 2012-10-29                 20.0           jump    2.632           2.719           0           23
+2014-01-29 2014-01-20                  7.0        unclear   -0.594          -0.301           2           10
+2015-09-28 2015-09-04                 15.0          blend    0.833           0.116           8           21
+2015-10-28 2015-10-06                 16.0          blend    2.100           0.217          10           21
+2015-11-25 2015-11-03                 16.0          blend    2.240           0.203           9           19
+2015-12-29 2015-12-02                 18.0          blend    0.598           0.228           9           20
+2016-02-25 2016-02-02                 16.0          blend    1.002           0.169           5           18
+2016-03-29 2016-03-04                 16.0          blend    1.324           0.219           9           22
+2016-04-27 2016-04-07                 14.0          blend    0.933           0.169           9           21
+2016-05-26 2016-05-05                 15.0          blend    1.811           0.045           9           21
+2016-06-28 2016-06-07                 15.0          blend    0.970           0.327           8           14
+2016-09-28 2016-09-06                 16.0          blend    1.396           0.011          10           21
+2016-10-27 2016-10-11                 12.0          blend    2.123           0.288          10           20
+2016-11-28 2016-11-03                 16.0          blend    1.903           0.719           9           19
+2017-02-24 2017-02-10                  9.0          blend    0.709           0.248           4           14
+2017-03-29 2017-03-07                 16.0          blend    0.846           0.314           8           21
+2017-04-26 2017-04-03                 16.0          blend    0.689           0.136           8           19
+2017-05-26 2017-05-01                 19.0          blend    0.733           0.291           9           22
+2017-09-27 2017-09-08                 13.0          blend    0.829           0.232          10           20
+2017-10-27 2017-10-06                 15.0          blend    2.078           0.386          11           21
+2017-11-28 2017-11-03                 16.0          blend    1.315           0.221          11           19
+2018-01-29 2018-01-02                 18.0          blend   -0.900          -0.011           8           21
+2018-02-26 2018-01-31                 17.0          blend   -1.381          -0.798           2            4
+2018-10-29 2018-10-01                 20.0          blend    1.207           0.480           9           20
+2018-12-27 2018-12-05                 15.0          blend   -1.077          -0.689           6           17
+2019-01-29 2019-01-03                 17.0          blend   -0.874          -0.171           9           18
+2019-10-29 2019-10-08                 15.0          blend    2.316           0.183          11           22
+2019-11-26 2019-11-05                 15.0          blend    0.890           0.137          14           20
+2020-03-27 2020-02-28                 20.0          blend    0.589           0.392           5           15
+2020-04-28 2020-04-03                 16.0          blend    1.340           0.378          11           21
+2020-05-27 2020-05-06                 14.0          blend    2.350           0.404           9           20
+2020-06-26 2020-06-05                 15.0          blend    1.075           0.176           8           22
+2020-07-29 2020-07-07                 16.0          blend    0.670           0.074           5           13
+2020-08-27 2020-08-05                 16.0          blend    1.461           0.386          11           21
+2020-09-28 2020-09-09                 13.0          blend    4.582           0.579          11           21
+2020-10-28 2020-10-07                 15.0          blend    4.852           0.223          10           22
+2020-11-25 2020-10-30                 18.0          blend    1.013           0.194          13           20
+2021-04-28 2021-04-12                 12.0          blend    0.721           0.009           9           19
+2021-11-26 2021-11-05                 14.0           jump    0.500           0.841           0            4
+2022-01-27 2022-01-26                  1.0        unclear   -0.972          -0.113           2           20
+2023-12-27 2023-12-20                  4.0          blend   -0.577          -0.658           5            7
+2024-02-27 2024-02-27                  0.0          blend    1.151          -0.078           4            5
+
+switch timing (business days before expiry): {0.0: 7, 1.0: 1, 4.0: 1, 7.0: 1, 9.0: 1, 12.0: 2, 13.0: 2, 14.0: 4, 15.0: 9, 16.0: 12, 17.0: 2, 18.0: 3, 19.0: 1, 20.0: 3}
+
+signed total gap per year (ATR), rolls with an identified switch day:
+y          2010  2011  2012  2013  2014  2015   2016  2017  2018  2019   2020  2021  2022  2023  2024
+rolls      1.00  1.00  6.00   0.0  1.00  4.00   8.00  7.00  4.00  3.00   9.00  2.00  1.00  1.00  1.00
+total      3.33  1.84  7.56   0.0 -0.59  5.77  11.46  7.20 -2.15  2.33  17.93  1.22 -0.97 -0.58  1.15
+abs_total  3.33  1.84  7.56   0.0  0.59  5.77  11.46  7.20  4.57  4.08  17.93  1.22  0.97  0.58  1.15
+max_abs    3.33  1.84  2.63   NaN  0.59  2.24   2.12  2.08  1.38  2.32   4.85  0.72  0.97  0.58  1.15
+largest |gap| rolls:
+    expiry switch_day  gap_ATR  jump_resid_ATR  kind
+2020-10-28 2020-10-07    4.852           0.223 blend
+2020-09-28 2020-09-09    4.582           0.579 blend
+2010-10-27 2010-10-27    3.330           3.259  jump
+2012-11-28 2012-10-29    2.632           2.719  jump
+2020-05-27 2020-05-06    2.350           0.404 blend
+2019-10-29 2019-10-08    2.316           0.183 blend
+2015-11-25 2015-11-03    2.240           0.203 blend
+2016-10-27 2016-10-11    2.123           0.288 blend
+
+### All cycles (incl. small gaps): approximate switch day = first day w >= 0.5 after w < 0.5, any |g| (g != 0)
+y             2010   2011   2012   2013   2014   2015   2016   2017   2018   2019   2020   2021   2022   2023  2024
+cycles        3.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  3.00
+with_switch   2.00  11.00  11.00   8.00   8.00  12.00  12.00  12.00  12.00  12.00  12.00  12.00  10.00   2.00  1.00
+signed_total  3.54   4.51  11.21   3.93   0.14   7.39  12.15   7.74  -1.05   2.58  17.65   1.55   1.97   5.32 -0.96
+abs_total     3.54   4.98  11.21   4.02   4.57   7.44  12.29   8.06   6.81   6.47  18.55   3.59   4.56   7.57  3.86
+max_abs       3.33   1.84   2.74   1.22   1.65   2.24   2.12   2.08   1.38   2.32   4.85   0.72   1.43   1.73  2.41
+(cycles without a crossing use g on the expiry day)
+```
 
 **Oil (XTIUSD vs EIA contracts 1 and 2, 2010-07 to 2024-04-05). The method is unidentified, so
 this item stops (G1).**

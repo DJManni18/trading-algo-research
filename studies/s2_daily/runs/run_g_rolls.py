@@ -1,4 +1,8 @@
-"""Addendum G1: identify Fusion XTIUSD roll method from EIA contracts 1 and 2 (to 2024-04-05)."""
+"""Addendum G1: identify the Fusion roll method from EIA contracts 1 and 2 (to 2024-04-05).
+Usage: run_g_rolls.py [XTIUSD|XNGUSD] (default XTIUSD)."""
+import sys
+MKT = sys.argv[1] if len(sys.argv) > 1 else "XTIUSD"
+C1, C2 = ("RCLC1d", "RCLC2d") if MKT == "XTIUSD" else ("RNGC1d", "RNGC2d")
 import warnings; warnings.filterwarnings("ignore")
 import holidays, numpy as np, pandas as pd
 from tradealgo.config import load_base
@@ -10,9 +14,9 @@ dd = load_base().paths.resolve().data_dir; cfg = load_study("s2")
 def eia(f):
     x = pd.read_excel(dd / "raw" / "eia" / f"{f}.xls", "Data 1", skiprows=2); x.columns = ["date", "settle"]
     x = x.dropna(); return x.set_index(x.date.dt.date)["settle"]
-f = load_d1("XTIUSD", cfg).sort_values("day").reset_index(drop=True)
+f = load_d1(MKT, cfg).sort_values("day").reset_index(drop=True)
 f["atr_prev"] = atr(f.high, f.low, f.close, 100).shift(1); f = f.set_index("day")
-d = f.join(pd.concat({"cl1": eia("RCLC1d"), "cl2": eia("RCLC2d")}, axis=1), how="inner").dropna(subset=["cl1", "cl2", "atr_prev"])
+d = f.join(pd.concat({"cl1": eia(C1), "cl2": eia(C2)}, axis=1), how="inner").dropna(subset=["cl1", "cl2", "atr_prev"])
 d = d[d.index <= pd.Timestamp("2024-04-05").date()]
 d["o1"] = (d.close - d.cl1) / d.atr_prev; d["o2"] = (d.close - d.cl2) / d.atr_prev; d["g"] = (d.cl2 - d.cl1) / d.atr_prev
 unadj = (np.minimum(d.o1.abs(), d.o2.abs()) <= 0.5)
@@ -31,9 +35,12 @@ for m in pd.date_range("2010-01-01", "2024-12-01", freq="MS"):
 # precise rule
 exp = []
 for m in pd.date_range("2010-01-01", "2024-12-01", freq="MS"):
-    t25 = m + pd.Timedelta(days=24)
-    ref = t25 if t25 in bd else bd[bd < t25][-1]          # 25th, or the business day before it
-    e = bd[bd < ref][-3]                                   # 3 business days before that
+    if MKT == "XTIUSD":                                    # WTI: 3 bd before the 25th (G1)
+        t25 = m + pd.Timedelta(days=24)
+        ref = t25 if t25 in bd else bd[bd < t25][-1]      # 25th, or the business day before it
+        e = bd[bd < ref][-3]                               # 3 business days before that
+    else:                                                  # Henry Hub: 3rd-last bd of the month
+        e = bd[bd < m + pd.offsets.MonthBegin(1)][-3]      # before delivery (E3); m = that month
     exp.append(e.date())
 exp = [e for e in exp if d.index[0] <= e <= d.index[-1]]
 rows = []
