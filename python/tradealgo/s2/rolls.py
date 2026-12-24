@@ -16,7 +16,8 @@ ATR and stops use it; P&L is its change, so it excludes the gap (engine ``Market
 - A cycle (pair A, B) completes when w >= ``done_w`` on ``done_days`` consecutive measurable
   days (w is then snapped to 1), or when A has expired (the rest of the gap is removed at the
   last gap seen). The pair then moves on to (B, C).
-- A cycle's roll window runs from its first day with w > ``open_w`` to its completion day.
+- A cycle's roll window runs from its first day with w > ``open_w`` (0: the first day w leaves
+  0, H4) to its completion day. Parameters: config/studies/s2/rolls.yaml.
   H4 stress variants place each cycle's whole removed amount on the window's first day or on
   its last day (GO must hold under both).
 """
@@ -24,9 +25,18 @@ ATR and stops use it; P&L is its change, so it excludes the gap (engine ``Market
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
+
+ROLLS_YAML = Path(__file__).resolve().parents[3] / "config" / "studies" / "s2" / "rolls.yaml"
+
+
+def load_params(path: Path = ROLLS_YAML) -> dict[str, float]:
+    """Roll-estimator parameters (config/studies/s2/rolls.yaml; no numbers in code)."""
+    return yaml.safe_load(path.read_text("utf-8"))
 
 
 @dataclass
@@ -35,12 +45,15 @@ class RollEstimate:
     cycles: pd.DataFrame       # cycle, a, b, window_first, window_last, total_removed, how
 
 
-def estimate(fusion_close: pd.Series, atr: pd.Series, contracts: pd.DataFrame, *,
-             min_gap_atr: float = 0.25, done_w: float = 0.98, done_days: int = 2,
-             open_w: float = 0.05) -> RollEstimate:
+def estimate(fusion_close: pd.Series, atr: pd.Series, contracts: pd.DataFrame,
+             params: dict[str, float] | None = None) -> RollEstimate:
     """``fusion_close``/``atr``: indexed by Fusion day (ATR known at that close).
     ``contracts``: long table day, contract, expiry, price (price at Fusion's close time,
-    nearest contracts by expiry). Returns daily weights, removed amounts and cycles."""
+    nearest contracts by expiry). ``params``: rolls.yaml values (default: the file).
+    Returns daily weights, removed amounts and cycles."""
+    prm = params or load_params()
+    min_gap_atr, done_w = float(prm["min_gap_atr"]), float(prm["done_w"])
+    done_days, open_w = int(prm["done_days"]), float(prm["open_w"])
     by_day = {d: g.sort_values("expiry") for d, g in contracts.groupby("day")}
     expiry = contracts.drop_duplicates("contract").set_index("contract")["expiry"]
     days = list(fusion_close.index)

@@ -67,15 +67,15 @@ def quote(cl: Any, products: list[str], start: str = START, end: str = END) -> f
 
 
 def fetch(out_dir: Path, products: list[str] | None = None, cl: Any = None,
-          start: str = START, end: str = END, max_cost: float = MAX_COST_USD) -> dict[str, Any]:
+          start: str = START, end: str = END) -> dict[str, Any]:
     """Quote first; download only if the total is within ``max_cost``. Returns the quote and
-    the files written. Raises ``CostTooHighError`` (nothing downloaded) above the ceiling."""
+    the files written. Raises ``CostTooHighError`` (nothing downloaded) above US$40."""
     products = products or list(PRODUCTS.values())
     _check_range(start, end)
     cl = cl or client()
     cost = quote(cl, products, start, end)
-    if cost > max_cost:
-        raise CostTooHighError(f"quoted US${cost:.2f} > approved US${max_cost:.2f}; "
+    if cost > MAX_COST_USD:                       # fixed ceiling (H4); not a caller argument
+        raise CostTooHighError(f"quoted US${cost:.2f} > approved US${MAX_COST_USD:.2f}; "
                                "nothing downloaded")
     out_dir.mkdir(parents=True, exist_ok=True)
     files = {}

@@ -391,3 +391,56 @@ def test_counts_contain_no_performance_fields() -> None:
     assert set(r.decisions.columns) == {"market", "signal_time_utc", "direction", "status",
                                         "reason_code"}
     assert list(r.trade_dates.columns) == ["market", "direction", "entry_day", "exit_day"]
+
+
+# ---- second gate review: tests for the 10 missed plants (H3) -------------------------------------
+def test_stop_hit_on_exact_equality_long_and_short() -> None:
+    from tradealgo.s2.engine import stop_hit
+    assert stop_hit(94.0, 100.0, 2.0, 3.0, 1) and not stop_hit(94.0001, 100.0, 2.0, 3.0, 1)
+    assert stop_hit(106.0, 100.0, 2.0, 3.0, -1) and not stop_hit(105.9999, 100.0, 2.0, 3.0, -1)
+
+
+def test_session_open_two_hour_markets_weekends_and_dst() -> None:
+    from tradealgo.s2.timing import session_open_utc
+    days = pd.Series([date(2015, 1, 7), date(2015, 1, 5), date(2015, 7, 6)])
+    eu = session_open_utc(days, [19, 20])                       # the later hour is used
+    assert eu[0] == pd.Timestamp("2015-01-07 01:00", tz="UTC")  # Tue 20:00 EST
+    us = session_open_utc(days, [18])
+    assert us[1] == pd.Timestamp("2015-01-04 23:00", tz="UTC")  # Monday bar: Sunday 18:00 EST
+    hk = session_open_utc(days, [20, 21])
+    assert hk[2] == pd.Timestamp("2015-07-06 01:00", tz="UTC")  # Sunday 21:00 EDT
+    with pytest.raises(ValueError):
+        session_open_utc(days, [9])
+
+
+def test_open_never_at_or_before_the_previous_close() -> None:
+    from tradealgo.s2.engine import AFTER, open_times
+    cu = [pd.Timestamp("2015-01-06 00:00", tz="UTC"), pd.Timestamp("2015-01-07 00:00", tz="UTC")]
+    so = [None, pd.Timestamp("2015-01-05 23:00", tz="UTC")]     # 18:00 NY, before 00:00 UTC
+    assert open_times(cu, so) == [None, cu[0] + AFTER]
+    so2 = [None, pd.Timestamp("2015-01-06 02:00", tz="UTC")]
+    assert open_times(cu, so2)[1] == so2[1]
+
+
+def test_old_utc_close_market_fills_at_its_next_open() -> None:
+    b = bars(updown())
+    b["close_utc"] = (pd.to_datetime(b["day"]) + pd.Timedelta(days=1)).dt.tz_localize("UTC")
+    t = trades_of(go({"A": MarketBars(mk("A"), b, date(2015, 1, 1))}))
+    assert len(t) >= 1 and (t.entry_idx == t.signal_idx + 1).all()
+    assert t.iloc[0].exit_reason == "TRAIL_STOP"
+
+
+def test_mark_to_market_uses_the_current_fx_rate() -> None:
+    """Equity while a position is open: cash + (close - entry) x lots x AUD rate at that close.
+    The rate changes from 0.5 to 0.25 after the entry; equity must use 0.25."""
+    b = bars(updown())
+    s = fx_series()
+    t_change = b.close_utc[14]
+    s["AUDUSD"] = s["AUDUSD"].where(s["AUDUSD"].index < t_change, 0.25)
+    r = go({"A": md()}, fx=PointInTimeFX(s), sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"].iloc[0]
+    k = 16
+    assert t.entry_idx < k < t.exit_idx
+    eq_k = pay["equity"][b.close_utc[k]]
+    assert eq_k == pytest.approx(5000.0 + (b.close[k] - t.entry_px) * t.lots * 4.0)

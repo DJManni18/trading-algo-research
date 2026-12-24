@@ -104,6 +104,11 @@ class RandomEntryPolicy:
         return dict(self.dropped)
 
 
+def over_limit(replaced: int, n_runs: int, max_replaced_share: float = 0.10) -> bool:
+    """H2: stop once more than ``max_replaced_share`` of the requested runs were replaced."""
+    return replaced > max_replaced_share * n_runs
+
+
 def valid(per_market: dict[str, int], target: dict[str, int], tol_market: int = 2,
           tol_total: float = 0.05) -> bool:
     """H2 validity: every market within ``tol_market`` trades, the total within ``tol_total``."""
@@ -132,7 +137,6 @@ def run_many(data: dict[str, MarketBars], params, target: dict[str, int], n_runs
     number replaced, and ``stopped`` = True if replacements exceeded the allowed share."""
     if direction not in DIRECTIONS:
         raise ValueError(f"direction must be one of {DIRECTIONS} (H2: user ruling needed)")
-    max_replaced = int(max_replaced_share * n_runs)
     runs: list[dict] = []
     replaced, seed = 0, seed0
     with ProcessPoolExecutor(max_workers=processes) if processes != 1 else _Serial() as ex:
@@ -145,7 +149,7 @@ def run_many(data: dict[str, MarketBars], params, target: dict[str, int], n_runs
                     runs.append(res)
                 else:
                     replaced += 1
-            if replaced > max_replaced:
+            if over_limit(replaced, n_runs, max_replaced_share):
                 return {"runs": runs, "replaced": replaced, "stopped": True}
     return {"runs": runs, "replaced": replaced, "stopped": False}
 

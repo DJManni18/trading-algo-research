@@ -1,0 +1,6 @@
+# Study 2 roll adjustment parameters (Addendum H4; python/tradealgo/s2/rolls.py).
+# Fixed before any Databento data or Study 2 result; not tuned.
+min_gap_atr: 0.25   # below this |B - A| / ATR the weight is not measurable: held
+done_w: 0.98        # a cycle completes after done_days measurable days with w >= done_w
+done_days: 2
+open_w: 0.0         # H4: the roll window opens on the first day w leaves 0

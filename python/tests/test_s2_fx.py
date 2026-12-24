@@ -41,3 +41,17 @@ def test_planted_later_rate_is_caught_by_point_in_time_check() -> None:
     fx.last_used = pd.Timestamp("2015-06-02 21:00", tz="UTC")   # plant: a later rate was used
     with pytest.raises(LookaheadError):
         check_point_in_time({"fx": fx.last_used}, t)
+
+
+def test_hkd_and_jpy_and_eur_conversions() -> None:
+    import pandas as pd
+
+    from tradealgo.s2.fx import PointInTimeFX
+    t = pd.DatetimeIndex([pd.Timestamp("2020-01-02 22:00", tz="UTC")])
+    fx = PointInTimeFX({"AUDUSD": pd.Series([0.5], t), "USDHKD": pd.Series([7.8], t),
+                        "USDJPY": pd.Series([100.0], t), "EURAUD": pd.Series([1.6], t)})
+    at = t[0]
+    assert fx.aud_per("HKD", at) == pytest.approx(1 / (0.5 * 7.8))
+    assert fx.aud_per("JPY", at) == pytest.approx(1 / (0.5 * 100.0))
+    assert fx.aud_per("EUR", at) == pytest.approx(1.6)
+    assert fx.aud_per("USD", at) == pytest.approx(2.0)

@@ -229,10 +229,12 @@ def e1_checks(w: dict[str, float]) -> dict[int, bool]:
 
 
 def go_decision(all_8: bool, e1: dict[int, bool] | None,
-                roll_variants_go: dict[str, bool] | None) -> bool | None:
+                roll_variants_go: dict[str, bool] | None,
+                tripped: dict[str, bool] | None = None) -> bool | None:
     """GO needs all 8 criteria, E1 (without HK50), and the same GO under each H4 roll treatment
-    (whole gap on the first day / the last day of each roll window). None until all exist."""
-    if e1 is None or roll_variants_go is None:
+    (whole gap on the first day / the last day of each roll window). None until all exist, and
+    None while any tripwire has tripped (§4b: bug hunt before any verdict)."""
+    if e1 is None or roll_variants_go is None or (tripped and any(tripped.values())):
         return None
     if set(roll_variants_go) != {"first_day", "last_day"}:
         raise ValueError("H4: roll variants 'first_day' and 'last_day' are both required")
@@ -271,5 +273,5 @@ def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str]
     e1 = e1_checks(without_hk50) if without_hk50 is not None else None
     if e1 is not None:
         out["e1_without_hk50"] = e1
-    out["go"] = go_decision(out["all_8"], e1, roll_variants_go)
+    out["go"] = go_decision(out["all_8"], e1, roll_variants_go, out["tripwires"])
     return out

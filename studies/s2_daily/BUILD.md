@@ -210,3 +210,37 @@ Share of each market's research-mode trades whose 0.5% risk is below the 0.01-lo
 
 **Minimum account: A$50,000.** The four indices never skip at any size. The verdict is in
 research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or above A$50,000.
+
+### Second gate review (gate-reviewer, 2026-12-24)
+- **Trade lists:** the reviewer's own implementation (with the two ruled readings) matches the
+  engine on **all 395 trades**.
+- **Blind plants:** the reviewer designed 38 new errors without telling me first. **28 of 38
+  were caught** (target: 18 of 20).
+- **The 10 misses, all now caught.** Each was re-created and re-planted in
+  `runs/plants_h3.py`, which now catches **39 of 39**:
+
+  | Miss | What it was | New test |
+  |---|---|---|
+  | N4 | Exit needed a strict cross at 3 × ATR | `test_stop_hit_on_exact_equality_long_and_short` (rule in `engine.stop_hit`) |
+  | N5 | Earlier of two open hours | `test_session_open_two_hour_markets_weekends_and_dst` |
+  | N6 | Open two days back | same test |
+  | N7 | Open before the previous close | `test_open_never_at_or_before_the_previous_close` (`engine.open_times`); `test_old_utc_close_market_fills_at_its_next_open` |
+  | N12 | HKD converted as USD | `test_hkd_and_jpy_and_eur_conversions` |
+  | N14 | Mark-to-market at the entry FX rate | `test_mark_to_market_uses_the_current_fx_rate` |
+  | N24 | Median R in breadth | `test_breadth_sector_expectancy_is_the_mean_not_the_median` |
+  | N34 | Nearest, possibly later, hourly bar | `test_contract_price_lookup_never_uses_a_bar_ending_after_the_close` |
+  | N36 | Neutral-filter days eligible | `test_random_entries_never_on_a_neutral_filter_day` |
+  | N38 | 20% replacement threshold | `test_replacement_stop_threshold_is_10_percent` (`random_entries.over_limit`) |
+
+- **Disclosure:** the first harness run missed the N34 plant and the roll-window plant. The
+  harness had left out `test_s2_rolls.py`. Fixed; both are caught now.
+- **Minor findings, fixed:**
+  - `go_decision` returns None while any tripwire has tripped (§4b).
+  - The roll window now opens on the first day w leaves 0 (H4 text; was w > 0.05).
+  - The roll parameters moved to `config/studies/s2/rolls.yaml`.
+  - The US$40 ceiling is fixed, not a caller argument.
+- **Reviewer note, open until real data exist:** with timing noise, w can leave 0 early in a
+  cycle, so the first-day variant may sit well before the real roll. The window-start lag
+  against expiry is to be reported once Databento data exist.
+- **After all changes:** 403 tests pass. Counts rerun `20261224T074332-ac73d9`: 395 trades,
+  identical list.

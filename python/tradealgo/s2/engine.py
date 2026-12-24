@@ -98,6 +98,19 @@ class RunResult:
     min_lot_accounts: pd.DataFrame = field(repr=False, default_factory=pd.DataFrame)
 
 
+def stop_hit(close: float, best: float, atr_now: float, k: float, d: int) -> bool:
+    """Exit rule: the close is ``k`` x ATR or more against the position from its best close
+    ("or more": equality exits)."""
+    return close <= best - k * atr_now if d > 0 else close >= best + k * atr_now
+
+
+def open_times(close_utc: list, session_open: list) -> list:
+    """Open event time of each bar (H1): its real session open, but never at or before the
+    previous close (bar 0 has no open event)."""
+    return [None] + [max(close_utc[i - 1] + AFTER, session_open[i])
+                     for i in range(1, len(close_utc))]
+
+
 def indicators(b: pd.DataFrame, p: Params) -> pd.DataFrame:
     """Causal indicators and entry signals for one market (values at bar i use bars <= i)."""
     c = b["close"]
@@ -147,8 +160,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                    "short": ind["short"].to_numpy(bool), "spec": md.market,
                    "first": md.first_entry_day, "off": off}
         cu = list(b["close_utc"])
-        so = list(session_open_utc(b["day"], md.market.open_hour_ny))
-        pm_open = [None] + [max(cu[i - 1] + AFTER, so[i]) for i in range(1, len(cu))]
+        pm_open = open_times(cu, list(session_open_utc(b["day"], md.market.open_hour_ny)))
         prep[m]["ou"] = pm_open
         for i, t in enumerate(cu):
             if i:
@@ -222,8 +234,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
             a = pm["atr"][i]
             mtm[m] = (c - p0["entry_px"]) * p0["dir"] * p0["lots"] * spec.contract_size * \
                 fx.aud_per(spec.quote_ccy, t)
-            hit = (c <= p0["best"] - params.stop_atr * a) if p0["dir"] > 0 else \
-                (c >= p0["best"] + params.stop_atr * a)
+            hit = stop_hit(c, p0["best"], a, params.stop_atr, p0["dir"])
             if hit and m not in pend:
                 if i + 1 < len(pm["c"]):
                     pend[m] = {"kind": "exit", "fill_idx": i + 1, "reason": "TRAIL_STOP",

@@ -15,7 +15,8 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[3] / "python"
 TESTS = ["tests/test_s2.py", "tests/test_s2_engine.py", "tests/test_s2_validation.py",
-         "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_specs.py"]
+         "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_specs.py",
+         "tests/test_s2_rolls.py"]
 E, V = "tradealgo/s2/engine.py", "tradealgo/s2/validation.py"
 
 PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, must pass
@@ -61,8 +62,7 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
     (22, "bootstrap block 21 days instead of 63", V, "HOLDOUT_BLOCK = 63", "HOLDOUT_BLOCK = 21"),
     # H1 fixes
     (23, "H1 reverted: open 1 us after the previous close", E,
-     "pm_open = [None] + [max(cu[i - 1] + AFTER, so[i])",
-     "pm_open = [None] + [(cu[i - 1] + AFTER)"),
+     "max(close_utc[i - 1] + AFTER, session_open[i])", "(close_utc[i - 1] + AFTER)"),
     (24, "H1 reverted: end-of-test close without costs", E,
      'trades.append(_close(p0, m, i, exit_fill(m, pm["c"][i], p0["dir"]), "END_OF_TEST"',
      'trades.append(_close(p0, m, i, pm["c"][i], "END_OF_TEST"'),
@@ -72,6 +72,33 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
      "ReasonCode.RISK_LIMIT, limit=name"),
     (27, "H1 reverted: 1-minute lookup", "tradealgo/s2/crosscheck.py",
      "searchsorted(pd.DatetimeIndex(t) - M1_BAR", "searchsorted(pd.DatetimeIndex(t)"),
+    # second gate review: the reviewer's 10 missed plants, re-created, plus 2 fixes
+    (28, "N4 exit needs a strict cross (< not <=)", E,
+     "return close <= best - k * atr_now", "return close < best - k * atr_now"),
+    (29, "N5 session open uses the earlier of two hours", "tradealgo/s2/timing.py",
+     "h = max(open_hours_ny)", "h = min(open_hours_ny)"),
+    (30, "N6 session open two calendar days back", "tradealgo/s2/timing.py",
+     "dt.tz_localize(None) - pd.Timedelta(days=1)\n    return",
+     "dt.tz_localize(None) - pd.Timedelta(days=2)\n    return"),
+    (31, "N7 open allowed before the previous close", E,
+     "max(close_utc[i - 1] + AFTER, session_open[i])", "session_open[i]"),
+    (32, "N12 HKD converted as USD", "tradealgo/s2/fx.py",
+     'return 1.0 / (self.rate("AUDUSD", t) * self.rate("USDHKD", t))',
+     'return 1.0 / self.rate("AUDUSD", t)'),
+    (33, "N14 mark-to-market at the entry FX rate", E,
+     "\\\n                fx.aud_per(spec.quote_ccy, t)\n", '\\\n                p0["aud_entry"]\n'),
+    (34, "N24 breadth sector expectancy uses the median", V,
+     'sec = t.groupby("sector")["r"].mean()', 'sec = t.groupby("sector")["r"].median()'),
+    (35, "N34 contract price from the nearest (possibly later) bar",
+     "tradealgo/s2/databento_rolls.py", 'direction="backward"', 'direction="nearest"'),
+    (36, "N36 random entries on neutral filter days", "tradealgo/s2/random_entries.py",
+     "& (fd != 0)", ""),
+    (37, "N38 replacement stop threshold 20%", "tradealgo/s2/random_entries.py",
+     "max_replaced_share: float = 0.10) -> bool:", "max_replaced_share: float = 0.20) -> bool:"),
+    (38, "tripwires ignored by go_decision", V,
+     " or (tripped and any(tripped.values()))", ""),
+    (39, "roll window opens at w > 0.05, not when w leaves 0", "../config/studies/s2/rolls.yaml",
+     "open_w: 0.0", "open_w: 0.05"),
 ]
 
 

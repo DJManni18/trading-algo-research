@@ -75,7 +75,7 @@ def test_pricing_noise_does_not_accumulate() -> None:
 
 def test_small_gap_holds_the_weight() -> None:
     f, _, con, *_ = _world(gap=0.1)
-    est = estimate(f, pd.Series(1.0, index=f.index), con, min_gap_atr=0.25)
+    est = estimate(f, pd.Series(1.0, index=f.index), con)
     before = est.daily[est.daily.day < f.index[30]]
     assert (before["removed"] == 0).all() and (before["w"].dropna() == 0).all()
 
@@ -173,3 +173,22 @@ def test_contract_prices_at_fusion_close_and_expiry_from_front_month() -> None:
     assert list(p1.price) == [11.0, 12.0, 13.0]               # never the 22:00-23:00 bar
     exp = out.drop_duplicates("contract").set_index("contract")["expiry"]
     assert exp[1] == days[1] and exp[2] == OPEN_EXPIRY
+
+
+def test_contract_price_lookup_never_uses_a_bar_ending_after_the_close() -> None:
+    from tradealgo.s2.databento_rolls import contracts_at_close
+    days = pd.Series([date(2013, 3, 4)])
+    close = pd.Series([pd.Timestamp("2013-03-04 22:40", tz="UTC")])
+    h = pd.DataFrame({"ts_event": [pd.Timestamp("2013-03-04 21:00", tz="UTC"),
+                                   pd.Timestamp("2013-03-04 22:00", tz="UTC")],
+                      "instrument_id": [1, 1], "symbol": ["CL.c.0", "CL.c.0"],
+                      "close": [10.0, 99.0]})                  # ends 22:00 and 23:00
+    out = contracts_at_close(h, close, days)
+    assert list(out.price) == [10.0]                            # nearest would be 99 (later)
+
+
+def test_roll_window_opens_on_the_first_day_w_leaves_zero() -> None:
+    w = np.r_[np.zeros(20), [0.02, 0.4, 0.7], np.ones(37)]
+    f, atr, con, *_ = _world(weights=w, expiry_idx=45)
+    est = estimate(f, atr, con)
+    assert est.cycles.iloc[0]["window_first"] == f.index[20]

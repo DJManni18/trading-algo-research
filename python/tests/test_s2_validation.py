@@ -342,3 +342,33 @@ def test_end_to_end_criteria_on_synthetic_prices() -> None:
     assert set(out["criteria"]) == set(range(1, 9)) and out["go"] is None
     assert out["criteria"][1] is False                         # < 300 trades on 4 markets
     assert set(out["tripwires"]) == {"sharpe", "win_rate", "log_equity_r2"}
+
+
+# ---- second gate review: tests for missed plants (H3) --------------------------------------------
+def test_breadth_sector_expectancy_is_the_mean_not_the_median() -> None:
+    t = pd.DataFrame({"market": ["A", "A", "A"], "net_aud": [3.0, -1.0, -1.0],
+                      "r": [3.0, -1.0, -1.0]})                   # mean +0.33, median -1
+    eq = pd.Series([1001.0], index=pd.to_datetime(["2015-06-01"]))
+    b = v.breadth(t, {"A": "indices"}, eq, 1000.0)
+    assert b["sectors_positive"] == 1 and b["markets_positive"] == 1
+
+
+def test_random_entries_never_on_a_neutral_filter_day() -> None:
+    flat = MarketBars(mk("F"), bars([100.0] * 120, start="2012-01-02", gap=0.0),
+                      date(2012, 1, 1))                           # EMAs equal every day
+    pol = RandomEntryPolicy({"F": flat}, P, {"F": 5}, 1, "random")
+    assert len(pol.elig["F"]) == 0 and pol.draws["F"] == []
+
+
+def test_replacement_stop_threshold_is_10_percent() -> None:
+    from tradealgo.s2.random_entries import over_limit
+    assert not over_limit(100, 1000) and over_limit(101, 1000)
+
+
+def test_tripwire_blocks_a_go() -> None:
+    e1 = {2: True, 5: True, 6: True}
+    rv = {"first_day": True, "last_day": True}
+    assert v.go_decision(True, e1, rv, {"sharpe": False, "win_rate": False,
+                                        "log_equity_r2": False}) is True
+    assert v.go_decision(True, e1, rv, {"sharpe": True, "win_rate": False,
+                                        "log_equity_r2": False}) is None
