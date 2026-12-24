@@ -1646,6 +1646,119 @@ is listed, not changed.
 **L5. Checks.** The code hash still prints MATCH. The spread logger is running, with its last
 entry time.
 
+## Addendum M (2026-12-24): costs, financing rule, unblind script (code reopened once)
+
+The user wrote: "Approved: reopen the frozen code once for costs and the unblind script. Commit
+the rules as an addendum first. No Study 2 performance result may be produced, and real data
+stays counts only." These rules are recorded before any code change. Strategy rules, criteria
+and thresholds are unchanged.
+
+**M1. Spread logger autostart.**
+- A scheduled task at logon starts MT5 and the Study 2 logger, and restarts either if it stops.
+  Only one logger may run at a time (a single-instance lock).
+- No password is stored, and automatic Windows sign-in is not turned on. The task runs only
+  while the user is logged on.
+- The current logger keeps running until the replacement is ready. Test: kill the logger once
+  and confirm it restarts; the user tests a full reboot.
+- The logger writes a heartbeat file. One read-only command shows the last entry, the symbols
+  covered and the uptime gaps (no rows for more than 60 s, B9) since 2027-01-04.
+
+**M2. Cost model, loaded from `config/studies/s2/costs.yaml` (outside the code hash).**
+Notation: at a fill on bar i, P = the fill price on the real (unadjusted) series (adjusted fill
+price − that bar's roll offset); L = lots; CS = contract size; X = AUD per unit of the quote
+currency at the fill time (K1/S2). At a rollover ending server day d (B3/K1): w = 1, or 3 on
+the market's triple weekday; R = the real close of the market's latest bar dated ≤ d; X = AUD
+per quote unit at the rollover. A position is charged at a rollover exactly as under K1 (entry
+day ≤ d < exit-fill day). All amounts are signed in AUD (negative = paid) and booked to cash
+and the K2 daily ledger on day d (rollovers) or the fill bar's day (fills).
+- **(a) Loader.** It rejects: an unknown key at any level; a missing key; a market other than
+  the 10, or one of them missing; a placeholder value (null, NaN, ±inf, or text such as
+  "PENDING", "TBD", "TODO", "PLACEHOLDER" where a number or date is required); a dated table
+  that is unsorted, has a repeated date, or whose first date is after 2013-01-01; an ex-date on
+  a Saturday or Sunday; a benchmark series that is missing or does not cover 2013-01-01 to
+  2024-12-31. Every value carries a `source` tag (Fusion reply with date, fetched URL with date,
+  or the logger window).
+- **(b) Commission,** per market, one of:
+  - `per_lot`: V AUD per lot, quoted `per: side` or `per: round_turn`. Each fill pays L × V
+    (side) or L × V / 2 (round turn).
+  - `pct_notional`: rate q (a fraction), `per: side` or `per: round_turn`. Each fill pays
+    q_side × P × L × CS × X, with q_side = q or q / 2.
+  - The trade's commission = entry part + exit part. Stress × k multiplies V and q by k.
+- **(c) Financing** at each charged rollover, per market, one of:
+  - `annual_pct`: signed annual rates s_long(d), s_short(d) from dated tables; day basis B
+    (360 or 365). Amount = s(d) / B × w × R × L × CS × X.
+  - `points`: signed swap points p_long(d), p_short(d) from dated tables. Amount = p(d) × point
+    × w × L × CS × X.
+  - `benchmark`: see M3. Rate_long = −(b(d) + m_L(d)); rate_short = b(d) − m_S(d); if
+    `short_credit: false`, rate_short = min(rate_short, 0). Amount = rate / B × w × R × L × CS × X.
+  - Dated tables are step functions: the row with the latest `from` ≤ d applies.
+  - Stress × k: `annual_pct` and `points` subtract (k − 1) × the side's configured markup from
+    the signed value; `benchmark` multiplies m_L and m_S by k (the short floor is applied after).
+- **(d) Rates that change over time:** every financing value, markup and yield may be a dated
+  table, and benchmark histories are daily series (M3).
+- **(e) Dividends** at each charged rollover, per market, one of:
+  - `none`.
+  - `ex_date`: a list of (ex-date, amount in price units). The amount is booked at the rollover
+    ending the last weekday before the ex-date (the position held through that rollover).
+    Long: + share_long × amount × L × CS × X; short: − share_short × amount × L × CS × X.
+  - `annual_yield`: dated yield y(d), day basis B. Amount = y(d) / B × w × R × L × CS × X,
+    × share_long for longs (credit), × −share_short for shorts (charge).
+  - Dividends are not stressed.
+- **Trade record:** net = gross + financing + dividends − commission; R = net / initial risk.
+- **(f) per-roll fee and (g) non-AUD commission currency are not built** unless Fusion's
+  answers need them.
+- **Spreads:** each market's spread is either a number of points or `logger_p90`: the p90 of
+  the logged spread (ask − bid, in points) in the first hour after that market's session open
+  (B2 hour, NY time), over the B9 window (the 4 weeks from 2027-01-04, Monday to Friday).
+- The outdated docstring naming 2020-04-14 (`eia_rolls.py`) is corrected to 2020-04-08 (L1).
+
+**M3. Index financing rule (set before any result).**
+- Index financing (US500, EUSTX50, HK50, JPN225) uses each day's historical benchmark ± Fusion's
+  markup, never today's rate for every year. b(d) = the latest benchmark fixing dated on or
+  before the rollover day d, as an annual fraction.
+- If Fusion gives only current swap rates: m_L = −s_long,now − b_now and m_S = b_now − s_short,now,
+  with s as signed annual fractions. A swap given in points is converted first:
+  s = points × point × B / price_now. b_now, price_now and the date are config values with sources.
+- Benchmarks (free, official, to 2024-12-31): USD for US500, EUR for EUSTX50, HKD for HK50, JPY
+  for JPN225. Each is stored with its URL and fetch date. **If a series has a gap or was
+  replaced, the proposed join is shown to the user, and the series is not used for a verdict
+  until the user accepts the join.**
+
+**M4. Unblind script.**
+- It refuses unless all of these hold:
+  - the code hash matches `verify/FREEZE.md`;
+  - no cost item is pending (`cost_model_blockers` empty), and the cost config passes the loader;
+  - the spread window is complete: the current UTC time is after 2027-01-31, and every weekday
+    from 2027-01-04 to 2027-01-29 has a log file;
+  - the user types `UNBLIND STUDY 2` at the script's own prompt, in an interactive console (no
+    piped input, no argument; a non-interactive run is refused, so only the user can run it);
+  - `blind: false` in `study.yaml` (the existing guard; only the user flips it).
+- One run gives the whole verdict:
+  - all 8 criteria with tripwires;
+  - E1 without HK50 (a rerun without HK50);
+  - both roll stress versions (XTIUSD/XNGUSD first-day and last-day), each judged on all 8
+    criteria and E1 with its own stress and random runs;
+  - both random-run comparisons (J2: all 1,000 runs and the within-tolerance runs, and the
+    median-count check);
+  - the primary DSR (N = Study 2's variants 1–3, variance floor 0.15²) and the strict DSR
+    (every distinct variant in the experiment log), reported next to it;
+  - the information-only items (§4b reported list, A3, A4, ×2.0 stress, I3 filter-direction
+    random runs, the two sensitivity neighbours, benchmarks, realistic mode at A$5k and A$50k).
+- Research mode sizes on current equity (K1).
+- It saves the inputs (config copies and data hashes), the code hash and the full output to
+  `studies/s2_daily/runs/unblind_<UTC time>/` before printing anything.
+- It is tested on synthetic data only, and every refusal is tested.
+
+**M5. Verification.**
+- The independent version is updated from this addendum's text only.
+- Rerun all 33 datasets, plus new ones for each cost format, changing rates and dividends.
+- gate-reviewer then plants at least 20 fresh blind errors in the new code; at least 90% must be
+  caught.
+- If it passes, a new hash and tag are recorded, and the old ones are kept. If it fails, stop
+  without patching.
+
+**M6. 2025–26 roll data:** no purchase. It stays a holdout blocker until Fusion replies.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1685,3 +1798,7 @@ entry time.
 - 2026-12-24: Addendum L: J3 accepted; May 2020 late roll 2020-04-14 -> 2020-04-08 (CHANGE
   THRESHOLD, verified against DATA.md: w = 0.7504, a narrow pass); tests for the misses #16 and
   #30; GO = True datasets; Fusion config readiness check. Recorded before running anything.
+- 2026-12-24: Addendum M: code reopened once (user approval) for the cost loader (commission per
+  lot / % notional; swaps annual % / points / benchmark + markup; dated rates; dividends by
+  ex-date / yield), the index financing rule (historical benchmark ± markup) and the unblind
+  script; logger autostart; verification rules. Recorded before any code change.
