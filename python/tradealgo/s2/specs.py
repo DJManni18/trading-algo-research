@@ -42,6 +42,7 @@ class Strategy(BaseModel):
     caps: dict[str, float]
     test_start: str
     test_end: str
+    market_test_end: dict[str, str] = {}      # I1: per-market earlier end (energy 2024-04-05)
     jpn225_start: dict[str, str | int]
     warmup_bars: int
     variants: dict[int, Params]

@@ -444,3 +444,24 @@ def test_mark_to_market_uses_the_current_fx_rate() -> None:
     assert t.entry_idx < k < t.exit_idx
     eq_k = pay["equity"][b.close_utc[k]]
     assert eq_k == pytest.approx(5000.0 + (b.close[k] - t.entry_px) * t.lots * 4.0)
+
+
+def test_market_ending_early_closes_there_and_frees_cap_room() -> None:
+    """I1: a market whose data ends early (energy to 2024-04-05) closes at its own last close
+    with full exit costs, and its cap room is free for the next close of every other market."""
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    up = list(100 + np.arange(40) * 1.0)
+    e = md("E", closes=up[:25])                               # ends after 25 bars, still long
+    a = md("A", closes=[100.0] * 24 + list(100 + np.arange(1, 17) * 1.0))   # breaks out late
+    costs = synthetic(["E", "A"], spread_points=10.0, commission=0.0, fin_long=0.0,
+                      fin_short=0.0, markup=0.0)
+    r = go({"E": e, "A": a}, caps=caps, costs=costs, priority=["E", "A"])
+    t = trades_of(r)
+    te = t[t.market == "E"].iloc[0]
+    assert te.exit_reason == "END_OF_TEST" and te.exit_idx == 24
+    assert te.exit_px == pytest.approx(up[24] - SP)
+    ta = t[t.market == "A"]
+    assert len(ta) >= 1 and ta.iloc[0].signal_idx >= 24      # room freed at E's last close
+    capped_after = r.decisions[(r.decisions.market == "A") & (r.decisions.reason_code
+                                                             == "CLUSTER_CAP")]
+    assert all(pd.Timestamp(x) < e.bars.close_utc[24] for x in capped_after.signal_time_utc)

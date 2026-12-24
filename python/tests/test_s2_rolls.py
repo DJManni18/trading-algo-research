@@ -138,16 +138,32 @@ class _FakeClient:
         self.metadata, self.timeseries = _Meta(), _TS()
 
 
-def test_databento_refuses_above_the_cost_ceiling_without_downloading(tmp_path) -> None:
+def test_databento_is_disabled_by_config(tmp_path) -> None:
+    from tradealgo.s2.databento_rolls import DatabentoDisabledError, client, enabled, fetch
+    assert enabled() is False                                   # Addendum I1
+    cl = _FakeClient(cost=0.0)
+    with pytest.raises(DatabentoDisabledError):
+        fetch(tmp_path, cl=cl)
+    with pytest.raises(DatabentoDisabledError):
+        client()
+    assert cl.downloads == []
+
+
+def test_databento_refuses_above_the_cost_ceiling_without_downloading(tmp_path,
+                                                                     monkeypatch) -> None:
+    from tradealgo.s2 import databento_rolls as dbr
     from tradealgo.s2.databento_rolls import CostTooHighError, fetch
+    monkeypatch.setattr(dbr, "enabled", lambda: True)          # guards still tested
     cl = _FakeClient(cost=20.01)                          # x2 products = 40.02 > 40
     with pytest.raises(CostTooHighError):
         fetch(tmp_path, cl=cl)
     assert cl.downloads == [] and not any(tmp_path.iterdir())
 
 
-def test_databento_never_requests_2025_or_before_2010_06(tmp_path) -> None:
+def test_databento_never_requests_2025_or_before_2010_06(tmp_path, monkeypatch) -> None:
+    from tradealgo.s2 import databento_rolls as dbr
     from tradealgo.s2.databento_rolls import END, fetch, quote
+    monkeypatch.setattr(dbr, "enabled", lambda: True)
     cl = _FakeClient(cost=1.0)
     with pytest.raises(ValueError, match="H4"):
         fetch(tmp_path, cl=cl, end="2025-01-02T00:00:00Z")

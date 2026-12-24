@@ -4,3 +4,17 @@ min_gap_atr: 0.25   # below this |B - A| / ATR the weight is not measurable: hel
 done_w: 0.98        # a cycle completes after done_days measurable days with w >= done_w
 done_days: 2
 open_w: 0.0         # H4: the roll window opens on the first day w leaves 0
+
+# Addendum I1: Databento is disabled (it needs a card; nothing may cost real money without the
+# user's explicit approval). databento_rolls.fetch refuses while this is false.
+databento_enabled: false
+
+# Addendum I2: roll windows from EIA contract 1 and 2 settlements (XTIUSD, XNGUSD).
+eia:
+  files: {XTIUSD: [RCLC1d, RCLC2d], XNGUSD: [RNGC1d, RNGC2d]}
+  classify_gap_atr: 0.5        # G1: a roll is classifiable when |C2 - C1| >= 0.5 ATR
+  w_start: 0.25                # window starts on the first day w > 0.25 ...
+  w_end: 0.75                  # ... and ends on the first day w >= 0.75
+  min_rolls_per_year: 4        # fewer classifiable rolls in a year: all-years median
+  gas_expiry_jump_until: 2012  # XNGUSD up to this year: window = the expiry day
+  end: "2024-04-05"            # last EIA day; energy test period ends here (I1)

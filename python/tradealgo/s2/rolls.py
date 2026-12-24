@@ -1,5 +1,10 @@
 """Contract-roll adjustment for XTIUSD and XNGUSD (pre-registration G1, Addendum H4).
 
+**Addendum I1/I2:** the daily-weight estimator (``estimate``, ``offsets``) is NOT used: no
+Databento data, and fitting daily weights on EIA would remove the 14:30 vs 17:00 timing noise
+as if it were roll gap. Rolls come from ``eia_rolls`` windows; ``offsets_from_removed`` and
+``load_params`` here are shared.
+
 Principle: a position earns the return of the contract held; the gap between contracts is
 never P&L. Fusion's price is read as a blend of two futures contracts A (nearer) and B (next),
 both priced at Fusion's own close time:
@@ -144,4 +149,11 @@ def offsets(est: RollEstimate, days: pd.Series, variant: str = "estimated") -> p
     elif variant != "estimated":
         raise ValueError(variant)
     cum = rem.reindex(list(days)).fillna(0.0).cumsum()
+    return pd.Series((cum.iloc[-1] - cum).to_numpy(), index=range(len(cum)), name="offset")
+
+
+def offsets_from_removed(removed: pd.Series, days: pd.Series) -> pd.Series:
+    """Additive back-adjustment per bar from removed amounts per day (0 on the last bar):
+    adjusted_t = price_t - (cumulative removed to t) + (total removed)."""
+    cum = removed.reindex(list(days)).fillna(0.0).cumsum()
     return pd.Series((cum.iloc[-1] - cum).to_numpy(), index=range(len(cum)), name="offset")

@@ -245,6 +245,13 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     cash += trades[-1]["net_aud"]
                     pos.pop(m)
                     mtm.pop(m, None)
+            if m in pos and i == len(pm["c"]) - 1:     # market's own last bar (I1: energy
+                trades.append(_close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST",
+                                     pm, fx, costs, t, at_close=True, bid=c))  # 2024-04-05)
+                cash += trades[-1]["net_aud"]
+                pos.pop(m)
+                mtm.pop(m, None)
+                pend.pop(m, None)
         # 3) flat: entry signal
         elif m not in pend and pm["days"][i] >= pm["first"] and (test_end is None
                                                                  or pm["days"][i] <= test_end):

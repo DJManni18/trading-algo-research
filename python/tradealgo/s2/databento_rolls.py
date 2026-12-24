@@ -1,5 +1,9 @@
 """Databento NYMEX CL/NG hourly bars for the roll adjustment (Addendum H4).
 
+**DISABLED (Addendum I1):** Databento needs a card, and nothing in this project may cost real
+money without the user's explicit approval. ``fetch`` and ``client`` refuse while
+``databento_enabled`` is false in config/studies/s2/rolls.yaml. Rolls use EIA (``eia_rolls``).
+
 Rules (H4, user 2026-12-24):
 - Dataset GLBX.MDP3, schema ohlcv-1h, the nearest three contracts by expiry (continuous
   calendar symbols ``CL.c.0 .. CL.c.2``, ``NG.c.0 .. NG.c.2``), 2010-06 to 2024-12-31 only.
@@ -29,6 +33,16 @@ OPEN_EXPIRY = pd.Timestamp("2100-01-01").date()
 MAX_STALE = pd.Timedelta(hours=3)            # oldest hourly bar accepted at a Fusion close
 
 
+class DatabentoDisabledError(RuntimeError):
+    """Addendum I1: Databento is switched off in config/studies/s2/rolls.yaml."""
+
+
+def enabled() -> bool:
+    from tradealgo.s2.rolls import load_params
+
+    return bool(load_params().get("databento_enabled", False))
+
+
 class CostTooHighError(RuntimeError):
     """The quoted cost exceeds the approved ceiling; nothing was downloaded."""
 
@@ -53,6 +67,8 @@ def _check_range(start: str, end: str) -> None:
 
 
 def client() -> Any:
+    if not enabled():
+        raise DatabentoDisabledError("Databento is disabled (Addendum I1)")
     import databento as db
 
     return db.Historical(_key())
@@ -70,6 +86,9 @@ def fetch(out_dir: Path, products: list[str] | None = None, cl: Any = None,
           start: str = START, end: str = END) -> dict[str, Any]:
     """Quote first; download only if the total is within ``max_cost``. Returns the quote and
     the files written. Raises ``CostTooHighError`` (nothing downloaded) above US$40."""
+    if not enabled():
+        raise DatabentoDisabledError("Databento is disabled (Addendum I1: it needs a card; no "
+                                     "real-money cost without the user's explicit approval)")
     products = products or list(PRODUCTS.values())
     _check_range(start, end)
     cl = cl or client()

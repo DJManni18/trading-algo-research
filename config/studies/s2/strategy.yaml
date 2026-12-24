@@ -11,6 +11,7 @@ caps:                          # on initial risk, as a fraction of equity (D11)
   total: 0.040
 test_start: "2013-01-01"
 test_end: "2024-12-31"
+market_test_end: {XTIUSD: "2024-04-05", XNGUSD: "2024-04-05"}   # Addendum I1 (CHANGE THRESHOLD)
 jpn225_start: {data_from: "2015-01-01", warmup_bars: 150}   # Addendum C3
 warmup_bars: 150               # a market joins once 150 D1 bars exist (§3)
 variants:
