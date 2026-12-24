@@ -52,36 +52,37 @@ counts were produced (G2). Code is in `python/tradealgo/s2/`; tests are in
     - If a drawn day falls inside a position, the entry waits for the next flat day.
     - Exits, sizing, caps and costs are the rule's.
 
-## Counts on real data (variant 1, 2013–2024; placeholder costs; G2)
+## Counts on real data (variant 1, 2013–2024; placeholder costs; G2), after the G4 fix
 
-Runs (experiment log): `20261224T055349-04f7ab` (research, A$5k), `…055257-40e19d` (realistic,
-A$5k), `…055414-8d1cdf` / `…055418-8225bf` (research / realistic, A$50k).
+**Current runs** (experiment log): `20261224T060120-00e433` (research, A$5k) and
+`20261224T060125-a0fc6f` (realistic, A$5k).
+- The earlier runs, before the cap-release fix (392 trades), stay in the log as superseded:
+  `…055243-82253e`, `…055349-04f7ab`, `…055257-40e19d`.
+- A$50k runs: `…055414-8d1cdf` / `…055418-8225bf`, also from before the fix.
 
 **First entry days:** 2013-01-01 everywhere, except EUSTX50 2013-03-11 (warm-up) and JPN225
 2015-07-31 (C3).
 
 | | US500 | EUSTX50 | HK50 | JPN225 | AUDJPY | XAUUSD | XAGUSD | XTIUSD | XNGUSD | USDJPY | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Trades, research | 37 | 41 | 32 | 26 | 33 | 44 | 43 | 40 | 47 | 49 | **392** |
-| Signal days skipped by a cap | 47 | 66 | 51 | 60 | 86 | 0 | 0 | 0 | 0 | 0 | 310 |
-| Research trades below the min lot at A$5k | 0% | 0% | 0% | 0% | **97.0%** | **100%** | **100%** | **100%** | **100%** | **67.3%** | **61.0%** |
-| Trades, realistic A$5k | 40 | 44 | 33 | 29 | 4 | 0 | 0 | 0 | 0 | 17 | 167 |
-| Trades, realistic A$50k | 37 | 41 | 32 | 26 | 33 | 44 | 43 | 40 | 47 | 49 | 392 |
+| Trades, research | 37 | 41 | 32 | 29 | 33 | 44 | 43 | 40 | 47 | 49 | **395** |
+| Signal days skipped by a cap | 49 | 55 | 51 | 54 | 95 | 0 | 0 | 0 | 0 | 0 | 304 |
+| Research trades below the min lot at A$5k | 0% | 0% | 0% | 0% | **93.9%** | **100%** | **100%** | **100%** | **100%** | **67.3%** | **60.3%** |
+| Trades, realistic A$5k | 41 | 43 | 33 | 29 | 4 | 0 | 0 | 0 | 0 | 17 | 167 |
+| Trades, realistic A$50k (before the fix) | 37 | 41 | 32 | 26 | 33 | 44 | 43 | 40 | 47 | 49 | 392 |
 
-- **Criterion 1 minimums are met in research mode:** 392 ≥ 300 total, and every market has
-  ≥ 20 trades (lowest: JPN225, 26).
+- **Criterion 1 minimums are met in research mode:** 395 ≥ 300 total, and every market has
+  ≥ 20 trades (lowest: JPN225, 29).
 - **G3 flag: at A$5,000, six markets skip more than 25% of their trades.**
-  - Metals and energy skip 100%, AUDJPY 97% and USDJPY 67%.
+  - Metals and energy skip 100%, AUDJPY 94% and USDJPY 67%.
   - The minimum lot of 0.01 risks far more than 0.5% of A$5,000 at a 3 × ATR(100) stop.
   - The realistic A$5k portfolio is therefore almost only the four indices (plus 17 USDJPY and
-    4 AUDJPY trades). It has more index trades than research mode, because the absent markets
-    free cap room.
-  - No rule or parameter was changed (G3). At A$50,000 no trade is skipped.
+    4 AUDJPY trades).
+  - No rule or parameter was changed (G3). At A$50,000 no trade was skipped.
 - **Lot rounding** (actual risk ÷ 0.5%, realistic mode):
-  - At A$5k: indices median 0.94–0.98 (min 0.86); USDJPY median 0.88 (min 0.73); AUDJPY 0.97
+  - At A$5k: indices median 0.95–0.98 (min 0.87); USDJPY median 0.88 (min 0.73); AUDJPY 0.97
     (4 trades).
-  - At A$50k: indices about 0.99 or more; FX median 0.93–0.95 (min 0.83); metals and energy
-    median 0.81–0.92 (min 0.51–0.56).
+  - At A$50k (before the fix): indices about 0.99 or more; FX median 0.93–0.95 (min 0.83);
+    metals and energy median 0.81–0.92 (min 0.51–0.56).
   - Rounding is always downward, so actual risk never exceeds 0.5%.
-- The cap-skip counts are for research mode. The counts above have no P&L, return or price
-  content.
+- The counts above have no P&L, return or price content.
