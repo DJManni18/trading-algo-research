@@ -1,0 +1,32 @@
+{
+ "16": {
+  "desc": "gross at mid from entry fill (not entry bid)",
+  "file": "tradealgo/s2/engine.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_engine.py::test_gross_at_mid_is_bid_to_bid_from_the_entry_open_long_short_and_end_of_test",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "30": {
+  "desc": "crit 7: 'lower' quantile on all runs",
+  "file": "tradealgo/s2/validation.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_validation.py::test_criterion7_uses_the_linear_95th_percentile",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ },
+ "30h": {
+  "desc": "crit 7: 'higher' quantile",
+  "file": "tradealgo/s2/validation.py",
+  "status": "CAUGHT",
+  "tests_failed": true,
+  "tests_msg": "FAILED tests/test_s2_validation.py::test_criterion7_uses_the_linear_95th_percentile",
+  "datasets_differing_from_independent": 0,
+  "datasets_differing_from_unplanted_engine": 0,
+  "first_difference": ""
+ }
+}

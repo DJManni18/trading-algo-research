@@ -725,3 +725,19 @@ def test_equal_risk_basket_weights_sum_to_one_across_markets() -> None:
 def test_criterion_5_takes_stressed_pf_and_sharpe_from_the_right_keys() -> None:
     out = _crit(_skewed_trades(), stressed={"pf": 1.7, "sharpe": 0.3})
     assert out["metrics"]["pf_stress"] == 1.7 and out["metrics"]["sharpe_stress"] == 0.3
+
+
+def test_criterion7_uses_the_linear_95th_percentile() -> None:
+    """L2 (plant #30): the 95th percentile is numpy's default linear interpolation (both versions).
+    On 0.000..0.999 the linear p95 is 0.94905; "lower"/"nearest" give 0.949, "higher" 0.950."""
+    from tradealgo.s2.validation import criterion7
+    runs = list(np.arange(1000) / 1000.0)
+    assert np.quantile(runs, 0.95) == pytest.approx(0.94905)
+    assert not criterion7(0.94902, runs, runs)        # above "lower" (0.949), below linear
+    assert criterion7(0.94906, runs, runs)            # above linear, below "higher" (0.950)
+    hi = [x + 0.01 for x in runs]                     # in-tolerance p95 = 0.95905
+    assert not criterion7(0.94906, runs, hi)          # must also beat p95 of the in-tolerance runs
+    lo = [x - 0.01 for x in runs]                     # p95 = 0.93905: the other list decides
+    assert not criterion7(0.94902, runs, lo)          # all-runs p95 decides alone
+    assert not criterion7(0.94902, lo, runs)          # in-tolerance p95 decides alone
+    assert not criterion7(0.94905, runs, runs)        # strictly above

@@ -777,3 +777,22 @@ def test_stress_replays_the_base_trade_list_without_reapplying_caps() -> None:
 def test_expected_max_sharpe_of_one_trial_is_zero() -> None:
     from tradealgo.s2.stats import expected_max_sr
     assert expected_max_sr(1, 0.04) == 0.0 and expected_max_sr(2, 0.04) > 0.0
+
+
+def test_gross_at_mid_is_bid_to_bid_from_the_entry_open_long_short_and_end_of_test() -> None:
+    """A4 / L2 (plant #16): gross at mid = price move only, from the entry bid (that bar's open),
+    not from the entry fill. The spread is constant within a run, so bid-to-bid = mid-to-mid."""
+    for closes in (updown(), downup()):
+        b = bars(closes)
+        t = trades_of(go({"A": md(closes=closes)}, costs=_spread_costs())).iloc[0]
+        assert t.exit_reason == "TRAIL_STOP"
+        d = 1 if t.direction == "long" else -1
+        want = (b.open[t.exit_idx] - b.open[t.entry_idx]) * d * t.lots * 2.0
+        assert t.gross_mid_aud == pytest.approx(want)
+        assert t.gross_aud < t.gross_mid_aud                      # the fills pay the spread
+    up = list(100 + np.arange(30) * 1.0)
+    b = bars(up)
+    t = trades_of(go({"A": md(closes=up)}, costs=_spread_costs())).iloc[-1]
+    assert t.exit_reason == "END_OF_TEST"
+    assert t.gross_mid_aud == pytest.approx((b.close[t.exit_idx] - b.open[t.entry_idx])
+                                            * t.lots * 2.0)

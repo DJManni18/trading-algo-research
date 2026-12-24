@@ -1,0 +1,23 @@
+[
+ {
+  "id": 16,
+  "desc": "gross at mid from entry fill (not entry bid)",
+  "file": "tradealgo/s2/engine.py",
+  "old": "gross_mid = (bid - p0[\"entry_bid\"])",
+  "new": "gross_mid = (bid - p0[\"entry_px\"])"
+ },
+ {
+  "id": 30,
+  "desc": "crit 7: 'lower' quantile on all runs",
+  "file": "tradealgo/s2/validation.py",
+  "old": "return bool(expectancy_r > float(np.quantile(random_r, 0.95))",
+  "new": "return bool(expectancy_r > float(np.quantile(random_r, 0.95, method=\"lower\"))"
+ },
+ {
+  "id": "30h",
+  "desc": "crit 7: 'higher' quantile",
+  "file": "tradealgo/s2/validation.py",
+  "old": "return bool(expectancy_r > float(np.quantile(random_r, 0.95))",
+  "new": "return bool(expectancy_r > float(np.quantile(random_r, 0.95, method=\"higher\"))"
+ }
+]
