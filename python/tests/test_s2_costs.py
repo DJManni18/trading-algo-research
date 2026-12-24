@@ -1,0 +1,51 @@
+"""G5: placeholder costs are obviously fake and every guard refuses while Fusion items pend."""
+
+import math
+
+import pytest
+
+from tradealgo.s2.costs import CostPlaceholderError, placeholder, require_real_costs, synthetic
+from tradealgo.studies import (
+    BlindnessError,
+    StudyBlockedError,
+    load_study,
+    require_cost_model_freezable,
+    require_holdout_openable,
+    require_unblind_allowed,
+)
+
+M = ["US500", "XAUUSD"]
+
+
+def test_placeholder_is_nan_and_labelled() -> None:
+    c = placeholder(M)
+    assert c.placeholder and "PLACEHOLDER" in c.label and "NOT FUSION" in c.label
+    assert all(math.isnan(v) for v in [*c.spread_points.values(), *c.fin_long.values(),
+                                        *c.commission_aud_rt.values(), c.slippage_spreads])
+    with pytest.raises(CostPlaceholderError):
+        require_real_costs(c)
+
+
+def test_synthetic_costs_are_labelled_and_pass_the_cost_check() -> None:
+    c = synthetic(M)
+    assert "SYNTHETIC" in c.label
+    require_real_costs(c)            # structurally complete; the study guards still apply
+
+
+def test_stress_scales_spread_commission_and_markup_only() -> None:
+    c = synthetic(M, spread_points=2.0, commission=1.0, fin_long=-0.06, fin_short=0.02,
+                  markup=0.02).stressed(1.5)
+    assert c.spread_points["US500"] == 3.0 and c.commission_aud_rt["US500"] == 1.5
+    assert c.fin_long["US500"] == pytest.approx(-0.07)
+    assert c.fin_short["US500"] == pytest.approx(0.01)
+
+
+def test_study_guards_refuse_while_fusion_items_pending() -> None:
+    cfg = load_study("s2")
+    assert cfg.cost_model_blockers, "Fusion cost items must still be pending"
+    with pytest.raises(StudyBlockedError):
+        require_cost_model_freezable(cfg)
+    with pytest.raises(BlindnessError):
+        require_unblind_allowed(cfg.model_copy(update={"blind": False}))
+    with pytest.raises(StudyBlockedError):
+        require_holdout_openable(cfg)
