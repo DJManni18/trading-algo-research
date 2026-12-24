@@ -618,7 +618,7 @@ def test_calibration_share_counts_the_last_active_day() -> None:
     assert pol2.observed_share()["A"] == pytest.approx(3 / 4)
 
 
-    t = pd.DatetimeIndex([_ny("2015-01-09 17:00"), _ny("2015-07-10 17:00"),   # Fri EST/EDT
+# ---- J1: equity dating ---------------------------------------------------------------------
 def _ny(s):
     return pd.Timestamp(s, tz="America/New_York").tz_convert("UTC")
 
