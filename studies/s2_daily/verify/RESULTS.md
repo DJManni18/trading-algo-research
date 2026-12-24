@@ -81,3 +81,29 @@ moves, financing, triple days, rolls, full caps, both modes and both sizing styl
 - **Harness incident, no content change:** after the official run, four files showed as
   modified, but only in their line endings (`git diff` was empty). They were restored from HEAD,
   and the harness now restores byte for byte.
+
+## Addendum L (2026-12-24)
+- **L2:** two new tests pin the at-mid gross price (`test_gross_at_mid_is_bid_to_bid_...`) and
+  criterion 7's linear 95th percentile (`test_criterion7_uses_the_linear_95th_percentile`). Both
+  match the frozen code. Re-planted through `check_plants.py` (`l2_plants.json`,
+  `l2_results.json`): #16, #30 and a "higher" variant of #30 are all **caught by tests**. The
+  first version of the #30 test missed #30, because one list was used for both percentiles and
+  the unplanted in-tolerance check still failed the case. It now has cases where each list
+  decides alone. The code hash still prints MATCH.
+- **L3:** d30–d32 span 2012-07-02 to 2024-12-31, with 7 markets in 4 sectors, fixed short
+  parameters (EMA 8/20, breakout 10, ATR 14, stop 3) and the frozen caps.
+  - The trend drift was chosen per dataset on synthetic data only, so that the engine reaches
+    GO: 0.0012 for d30–d31 and 0.0013 for d32. Higher drift trips the R² tripwire; lower drift
+    fails criteria.
+  - The random runs, trial Sharpes, E1 and roll-variant inputs are set to pass. In d32 the random
+    runs are centred on the strategy's expectancy.
+
+  | dataset | trades | sizing | criteria 1–8 | tripwires | GO |
+  |---|---|---|---|---|---|
+  | d30 | 617 | fixed A$5,000 | all pass | none | **True** |
+  | d31 | 610 | compounding | all pass | none | **True** |
+  | d32 | 633 | fixed A$5,000 | 7 fails only | none | False |
+
+  **J3(c) rerun: 33 of 33 datasets match** (engine vs independent, money to the cent, statistics
+  to 6 dp, pass/fail exactly). d00–d29 are unchanged: their inputs and the generator's random
+  draws are identical.

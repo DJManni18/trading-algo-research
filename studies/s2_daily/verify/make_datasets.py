@@ -27,6 +27,7 @@ from tradealgo.s2.random_entries import RandomEntryPolicy, median_ok, valid
 from tradealgo.s2.specs import Market, Params
 
 ROOT = load_base().paths.resolve().data_dir / "s2_verify"
+GO_DRIFT = {30: 0.0012, 31: 0.0012, 32: 0.0013}   # L3: trend-regime drift sd (synthetic only)
 TEMPLATES = [  # name, cluster, sector, quote, open hours, contract size, triple, rolls
     ("US500", "equity", "indices", "USD", [18], 1.0, 5, False),
     ("EUSTX50", "equity", "indices", "EUR", [19, 20], 1.0, 5, False),
@@ -104,8 +105,16 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     start = date(2013 + k % 7, 1 + (k * 5) % 12, 1)
     n = int(rng.integers(420, 800))
     alldays = pd.bdate_range(start, periods=n + 40).date
-    special = k >= 24               # K6: 00:00 UTC closes, stale FX, many markets at once
-    if special:
+    gocase = k >= 30                # L3: full 2013-2024 span built to reach GO = True;
+    fail_one = k == 32              # d32 fails criterion 7 only (random runs shifted up)
+    special = 24 <= k < 30          # K6: 00:00 UTC closes, stale FX, many markets at once
+    if gocase:
+        alldays = pd.bdate_range(date(2012, 7, 2), date(2024, 12, 31)).date
+        n = len(alldays) - 90
+    if gocase:
+        sets = {30: [0, 1, 4, 5, 6, 7, 9], 31: [1, 2, 3, 5, 6, 8, 9], 32: [0, 2, 4, 5, 6, 7, 8]}
+        pick = sets[k]
+    elif special:
         force = [0, 2, 7, 8]                                               # US500 HK50 XTI XNG
         rest = [i for i in range(len(TEMPLATES)) if i not in force]
         pick = force + list(rng.choice(rest, size=int(rng.integers(3, 6)), replace=False))
@@ -115,12 +124,17 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     prm = Params(ema_fast=int(rng.integers(4, 9)), ema_slow=int(rng.integers(10, 20)),
                  breakout=int(rng.integers(5, 15)), atr=int(rng.integers(5, 25)),
                  stop_atr=float(rng.choice([2.0, 3.0, 4.0])))
+    if gocase:
+        prm = Params(ema_fast=8, ema_slow=20, breakout=10, atr=14, stop_atr=3.0)
     if prm.atr == prm.breakout:
         prm = prm.model_copy(update={"atr": prm.atr + 3})
     caps = {"equity": float(rng.choice([0.005, 0.01, 0.015])), "metals": 0.01, "energy": 0.01,
             "usdjpy": 0.005, "total": float(rng.choice([0.01, 0.02, 0.04]))}
     mode = "realistic" if k % 4 == 3 else "research"
     sizing = None if k % 5 == 4 or (special and k % 2) else 5000.0
+    if gocase:
+        caps = {"equity": 0.015, "metals": 0.01, "energy": 0.01, "usdjpy": 0.005, "total": 0.04}
+        mode, sizing = "research", (None if k == 31 else 5000.0)
     data, mk_json, costs_d = {}, [], {}
     for name in names:
         t = next(x for x in TEMPLATES if x[0] == name)
@@ -133,7 +147,7 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
                                         int(len(days) * 0.6)]).date())
         if special and name == "XTIUSD":                     # ends early (like I1 energy)
             days = days[: int(len(days) * 0.8)]
-        b = make_bars(rng, name, days, old, 0.0015 if special else 0.004)
+        b = make_bars(rng, name, days, old, GO_DRIFT[k] if gocase else 0.0015 if special else 0.004)
         off = roll_offsets(rng, b) if t[7] else pd.Series(np.zeros(len(b)))
         step = 0.01 if mode == "research" or t[5] > 1 else float(rng.choice([0.01, 0.1]))
         m = Market(name=name, symbol=name, kind="index", sector=t[2], cluster=t[1],
@@ -147,7 +161,8 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
                         "contract_size": t[5], "volume_min": step, "volume_step": step,
                         "point": m.point, "triple_weekday": t[6], "open_hour_ny": t[4],
                         "first_entry_day": str(first)})
-        costs_d[name] = {"spread_points": float(rng.uniform(1, 40)), "slippage_spreads": 1.0,
+        costs_d[name] = {"spread_points": float(rng.uniform(1, 10 if gocase else 40)),
+                         "slippage_spreads": 1.0,
                          "commission_aud_rt": float(rng.choice([0.0, 4.5, 7.0])),
                          "fin_long": float(rng.uniform(-0.09, -0.01)),
                          "fin_short": float(rng.uniform(-0.03, 0.03)),
@@ -208,13 +223,19 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     tl.to_csv(din / "trades.csv", index=False)
     sectors = {m["name"]: m["sector"] for m in mk_json}
     rr = list(rng.normal(0.0, 0.1, 1000))
+    if gocase:                      # L3: random runs below the strategy (d32: centred on it)
+        rr = list(rng.normal(float(tr["r"].mean()) - (0.0 if fail_one else 0.25), 0.05, 1000))
     rin = [x for x in rr if rng.random() < 0.87]
-    w = None if k % 2 and not special else {"sharpe": float(rng.uniform(0, 1)), "pf_stress": float(
+    w = None if k % 2 and not special and not gocase else {"sharpe": float(rng.uniform(0, 1)), "pf_stress": float(
         rng.uniform(0.8, 1.6)), "sharpe_stress": float(rng.uniform(0, 0.6)),
         "dsr": float(rng.uniform(0.8, 1.0))}
-    rv = None if k % 3 and not special else {"first_day": bool(rng.random() < 0.7),
-                             "last_day": bool(rng.random() < 0.7)}
+    rv = None if k % 3 and not special and not gocase else {
+        "first_day": bool(rng.random() < 0.7), "last_day": bool(rng.random() < 0.7)}
     trial = list(rng.uniform(0.1, 1.2, int(rng.integers(1, 6))))
+    if gocase:                      # L3: E1, both roll variants and the trial set all pass
+        w = {"sharpe": 0.6, "pf_stress": 1.2, "sharpe_stress": 0.4, "dsr": 0.97}
+        rv = {"first_day": True, "last_day": True}
+        trial = [0.2, 0.35, 0.5]
     (din / "criteria_inputs.json").write_text(json.dumps({
         "sectors": sectors, "trial_sharpes": trial, "random_r": rr, "random_r_in_tol": rin,
         "without_hk50": w, "roll_variants_go": rv}, indent=1))
@@ -284,8 +305,9 @@ if __name__ == "__main__":
     ap.add_argument("n", type=int, nargs="?", default=30)
     ap.add_argument("--engine-only", type=Path, default=None)
     ap.add_argument("--procs", type=int, default=1)
+    ap.add_argument("--only", type=int, nargs="*", default=None)
     a = ap.parse_args()
-    jobs = [(k, a.engine_only) for k in range(a.n)]
+    jobs = [(k, a.engine_only) for k in (a.only if a.only else range(a.n))]
     if a.procs > 1:
         with Pool(a.procs) as pool:
             pool.map(_job, jobs)
