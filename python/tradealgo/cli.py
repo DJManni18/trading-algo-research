@@ -809,6 +809,15 @@ def _cmd_log_spreads_supervisor(args: argparse.Namespace) -> int:
     return logger_supervisor.main(args.broker, args.study)
 
 
+def _cmd_s2_unblind(args: argparse.Namespace) -> int:
+    from tradealgo.s2 import unblind
+    try:
+        return unblind.main()
+    except unblind.UnblindRefusedError as e:
+        print(e)
+        return 2
+
+
 def _cmd_spread_status(args: argparse.Namespace) -> int:
     from tradealgo.data import spread_status
     print(spread_status.report(args.broker, args.study, args.since))
@@ -886,6 +895,9 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     ls.add_argument("--study", default="s2")
     ls.set_defaults(func=_cmd_log_spreads_supervisor)
+    ub = sub.add_parser("s2-unblind", help="Study 2 verdict (Addendum M4): refuses unless "
+                        "every precondition holds and the user types the phrase")
+    ub.set_defaults(func=_cmd_s2_unblind)
     st = sub.add_parser("spread-status", help="read-only: last entry, symbols, gaps (M1)")
     st.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
     st.add_argument("--study", default="s2")
