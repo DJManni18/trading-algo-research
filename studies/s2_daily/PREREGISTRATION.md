@@ -1199,6 +1199,80 @@ suspected. No day was left out.
 **F5. Gate:** if F1 clears and F3 is explained, the data-phase gate is approved to close with
 the disclosures listed in `DATA.md`.
 
+---
+
+## Addendum G (2026-12-24): blind build rules, contract rolls, feasibility, independent check
+
+Recorded and committed before anything in it was measured. There is still no Study 2 result.
+
+**G1. Contract rolls, XTIUSD and XNGUSD (user rule; the proposal in DATA.md F4 is not adopted).**
+- **Principle:** an open position earns the return of the contract actually held. A price gap
+  between contracts is never profit or loss.
+- **Data:**
+  - EIA contracts 1 and 2 (`data/raw/eia/`), up to 2024-04-05.
+  - The gas contract-2 file (`RNGC2d.xls`) was **not on this machine** on 2026-12-24, so gas is
+    open until it is supplied.
+- **Measurement for oil, fixed before measuring:**
+  - `o1 = Fusion close − CL1` and `o2 = Fusion close − CL2`, in ATR(100) at the previous close.
+    The gap is `g = CL2 − CL1`.
+  - **Contract identity:** WTI contract 1 expires 3 business days before the 25th of the month
+    before delivery (4 if the 25th isn't a business day). Business days exclude weekends and
+    NYSE holidays. A roll cycle runs between consecutive expiries.
+  - **Unadjusted-level test:** the share of days with min(|o1|, |o2|) ≤ 0.5 ATR. **≥ 80%** means
+    Fusion's prices are actual contract prices. The tolerance allows for the 14:30 settlement vs
+    the 17:00 close.
+  - **If unadjusted:**
+    - `w = (Fusion − CL1) / g`, used only on days with |g| ≥ 0.5 ATR.
+    - The **switch day** in each cycle is the first day with w ≥ 0.5 after days with w < 0.5.
+    - A roll is a **jump** if no more than 1 day in the cycle has 0.25 < w < 0.75, and a
+      **blend** if 2 or more consecutive days do.
+    - Rolls with |g| < 0.5 ATR are unclassifiable, but their gap is still counted.
+  - **If not unadjusted:** the series is tested as **already adjusted**. On switch days, Fusion's
+    return must match the new contract's return within 0.25 ATR while |g| ≥ 0.5 ATR.
+  - **Verdict:** jump, blend or adjusted, if **≥ 80%** of classifiable rolls agree. Otherwise
+    the method is **unidentified**.
+  - **Reported:**
+    - the switch-day timing relative to expiry;
+    - each roll's signed gap (`g` on the switch day, in ATR);
+    - the **signed total gap per year in ATR**;
+    - the largest gaps.
+- **Action by verdict:**
+  - **Jump:** signals, ATR and stops use an additively back-adjusted series, and P&L excludes
+    the gap.
+  - **Already adjusted:** no change.
+  - **Blend or unidentified:** stop on this item only, show the evidence, and keep building the
+    rest.
+- **Disclosures:** EIA ends on 2024-04-05. A method for rolls after that is proposed, not
+  adopted.
+- Fusion's answers to items 5 and 7 can correct this before unblinding, never after.
+
+**G2. Blinding.**
+- The engine, the random-entry benchmark and the validation suite are tested on **synthetic
+  prices only**.
+- On real data the engine may output **counts only**: signals, trades, skips and reason codes.
+- No P&L, returns, win rate, Sharpe, drawdown or average R, including for the random-entry runs.
+- Blinded excursion output stays sealed, as in B4/A2.
+
+**G3. Feasibility (counts only):**
+- Trades per market and in total, against the ≥ 300 total and ≥ 20 per market minimums.
+- In realistic mode at the frozen account size (A$5,000):
+  - the share of each market's trades skipped because the minimum lot exceeds 0.5% risk;
+  - the distribution of actual risk ÷ 0.5% after lot rounding.
+- If a minimum isn't met or any market skips more than 25%, it is reported clearly. **No rule or
+  parameter changes.**
+
+**G4. Independent check.**
+- gate-reviewer writes its own simple version of the entry and exit rules from this document,
+  **without reading the engine code first**.
+- Trade lists on real data are compared by market, direction, entry date and exit date only.
+- Every mismatch is explained.
+
+**G5. Costs:**
+- Placeholder costs are obviously fake and labelled.
+- The guards refuse to freeze the cost model or unblind while any Fusion item is pending, and
+  tests prove it.
+- The holdout stays closed.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1219,3 +1293,5 @@ the disclosures listed in `DATA.md`.
   2018-12-17+, XNGUSD 5-day test, WTI April 2020, bad-print listing. Recorded before these runs.
 - 2026-12-24: Addendum F: HK50 flagged-day test against official Hang Seng, AUDJPY kept, E5 count
   corrected, roll rule to be proposed, gate condition. Recorded before these runs.
+- 2026-12-24: Addendum G: blind build rules; contract-roll measurement and actions; counts-only
+  feasibility; independent rules check; placeholder costs. Recorded before measuring.
