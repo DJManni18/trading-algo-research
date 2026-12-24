@@ -1,8 +1,9 @@
 """L4: can each plausible Fusion answer enter the frozen code through config alone? FAKE values.
 Run from python/: ../.venv/Scripts/python ../studies/s2_daily/verify/fusion_ready.py
+"""
 import sys
 from datetime import date
-sys.path.insert(0, "tests")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[3] / "python" / "tests"))
 import pydantic
 import test_s2_engine as T
 from tradealgo.s2.costs import Costs, synthetic
