@@ -37,6 +37,7 @@ class ReasonCode(StrEnum):
     MARKET_CLOSED = "MARKET_CLOSED"
     DUPLICATE_SIGNAL = "DUPLICATE_SIGNAL"
     BROKER_REJECT = "BROKER_REJECT"       # live only, carries the retcode
+    END_OF_TEST = "END_OF_TEST"           # backtest only: next open falls after the test period
 
 
 # Plain-English template per code. Placeholders are filled from ``DecisionRecord.values``.
@@ -59,6 +60,7 @@ TEMPLATES: dict[ReasonCode, str] = {
     ReasonCode.DUPLICATE_SIGNAL: "Skipped: duplicate signal; a {direction} position on {symbol} "
                                  "is already open.",
     ReasonCode.BROKER_REJECT: "Rejected by broker: retcode {retcode} ({retcode_text}).",
+    ReasonCode.END_OF_TEST: "Not filled: the test period ends before the next open of {symbol}.",
 }
 
 
