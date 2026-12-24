@@ -10,7 +10,8 @@ Rules implemented (pre-registration §4 strategy B; A-changes; B1-B4; C3; C5; G1
 - Entries and exits fill at the market's next D1 open (bid; buys pay the spread; one spread of
   slippage per side). Sizing: ``risk_per_trade`` of equity at the initial stop distance.
 - Cluster caps and the total cap are on initial risk; a pending entry counts from its decision,
-  an exiting position until its exit fills.
+  an exiting position until its exit fills at the open (processed as its own event, so the room
+  is free for every later close in every market).
 - Each bar is processed at its real close (C5); AUD conversion is point-in-time.
 - Roll hook (G1): optional additive offsets per market make signals, ATR, stops and P&L use a
   back-adjusted series. Not active until the roll method is ruled on.
@@ -37,6 +38,9 @@ from tradealgo.strategy.indicators import atr, ema
 from tradealgo.studies import StudyConfig, require_unblind_allowed
 
 MT5_WEEKDAY = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri"}
+# A bar's open is placed just after the previous close of the same market: after every close at
+# that instant, before any later close (D1 bars have no stored open time).
+OPEN_AFTER_CLOSE = pd.Timedelta(microseconds=1)
 
 
 class SealedError(RuntimeError):
@@ -127,8 +131,11 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                    "atr": ind["atr"].to_numpy(float), "long": ind["long"].to_numpy(bool),
                    "short": ind["short"].to_numpy(bool), "spec": md.market,
                    "first": md.first_entry_day}
-        for i, t in enumerate(b["close_utc"]):
-            events.append((t, rank[m], m, i))
+        cu = list(b["close_utc"])
+        for i, t in enumerate(cu):
+            events.append((t, 1, rank[m], m, i))                    # the bar's close
+            if i:                                                    # its open: just after
+                events.append((cu[i - 1] + OPEN_AFTER_CLOSE, 0, rank[m], m, i))   # prev close
     events.sort()
 
     fx.last_used = None                          # no state carried over from another run
@@ -154,11 +161,14 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     tot += x["risk_frac"]
         return tot
 
-    for t, _, m, i in events:
+    for t, kind, _, m, i in events:
         pm = prep[m]
         spec: Market = pm["spec"]
-        # 1) fills at this bar's open
-        if m in pend and pend[m]["fill_idx"] == i:
+        # 1) open event: fills at this bar's open; a filled exit frees cap room at once, for
+        #    every later close in every market (G4 regression)
+        if kind == 0:
+            if not (m in pend and pend[m]["fill_idx"] == i):
+                continue
             x = pend.pop(m)
             t_fill = pm["cu"][i - 1]                       # rates known by the previous close
             sp = spread_px(m)
@@ -182,6 +192,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                                      bid=pm["o"][i]))
                 cash += trades[-1]["net_aud"]
                 mtm.pop(m, None)
+            continue
         # 2) open position: trail and exit trigger at this close
         if m in pos:
             p0 = pos[m]

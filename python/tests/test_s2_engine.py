@@ -244,3 +244,21 @@ def test_research_mode_reports_share_of_trades_below_min_lot() -> None:
     r = go({"A": md(cs=100000.0), "B": md("B")}, sizing_equity=5000.0)
     sh = r.counts["research_trades_below_min_lot_share"]
     assert sh["A"] == 1.0 and sh["B"] == 0.0
+
+
+def test_exit_fill_frees_cap_before_later_closes_regardless_of_priority() -> None:
+    """Regression (G4, 2026-12-24): an exit that fills at a market's open frees its cap room for
+    every close after that open, including markets processed earlier in the priority order. Here
+    cap = 1 position; Z (last in priority) exits at today's open; A (first) signals at today's
+    close and must get the slot."""
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    z = updown(30, 15)                                   # long, then exit during the fall
+    rz = go({"Z": md("Z", closes=z)}, caps=caps).sealed.open_synthetic()["trades"].iloc[0]
+    k = int(rz.exit_idx)                                 # Z's exit fills at the open of bar k
+    a = [100.0] * (k) + [100.0 + 5 * j for j in range(1, 46 - k + 1)]
+    a = a[:len(z)]                                      # A breaks out exactly at bar k's close
+    a[k - 1] = 100.0
+    r = go({"A": md("A", closes=a), "Z": md("Z", closes=z)}, caps=caps, priority=["A", "Z"])
+    at_k = r.decisions[(r.decisions.market == "A")
+                       & (r.decisions.signal_time_utc == bars(z).close_utc[k])]
+    assert len(at_k) == 1 and at_k.iloc[0].reason_code == "OK"
