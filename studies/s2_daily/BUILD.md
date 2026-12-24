@@ -435,3 +435,21 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
   - **L4:** the Fusion readiness table is in COSTS.md. 7 code needs, including the missing cost
     loader.
   - **L5:** the hash prints MATCH, and the spread logger runs.
+
+## Addendum M build (2026-12-24)
+- **M1 logger:** `data/logger_supervisor.py` (logon task "tradealgo s2 spread logger", no stored
+  password; restarts MT5 and the logger; one logger by lock), heartbeat file
+  `logs/heartbeat_s2.json`, `tradealgo spread-status`. Kill test passed (restart in 6 s).
+- **M2 costs:** `s2/costs.py` (dated formats), `s2/cost_config.py` (loader), `s2/spreads.py`
+  (logger p90, window check). Engine books dividends at rollovers and commission per fill.
+- **M3 benchmarks:** `benchmarks/build_benchmarks.py`, files in `data/benchmarks/`.
+- **M4 unblind:** `s2/unblind.py`, `tradealgo s2-unblind`. It refuses on: the code hash, pending
+  cost items or a loader refusal, the spread window (after 2027-01-31 UTC, a log file for each
+  weekday 01-04..01-29), `blind: true`, then a non-interactive console or the wrong phrase. Then
+  one run gives the verdict (roll versions first, each with all 8 criteria, E1, its own ×1.5
+  stress and random runs; official run with E1 without HK50, primary DSR on variants 1–3;
+  information items incl. strict DSR, ×2 stress, filter-direction random runs, regimes,
+  benchmarks, realistic A$5k/A$50k, excursions). It writes `runs/unblind_<UTC>/` (inputs.json
+  with data hashes, config copies, verdict.json, trades, daily equity) before printing. It logs
+  the run to the experiment log. Tests: `tests/test_s2_unblind.py` (21, synthetic only).
+- Hash logic moved to `s2/freeze.py`; `verify/code_hash.py` is a wrapper.

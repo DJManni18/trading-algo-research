@@ -97,3 +97,24 @@ comes from each market's MT5 `swap_rollover3days` in the specs file.
 5. Dividends by ex-date, credit for longs and charge for shorts (COSTS.md rule 6 style).
 6. A separate per-roll charge, if Fusion has one.
 7. A non-A$ commission currency converted at the fill, if Fusion quotes one.
+
+## After Addendum M (2026-12-24): what the code now accepts [RAN, synthetic values only]
+Loader: `python/tradealgo/s2/cost_config.py` (`load_costs`). It reads one YAML file, rejects
+unknown keys, missing keys, keys a kind doesn't use, null/NaN/inf, placeholder words
+("PENDING", "TBD", ...), text outside `*_source` and note keys, unsorted or late-starting dated
+tables, and weekend ex-dates. Spreads come from the logger's p90 (M2), never from config.
+
+| Possible Fusion answer | Now |
+|---|---|
+| Commission per lot, per side or round turn | Yes (`per_lot`) |
+| Commission as a % of notional | Yes (`pct_notional`, on each fill's real notional at that fill's FX) |
+| Commission in another currency per lot | **No** (item g, left out as instructed) |
+| Swap as an annual %, 360 or 365 basis | Yes (`annual_pct`, dated table) |
+| Swap in points per lot per night | Yes (`points`, dated table, converted at the rollover FX) |
+| Swap rates changing over time | Yes (every rate is a dated step table) |
+| Benchmark + markup | Yes (`benchmark`: daily official history, M3; markup dated; optional short-credit floor; or `markup_from_current` from today's swap) |
+| Dividends by ex-date / annual yield, long and short shares | Yes (`ex_date` / `annual_yield`) |
+| A separate per-roll fee | **No** (item f, left out as instructed) |
+
+Benchmark histories (M3): `benchmarks/BENCHMARKS.md`. The EUR join and the JPY Golden Week gap
+await the user's ruling; until then the loader refuses EUR (no file) and JPY (11-day gap).
