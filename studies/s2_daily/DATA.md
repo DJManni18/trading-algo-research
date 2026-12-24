@@ -13,6 +13,25 @@ Every number is [RAN] by code in this repo unless tagged otherwise.
   - 471–496 bars per market, with no duplicate days.
   - Gaps longer than 4 days: EUSTX50 3, HK50 4, all others 0.
 
+## Data-repair rule R1 (user-approved 2026-12-24, recorded before the rerun)
+
+**Sunday-bar fold.**
+- A D1 bar whose server date is a Sunday is merged into the next bar in that market's series,
+  i.e. its next trading day:
+  - open = the Sunday open;
+  - high = the maximum of the two highs; low = the minimum of the two lows;
+  - close = the next day's close;
+  - tick volume = the sum of the two;
+  - date = the next day's date.
+- A Sunday bar with no later bar is left unchanged and reported.
+- The same rule applies to every market and the whole period, in code
+  (`tradealgo.s2.data.fold_sunday_bars`, applied by `load_d1` and `holdout_counts`), and it is
+  tested.
+- The raw store (`data/parquet/s2/d1/`) is untouched.
+- Saturday bars are not covered by this rule. They are reported.
+- The checks are rerun with the unchanged B6 thresholds. The first run (commit `f26521e`)
+  stays on record below.
+
 ## Pre-registered D1 checks (Addendum B6), up to 2024-12-31 — RESULT: FAIL for six markets
 
 Thresholds were committed in `f101b25` before this check ran. Code: `tradealgo.s2.quality`.

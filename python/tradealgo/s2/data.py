@@ -45,19 +45,44 @@ def save_d1(name: str, df: pd.DataFrame, out_dir: Path | None = None) -> Path:
     return p
 
 
-def _read(name: str, src_dir: Path | None) -> pd.DataFrame:
+def fold_sunday_bars(d: pd.DataFrame) -> pd.DataFrame:
+    """Repair rule R1 (studies/s2_daily/DATA.md, 2026-12-24): merge each Sunday bar into the
+    next bar of the series (Sunday open, combined high/low, next close, summed volume, next
+    date). A Sunday bar with no later bar is kept. Input is not modified."""
+    d = d.sort_values("day").reset_index(drop=True).copy()
+    sunday = pd.to_datetime(d["day"]).dt.dayofweek.eq(6).to_numpy()
+    keep = []
+    i, n = 0, len(d)
+    while i < n:
+        if sunday[i] and i + 1 < n and not sunday[i + 1]:
+            a, b = d.iloc[i], d.iloc[i + 1]
+            row = b.copy()
+            row["open"] = a["open"]
+            row["high"] = max(a["high"], b["high"])
+            row["low"] = min(a["low"], b["low"])
+            row["tick_volume"] = a["tick_volume"] + b["tick_volume"]
+            keep.append(row)
+            i += 2
+        else:
+            keep.append(d.iloc[i])
+            i += 1
+    return pd.DataFrame(keep).reset_index(drop=True).astype(d.dtypes.to_dict())
+
+
+def _read(name: str, src_dir: Path | None, fold: bool = True) -> pd.DataFrame:
     d = pd.read_parquet((src_dir or store_dir()) / f"{name}.parquet")
     d["day"] = pd.to_datetime(d["day"]).dt.date
-    return d
+    return fold_sunday_bars(d) if fold else d
 
 
 def load_d1(name: str, cfg: StudyConfig, holdout: bool = False,
-            src_dir: Path | None = None) -> pd.DataFrame:
-    """Guarded load. Pre-holdout only, unless ``holdout`` and every blocker is cleared."""
+            src_dir: Path | None = None, fold: bool = True) -> pd.DataFrame:
+    """Guarded load. Pre-holdout only, unless ``holdout`` and every blocker is cleared.
+    ``fold`` applies repair rule R1; ``fold=False`` is for the raw-data record only."""
     start, end = _bounds()
     if holdout:
         require_holdout_openable(cfg)
-    d = _read(name, src_dir)
+    d = _read(name, src_dir, fold)
     limit = end if holdout else start
     return d[d["day"] < limit] if not holdout else d[d["day"] <= limit]
 

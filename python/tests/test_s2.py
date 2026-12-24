@@ -132,3 +132,40 @@ def test_dsr_matches_scorecard_on_a_series() -> None:
 def test_sharpe_ci_matches_stated_check() -> None:
     sr, lo, hi = sharpe_ci(0.0, 12 * 252, 0.0, 3.0, 252)
     assert sr == 0.0 and hi == pytest.approx(0.566, abs=1e-3) and lo == pytest.approx(-hi)
+
+
+# --- repair rule R1: Sunday-bar fold ----------------------------------------------------------
+def _bar(day, o, h, lo, c, v):
+    return {"day": day, "open": o, "high": h, "low": lo, "close": c, "tick_volume": v,
+            "source": "t"}
+
+
+def test_fold_merges_sunday_into_next_day() -> None:
+    fri, sun, mon, tue = (date(2015, 1, 2), date(2015, 1, 4), date(2015, 1, 5),
+                          date(2015, 1, 6))
+    d = pd.DataFrame([_bar(fri, 10, 11, 9, 10.5, 100), _bar(sun, 10.6, 12, 10.4, 10.8, 5),
+                      _bar(mon, 10.8, 11.5, 8.0, 11.0, 90), _bar(tue, 11, 11.2, 10.9, 11.1, 80)])
+    out = s2data.fold_sunday_bars(d)
+    assert list(out["day"]) == [fri, mon, tue]
+    m = out.iloc[1]
+    assert (m["open"], m["high"], m["low"], m["close"], m["tick_volume"]) == (
+        10.6, 12, 8.0, 11.0, 95)
+    assert len(d) == 4                                       # input untouched
+
+
+def test_fold_leaves_trailing_sunday_and_saturday() -> None:
+    sat, sun = date(2015, 1, 3), date(2015, 1, 4)
+    d = pd.DataFrame([_bar(date(2015, 1, 2), 1, 1, 1, 1, 1), _bar(sat, 1, 1, 1, 1, 1),
+                      _bar(sun, 1, 1, 1, 1, 1)])
+    out = s2data.fold_sunday_bars(d)
+    assert list(out["day"]) == list(d["day"])
+
+
+def test_loader_folds_but_raw_store_is_untouched(tmp_path) -> None:
+    days = [date(2015, 1, 2), date(2015, 1, 4), date(2015, 1, 5)]
+    df = pd.DataFrame([_bar(x, 1.0, 2.0, 0.5, 1.5, 10) for x in days])
+    s2data.save_d1("F", df, out_dir=tmp_path)
+    folded = s2data.load_d1("F", load_study("s2"), src_dir=tmp_path)
+    raw = s2data.load_d1("F", load_study("s2"), src_dir=tmp_path, fold=False)
+    assert len(folded) == 2 and len(raw) == 3
+    assert len(pd.read_parquet(tmp_path / "F.parquet")) == 3

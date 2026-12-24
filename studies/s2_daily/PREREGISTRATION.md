@@ -926,3 +926,5 @@ post-result version is information only.
 - 2026-12-24: Addendum B: stop rule and fill rule changed by the user's CHANGE THRESHOLD lines before any
   Study 2 result; financing, MFE/MAE, holdout and data-check rules; check thresholds fixed before
   any check ran; Clenow sources, ASIC caps and required DSR Sharpe recorded.
+- 2026-12-24: data-repair rule R1 (Sunday-bar fold), user-approved after the first D1 check failed;
+  recorded in `studies/s2_daily/DATA.md` before the rerun. No threshold changed.
