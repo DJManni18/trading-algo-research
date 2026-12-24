@@ -390,9 +390,8 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
     config: `rolls.yaml` `oil_stress`.
   - **May 2020:** the late version falls on 2020-04-14 and removes 3.27 ATR. The −37.63 print
     never enters.
-  - **Disclosed:** EIA shows Fusion's close already nearer the June contract on 2020-04-08 to
-    04-14 as well. DATA.md's table only starts on 04-15. The ruling (04-14) is applied as
-    written.
+  - **Disclosed (corrected under K4):** EIA shows Fusion's close nearer the June contract
+    on 2020-04-01 and from 2020-04-03 onward, not "from 04-08" as first written.
 - **J3(a), direct tests:**
   - **FX loader:** rates are stamped at their real close; a rate is known from its close and
     not 1 µs before.

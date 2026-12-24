@@ -556,6 +556,11 @@ Fusion bars in 2011, so the gap is the ATR warm-up, not missing data.
 - Through 2020-04-21, Fusion XTIUSD tracked contract 2 (the June contract): close 20.931 vs
   20.43 on 04-20, and 13.009 vs 11.57 on 04-21.
 - From 04-22 it tracked contract 1, which is June after May's expiry on 04-21.
+- **Correction (Addendum K4, 2026-12-24):** Fusion followed June well before 04-15. Its close was
+  nearer EIA contract 2 on 2020-04-01 and on every day from 2020-04-03; it was nearer contract 1
+  up to 2020-03-31 and on 04-02 (table "E4 extension" below; EIA settles 14:30 NY, Fusion
+  closes 17:00 NY). An earlier builder note said "from 04-08"; that was wrong (it had only
+  looked from 04-08).
 - **Fusion never showed the −37.63 May settlement.** It had rolled before expiry. The 7.393 low
   on 04-21 is in the June contract and is plausible. Not a bad print.
 
@@ -639,6 +644,23 @@ year          2009       2010   2011   2012   2013   2014   2015   2016   2017  
 windows        1.0        8.0   14.0   14.0   14.0   15.0   14.0   13.0   14.0   15.0   13.0  14.0  14.0   14.0  14.0        4.0
 corr           NaN        NaN  0.995  0.975  0.997  0.983  0.976  0.984  0.989  0.996  0.988  0.98  0.98  0.989  0.99        NaN
 pass     unchecked  unchecked   PASS   PASS   PASS   PASS   PASS   PASS   PASS   PASS   PASS  PASS  PASS   PASS  PASS  unchecked
+
+### E4 extension (Addendum K4): XTIUSD 25 March - 14 April 2020 vs EIA contracts 1 and 2
+              open    high     low   close    cl1    cl2 nearer
+2020-03-25  24.663  25.611  23.402  24.751  24.49  27.16    CL1
+2020-03-26  24.970  25.164  22.964  23.735  22.60  25.71    CL1
+2020-03-27  23.998  24.052  21.733  22.572  21.51  25.15    CL1
+2020-03-30  21.979  21.997  20.528  21.469  20.09  24.09    CL1
+2020-03-31  21.653  23.214  21.430  21.572  20.48  24.51    CL1
+2020-04-01  21.690  22.694  21.367  22.338  20.31  23.74    CL2
+2020-04-02  22.623  28.483  22.083  25.765  25.32  28.05    CL1
+2020-04-03  25.892  30.132  24.807  29.838  28.34  30.90    CL2
+2020-04-06  27.380  29.777  27.108  28.343  26.08  29.98    CL2
+2020-04-07  28.578  29.468  26.321  26.939  23.63  28.69    CL2
+2020-04-08  27.197  29.085  26.911  28.902  25.09  30.17    CL2
+2020-04-09  29.161  31.273  26.341  26.859  22.76  28.82    CL2
+2020-04-13  28.094  29.043  26.684  27.517  22.41  29.26    CL2
+2020-04-14  27.858  28.364  25.629  26.248  20.11  27.40    CL2
 
 ### E4 XTIUSD 15-30 April 2020 vs EIA contracts 1 and 2 (settle 14:30 NY; Fusion close 17:00 NY)
               open    high     low   close    CL1    CL2 nearer
