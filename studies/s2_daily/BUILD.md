@@ -215,7 +215,9 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
 - **Trade lists:** the reviewer's own implementation (with the two ruled readings) matches the
   engine on **all 395 trades**.
 - **Blind plants:** the reviewer designed 38 new errors without telling me first. **28 of 38
-  were caught** (target: 18 of 20).
+  were caught = 74%: a MISS** against the 90% bar (Addendum I5; "target: 18 of 20" was wrongly
+  written here as if any 18 sufficed). Fixing the known misses does not show new ones would be
+  caught; a fresh blind round follows (below).
 - **The 10 misses, all now caught.** Each was re-created and re-planted in
   `runs/plants_h3.py`, which now catches **39 of 39**:
 
@@ -244,3 +246,34 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
   against expiry is to be reported once Databento data exist.
 - **After all changes:** 403 tests pass. Counts rerun `20261224T074332-ac73d9`: 395 trades,
   identical list.
+
+### Addendum I work (2026-12-24)
+- **I1:** Databento disabled (`databento_enabled: false`; `fetch` and `client` refuse).
+  XTIUSD/XNGUSD end 2024-04-05; an open position closes at its market's own last close with
+  full exit costs, freeing cap room (the engine previously held it until the global end).
+  - **Counts** (research run `20261224T075331-aee45f`): 391 trades, total ≥ 300; the smallest
+    market is JPN225 at 29 (≥ 20).
+  - All 327 non-energy trades are unchanged. XTIUSD went from 40 to 43, XNGUSD from 47 to 40.
+    The causes are adjusted-series signals and the early end: old lists had 2 + 4 entries after
+    2024-04-05.
+  - Realistic mode at A$50k (`…075349-9d19c6`): 391 trades, 0 min-lot skips.
+- **I2:** EIA roll windows (`eia_rolls.py`, `runs/run_i_rolls.py`).
+  - Classifiable rolls: XTIUSD 19 of 161, XNGUSD 47 of 164.
+  - **Windows** (business days before expiry):
+    - XTIUSD uses the all-years median of 17 to 9 except in 2014 (15–9), 2015 (18–9) and
+      2016 (18–11).
+    - XNGUSD has an expiry-day jump to 2012, then 19 to 10. Its own year medians apply in 2015
+      (21–10), 2016 (20–12), 2017 (19–10) and 2020 (20–10).
+  - **Removed vs raw gap differs by more than 10%** (shown to the user):
+    - XTIUSD 2010, 2018, 2019 and 2021.
+    - XNGUSD 2013, 2014, 2016, 2017, 2019, 2022, 2023 and 2024. The largest percentages are
+      years with small gaps.
+- **I3/I4:** criterion 7. Random 50/50 is official; filter direction is information only.
+  Sequential sampling uses a counts-only calibrated flat share.
+  - **1,000-run validity** (`20261224T080038-a2bf78`):
+    - At tolerance 2, 636 of 1,000 runs were replaced.
+    - At tolerance 4, 119 of 1,000 (11.9%) were replaced: **over 10%, STOPPED** (I4).
+  - Mean total 383.2 against 391. The shortfalls sit in the cap-bound equity cluster: invalid
+    at tolerance 4 are AUDJPY 4.8%, JPN225 3.8%, EUSTX50 1.8% and US500 1.4%.
+  - Evenness: entries by period are 23.7%, 24.8%, 25.5% and 25.9%, against eligible-day shares
+    of 23.6%, 25.9%, 25.9% and 24.5%.
