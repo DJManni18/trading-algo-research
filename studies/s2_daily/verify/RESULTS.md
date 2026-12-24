@@ -30,3 +30,29 @@ moves, financing, triple days, rolls, full caps, both modes and both sizing styl
   criterion, tripwire, GO, E1 and random-run rule matches exactly. So no other mismatch is
   hidden.
 - J3(d) (planted errors) and J3(e) (freeze) wait for the rulings on S1–S6.
+
+## After Addendum K (S1–S6 ruled, J1 late closes)
+- Both versions were updated separately. The independent version was changed from the K text
+  by its own agent, which kept its earlier settled M1/M2 edits.
+- 30 datasets: the 24 earlier ones plus d24–d29. The new ones cover:
+  - 00:00 UTC closes for US500, HK50, XTIUSD and XNGUSD;
+  - FX holidays with stale rates (5% of days plus a 3-day block missing);
+  - 7–9 markets closing at once;
+  - compounding sizing (S5);
+  - a market ending early, which frees cap room at an instant.
+- **Result: 30 of 30 match.** Money matches to the cent, statistics to 6 decimals, and every
+  criterion, tripwire, E1, GO and random-run rule matches exactly. d24, d25, d27 and d29 give a
+  real GO verdict (False); the rest have a tripwire. No dataset reaches GO = True, which unit
+  tests cover.
+- **New silent points (K6.3).** Each changes no official output, so the independent version's
+  choice is used:
+
+| # | Point | Choice | Why no official output changes |
+|---|---|---|---|
+| N1 | DSR uses √(T−1) or √T | √(T−1), the published Bailey & López de Prado form. Both versions already used it. | No difference between versions |
+| N3 | Drawdown peak starts at start equity | Yes | The first day of the series is always flat (no entry fills before day 2) |
+| N5 | Expected maximum Sharpe of one trial | 0, where the engine had treated N = 1 as N = 2 | Official N is Study 2's 3–4 trials (§4a) |
+| N6 | Criterion 5 stress: rerun or reprice | Reprice the base trade list (`engine.ReplayEntries`): sizing on the stressed account, caps and minimum lot not re-applied | Official run is research mode with fixed A$ sizing, where both give the same trades |
+| N7 | Old 00:00 UTC bars: financing booked at the 17:00 NY rollover, priced on that bar's close (known about 2 h later) | As K1 reads | Booking time moves only intraday equity (compounding sizing); daily dating is by day d either way |
+| N8 | Years for k | The test length parameter (12) | 2013–2024 is whole years, so returns / 12 = the mean per calendar year |
+| N2 | NaN in JSON | Literal NaN | Format only |

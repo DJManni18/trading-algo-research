@@ -419,3 +419,9 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
   before open at one instant). One generator bug (bar files held real prices). Six text-silent
   points (S1–S6) are asked. With the engine's choices on them, 24 of 24 match (diagnostic copy).
   J3(d)/(e) wait.
+- **Addendum K work:** code per K1–K3.
+  - Real-data counts rerun `20261224T100019-fd0d3d`: 391 trades, identical list.
+  - **K3:** 3,116 market-days in the test move to their own trading day: US500 1,345 and HK50
+    1,344 (to 2018-03-09), XTIUSD 77 (to 2013-04-19), XNGUSD 350 (to 2014-05-09).
+  - J3(c) after K: 30 of 30 datasets match (`verify/RESULTS.md`). 499 tests pass.
+  - J4 2020-04-07 is held (K4); DATA.md E4 is corrected.
