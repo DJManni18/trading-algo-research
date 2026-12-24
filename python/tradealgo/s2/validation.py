@@ -231,10 +231,15 @@ def judge(m: dict[str, Any]) -> dict[int, bool]:
            and m["net_without_best_year"] > 0,
         5: m["pf_stress"] > 1.0 and m["sharpe_stress"] > 0.20,
         6: m["dsr"] >= 0.95,
-        7: (m["expectancy_r"] > float(np.quantile(m["random_r"], 0.95))
-            and m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),
+        7: criterion7(m["expectancy_r"], m["random_r"], m["random_r_in_tol"]),
         8: sum(x > 0 for x in m["sub_period_returns"]) >= 3 and len(m["sub_period_returns"]) == 4,
     }
+
+
+def criterion7(expectancy_r: float, random_r: list[float], random_r_in_tol: list[float]) -> bool:
+    """J2: strictly above the 95th percentile of all runs AND of the within-tolerance runs."""
+    return bool(expectancy_r > float(np.quantile(random_r, 0.95))
+                and expectancy_r > float(np.quantile(random_r_in_tol, 0.95)))
 
 
 def e1_checks(w: dict[str, float]) -> dict[int, bool]:

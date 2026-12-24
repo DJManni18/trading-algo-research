@@ -173,10 +173,15 @@ def run_all(data: dict[str, MarketBars], params, target: dict[str, int], n_runs:
     for r in runs:
         r["within"] = valid(r["per_market"], target, TOL_MARKET, TOL_TOTAL)
     totals = [sum(r["per_market"].values()) for r in runs]
-    want = sum(target.values())
     med = float(np.median(totals)) if totals else float("nan")
     return {"runs": runs, "n_within": sum(r["within"] for r in runs), "totals": totals,
-            "median_total": med, "median_ok": abs(med - want) <= MEDIAN_TOTAL_TOL * want}
+            "median_total": med, "median_ok": median_ok(totals, sum(target.values()))}
+
+
+def median_ok(totals: list[int], want: int) -> bool:
+    """J2: the median run total is within 5% of the strategy's total trades."""
+    med = float(np.median(totals)) if len(totals) else float("nan")
+    return bool(abs(med - want) <= MEDIAN_TOTAL_TOL * want)
 
 
 class _Serial:

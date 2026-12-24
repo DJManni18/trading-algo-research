@@ -188,8 +188,8 @@ PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, mus
     (78, "J1 weekend points kept on Saturday", V,
      "np.where(wd == 5, 2, np.where(wd == 6, 1, 0))", "np.where(wd == 6, 1, 0)"),
     (79, "J2 criterion 7 ignores the within-tolerance runs", V,
-     '            and m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),',
-     '            or m["expectancy_r"] > float(np.quantile(m["random_r_in_tol"], 0.95))),'),
+     "                and expectancy_r > float(np.quantile(random_r_in_tol, 0.95)))",
+     "                or expectancy_r > float(np.quantile(random_r_in_tol, 0.95)))"),
     (80, "J4 May 2020 override ignored", ER, "x = over.get(b, bdl[k - int(prm[\"late_bd\"])])",
      "x = bdl[k - int(prm[\"late_bd\"])]"),
 ]
