@@ -314,3 +314,37 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
     - the sealed label string;
     - the withdrawn daily-weight code in `rolls.py`, and the G4-only `crosscheck.py`.
   - 466 tests pass. Counts rerun `20261224T084904-ad28b6`: 391 trades, identical.
+- **I5, final fresh blind round (gate-reviewer):**
+  - **47 of 65 caught = 72%: FAIL.** Under I5 ("If that fails, stop") the work **STOPS**
+    here, and nothing found by this round is fixed.
+  - Catch rate by area:
+    - EIA rolls 11/12, loader 2/3, timing 3/3, FX 3/3;
+    - engine 8/13, random entries 7/10, validation 7/13;
+    - costs 1/2, crosscheck 2/3, specs 0/1.
+  - **The 18 misses, recorded and not fixed:**
+    - Loader: FX rates in `fx_rates` stamped at 00:00 UTC (lookahead; no test covers
+      `fx_rates`).
+    - EIA: settlement join inner instead of left.
+    - Engine:
+      - mark-to-market from the entry bid;
+      - sizing on cash only;
+      - MT5 weekday map in the Python convention;
+      - lots rounded to the nearest step;
+      - ATR period taken from `breakout`.
+    - Random entries: evenness counted by exit day; replacement seeds not advancing; the
+      replacement limit measured against valid runs.
+    - Validation:
+      - daily equity takes the day's first value;
+      - excess instead of raw kurtosis;
+      - the standard deviation used as the variance;
+      - basket weights normalised over time instead of across markets;
+      - stressed PF and Sharpe swapped.
+    - Costs: stress slippage applied twice (k²).
+    - Crosscheck: server day taken from the UTC date.
+    - Specs: quote currency read from the base currency.
+  - **Reviewer concerns, open:**
+    - **Possible real bug, `validation.daily_equity`:** an equity point at exactly 17:00 NY is
+      dated the next day. The 2024-12-31 close falls into "2025" for sub-periods and yearly
+      P&L, and 2012-12-31 into 2013. Not fixed under the stop; it needs a ruling.
+    - The test fixtures use atr == breakout and triple_weekday = 5 everywhere, which hides
+      parameter mix-ups.
