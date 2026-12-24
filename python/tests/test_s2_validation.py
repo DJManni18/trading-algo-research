@@ -505,3 +505,114 @@ def test_calibration_share_ignores_days_after_the_last_needed_entry() -> None:
     for i in e[50:100]:                                               # flat, nothing needed
         pol.pick("A", int(i))
     assert pol.asked["A"] == 1 and pol.observed_share()["A"] == 1.0
+
+
+# ---- own mutation sweep before the final blind round (I5) ----------------------------------------
+def _crit(trades, eq=None, random_r=None, **kw):
+    eq = eq if eq is not None else _eq([100, 101, 90, 102, 103, 104, 105, 106, 107, 108])
+    return v.criteria(trades=trades, equity=eq, sectors={"A": "indices"},
+                      trial_sharpes=[0.1, 0.2], stressed={"pf": 1.5, "sharpe": 0.5},
+                      random_r=random_r if random_r is not None else [0.0] * 20, risk=0.005,
+                      start_equity=100.0, years=1.0, **kw)
+
+
+def _skewed_trades():
+    r = [3.0, -1.0, -1.0, -1.0, 2.0]                         # mean 0.4, median -1
+    return pd.DataFrame({"market": ["A"] * 5, "r": r, "net_aud": [x * 5 for x in r],
+                         "risk_aud": [5.0] * 5})
+
+
+def test_expectancy_and_win_rate_are_means_over_trades() -> None:
+    out = _crit(_skewed_trades())
+    assert out["metrics"]["expectancy_r"] == pytest.approx(0.4)
+    assert out["win_rate"] == pytest.approx(0.4)
+    t = pd.concat([_skewed_trades()] * 2 + [pd.DataFrame(
+        {"market": ["A"] * 3, "r": [0.0] * 3, "net_aud": [0.0] * 3, "risk_aud": [5.0] * 3})])
+    t = pd.concat([t, t.iloc[:1]])                        # 5 wins, 3 zero, 6 losses of 14
+    assert _crit(t)["win_rate"] == pytest.approx(5 / 14)  # zero net is not a win
+
+
+def test_criterion_7_needs_strictly_above_the_95th_percentile() -> None:
+    t = _skewed_trades()
+    assert _crit(t, random_r=[0.4] * 20)["criteria"][7] is False          # equal: fails
+    assert _crit(t, random_r=[0.39] * 20)["criteria"][7] is True
+
+
+def test_all_8_needs_every_criterion() -> None:
+    out = _crit(_skewed_trades())
+    assert out["all_8"] == all(out["criteria"].values()) and out["all_8"] is False
+
+
+def test_random_run_mean_r_is_the_mean() -> None:
+    data = _synthetic_universe()
+    res = run_many(data, P, {"A": 8, "B": 6}, 1, direction="random", processes=1,
+                   tol_market=100, tol_total=1.0, **_kw(data))
+    x = res["runs"][0]
+    pol = RandomEntryPolicy(data, P, {"A": 8, "B": 6}, x["seed"], "random")
+    t = run(data, P, entry_policy=pol, **_kw(data)).sealed.open_synthetic()["trades"]
+    assert t["r"].mean() != t["r"].median()
+    assert x["sealed"].open_synthetic()["mean_net_r"] == pytest.approx(t["r"].mean())
+
+
+def test_sharpe_uses_the_mean_and_interval_too() -> None:
+    r = pd.Series([0.03, -0.01, -0.01, -0.01, 0.02] * 40)
+    want = r.mean() / r.std(ddof=1) * np.sqrt(252)
+    assert v.sharpe(r) == pytest.approx(want)
+    assert v.sharpe_interval(r)["sharpe"] == pytest.approx(want)
+
+
+def test_profit_factor_with_no_losses_is_infinite() -> None:
+    assert v.profit_factor(pd.Series([1.0, 2.0])) == float("inf")
+
+
+def test_monte_carlo_cagr_median_known_value() -> None:
+    out = v.mc_trades(np.ones(100), 0.01, n_draws=50, years=2.0)
+    assert out["cagr_median"] == pytest.approx(1.01 ** 50 - 1)
+
+
+def test_gross_edge_multiple_is_mean_over_mean() -> None:
+    t = pd.DataFrame({"market": ["A"] * 3, "risk_aud": [1.0] * 3,
+                      "gross_mid_aud": [3.0, 0.0, 0.0], "net_aud": [2.0, -1.0, -3.0]})
+    g = v.gross_edge_multiple(t, {"A": "indices"})                  # g mean 1, c mean 5/3
+    assert g["overall"] == pytest.approx(1.0 / (5 / 3))
+
+
+def test_deflated_sharpe_single_trial_uses_the_floor() -> None:
+    r = pd.Series(np.random.default_rng(1).normal(0.001, 0.01, 500))
+    assert v.deflated(r, [0.5], 2.0)["var_used"] == v.VAR_FLOOR
+
+
+def test_yearly_pnl_first_day_from_start_equity() -> None:
+    eq = pd.Series([105.0, 110.0, 120.0], index=pd.to_datetime(["2015-06-01", "2015-12-31",
+                                                                "2016-01-04"]))
+    y = v.yearly_pnl(eq, 100.0)
+    assert y[2015] == pytest.approx(10.0) and y[2016] == pytest.approx(10.0)
+
+
+def test_sub_period_boundaries_and_first_period_start() -> None:
+    eq = pd.Series([100.0, 110.0, 121.0, 133.1, 146.41, 150.0],
+                   index=pd.to_datetime(["2013-01-01", "2015-12-31", "2016-01-01",
+                                         "2018-12-31", "2019-01-01", "2024-12-31"]))
+    out = v.sub_period_returns(eq)
+    assert out[0] == pytest.approx(0.10)                 # first day of the period is its start
+    assert out[1] == pytest.approx(133.1 / 110 - 1)      # from the previous period's end
+    assert out[2] == pytest.approx(146.41 / 133.1 - 1)
+    assert out[3] == pytest.approx(150.0 / 146.41 - 1)
+
+
+def test_log_equity_r2_needs_three_points() -> None:
+    assert np.isnan(v.log_equity_r2(pd.Series([1.0, 2.0])))
+    assert v.log_equity_r2(pd.Series([1.0, 2.0, 4.0])) == pytest.approx(1.0)
+
+
+def test_calibration_share_counts_the_last_active_day() -> None:
+    data = _synthetic_universe()
+    pol = RandomEntryPolicy(data, P, {"A": 3}, 1, "random", {"A": 1e9})    # chance ~0
+    e = pol.elig["A"]
+    for i in e[:4]:
+        assert pol.pick("A", int(i)) == 0
+    assert pol.observed_share()["A"] == pytest.approx(4 / 4)
+    pol2 = RandomEntryPolicy(data, P, {"A": 3}, 1, "random", {"A": 1e9})
+    for i in e[[0, 2, 3]]:                                       # day e[1] spent in a position
+        pol2.pick("A", int(i))
+    assert pol2.observed_share()["A"] == pytest.approx(3 / 4)

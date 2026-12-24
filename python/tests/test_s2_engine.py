@@ -504,3 +504,74 @@ def test_mark_to_market_never_uses_a_later_fx_rate() -> None:
     k = 16
     assert pay["equity"][b.close_utc[k]] == pytest.approx(
         5000.0 + (b.close[k] - t.entry_px) * t.lots * 2.0)
+
+
+# ---- own mutation sweep before the final blind round (I5) ----------------------------------------
+def test_entry_signals_match_an_independent_computation() -> None:
+    rng = np.random.default_rng(3)
+    c = list(100 + np.cumsum(rng.normal(0, 1, 200)))
+    b = bars(c)
+    ind = indicators(b, P)
+    cs = pd.Series(c)
+    hh = cs.rolling(P.breakout).max()
+    ll = cs.rolling(P.breakout).min()
+    ef = cs.ewm(span=P.ema_fast, adjust=False).mean()
+    defined = ind["atr"].notna() & ind["ema_s"].notna() & hh.notna()
+    want_l = defined & (ind.ema_f > ind.ema_s) & (cs >= hh)
+    want_s = defined & (ind.ema_f < ind.ema_s) & (cs <= ll)
+    assert (ind["long"] == want_l).all() and (ind["short"] == want_s).all()
+    assert want_l.sum() > 3 and want_s.sum() > 3
+    assert not ind["long"][ind["atr"].isna()].any()               # no signal before ATR exists
+    assert len(ef) == len(c)
+
+
+def test_roll_offsets_with_a_nan_are_rejected() -> None:
+    b = bars(updown())
+    off = pd.Series(0.0, index=range(len(b)))
+    off[5] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        go({"A": MarketBars(mk("A"), b, date(2015, 1, 1), offsets=off)})
+
+
+def test_final_equity_is_start_plus_all_net_and_end_close_flagged_at_close() -> None:
+    closes = updown(30, 15) + list(100 + np.arange(1, 31) * 1.0)   # 2nd trade open at the end
+    r = go({"A": md(closes=closes)}, costs=_spread_costs(), sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"]
+    assert len(t) >= 2 and t.iloc[-1].exit_reason == "END_OF_TEST"
+    assert bool(t.iloc[-1].exit_at_close) and not bool(t.iloc[0].exit_at_close)
+    assert pay["equity"].iloc[-1] == pytest.approx(5000.0 + t.net_aud.sum())
+
+
+def test_stop_hit_on_the_last_bar_closes_there_with_costs() -> None:
+    closes = updown(30, 15) + list(100 + np.arange(1, 21) * 1.0)
+    k = len(closes)
+    closes = [*closes, closes[-1] - 40.0]                            # stop hit on the last bar
+    r = go({"A": md(closes=closes)}, costs=_spread_costs(), sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"]
+    last = t.iloc[-1]
+    assert last.exit_idx == k and last.exit_reason == "END_OF_TEST"
+    assert bool(last.exit_at_close)
+    assert last.exit_px == pytest.approx(closes[-1] - SP)
+    assert pay["equity"].iloc[-1] == pytest.approx(5000.0 + t.net_aud.sum())
+
+
+def test_first_entry_day_and_test_end_are_inclusive() -> None:
+    b = bars(updown())
+    sig = int(trades_of(go({"A": md()})).iloc[0].signal_idx)
+    d0 = b.day[sig]
+    t = trades_of(go({"A": MarketBars(mk("A"), b, d0)}))
+    assert t.iloc[0].signal_idx == sig                               # first day itself
+    t2 = trades_of(go({"A": md()}, test_end=d0))
+    assert len(t2) >= 1 and t2.iloc[0].signal_idx == sig            # last day itself
+
+
+def test_session_open_hour_bounds_17_and_23_allowed() -> None:
+    from tradealgo.s2.timing import session_open_utc
+    days = pd.Series([date(2015, 1, 7)])
+    assert session_open_utc(days, [23])[0] == pd.Timestamp("2015-01-07 04:00", tz="UTC")
+    assert session_open_utc(days, [17])[0] == pd.Timestamp("2015-01-06 22:00", tz="UTC")
+    for bad in ([16], [24]):
+        with pytest.raises(ValueError):
+            session_open_utc(days, bad)

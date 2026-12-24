@@ -49,3 +49,13 @@ def test_study_guards_refuse_while_fusion_items_pending() -> None:
         require_unblind_allowed(cfg.model_copy(update={"blind": False}))
     with pytest.raises(StudyBlockedError):
         require_holdout_openable(cfg)
+
+
+def test_one_missing_spread_is_refused_as_placeholder() -> None:
+    import math
+
+    from tradealgo.s2.costs import CostPlaceholderError, require_real_costs, synthetic
+    c = synthetic(["A", "B"])
+    c = c.model_copy(update={"spread_points": {"A": 1.0, "B": math.nan}, "placeholder": False})
+    with pytest.raises(CostPlaceholderError):
+        require_real_costs(c)

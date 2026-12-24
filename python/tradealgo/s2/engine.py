@@ -272,16 +272,9 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
         eq_t.append(t)
         eq_v.append(cash + sum(mtm.values()))
 
-    # end of data: close what is still open at its last close, with full exit costs (H1)
-    for m in list(pos):
-        pm = prep[m]
-        i = len(pm["c"]) - 1
-        p0 = pos.pop(m)
-        trades.append(_close(p0, m, i, exit_fill(m, pm["c"][i], p0["dir"]), "END_OF_TEST", pm,
-                             fx, costs, pm["cu"][i], at_close=True, bid=pm["c"][i]))
-        cash += trades[-1]["net_aud"]
-    if eq_t:
-        eq_v[-1] = cash
+    # every position closes at its own market's last close inside the loop (H1, I1)
+    if pos:
+        raise RuntimeError(f"positions left open after their last bar: {sorted(pos)}")
 
     tr = pd.DataFrame(trades)
     dec = pd.DataFrame([{"market": r.symbol, "signal_time_utc": r.signal_time_utc,

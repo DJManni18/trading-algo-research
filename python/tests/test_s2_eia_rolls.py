@@ -227,3 +227,105 @@ def test_eia_offsets_passes_the_variant_to_removals(monkeypatch, variant) -> Non
     monkeypatch.setattr(er, "removals", fake_removals)
     off = load.eia_offsets("XTIUSD", pd.DataFrame({"day": days}), variant)
     assert seen["v"] == variant and list(off) == [1.0, 0.0, 0.0]
+
+
+# ---- own mutation sweep before the final blind round (I5) ----------------------------------------
+def test_expiry_rules_known_contract_dates() -> None:
+    from datetime import date
+    bd = er.business_days(2015, 2016)
+    cl = set(er.expiries("XTIUSD", bd, 2015, 2015))
+    assert date(2015, 1, 20) in cl          # CLG15: 25th a Sunday -> Fri 23rd -> 3 bd before
+    assert date(2015, 3, 20) in cl          # CLK15: 25th a Wednesday -> 3 bd before
+    ng = set(er.expiries("XNGUSD", bd, 2015, 2015))
+    assert date(2015, 1, 28) in ng          # NGG15: third-last bd of January
+    assert date(2015, 4, 28) in ng          # NGK15: May 1 is a Friday, not counted
+
+
+def test_business_days_drop_holidays_in_the_last_year_too() -> None:
+    bd = er.business_days(2015, 2016)
+    assert pd.Timestamp("2016-12-26") not in bd and pd.Timestamp("2015-12-25") not in bd
+    assert pd.Timestamp("2016-12-27") in bd
+
+
+def test_frame_keeps_the_end_day() -> None:
+    from datetime import date
+    days = pd.bdate_range("2015-01-02", periods=120).date
+    f = pd.DataFrame({"day": days, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0})
+    s = pd.Series(np.arange(120, dtype=float), index=list(days))
+    d = er.frame(f, s, s, days[110])
+    assert d.index[-1] == days[110] and d.loc[days[110], "cl1"] == 110.0   # end day's own
+    assert isinstance(days[110], date)
+
+
+def _set_cycle(d, exp, bd, b, w_by_k):
+    for x in [x for x in d.index if exp[2] < x <= b]:
+        k = er._bdays_before(x, b, bd)
+        w = w_by_k(k)
+        d.loc[x, ["cl1", "cl2", "close"]] = [50.0, 54.0, 50.0 + 4 * w]
+
+
+def test_roll_classification_jump_blend_and_expiry_day() -> None:
+    d, exp, bd, b = _exact_cycle()                              # one mid day (0.5) between
+    row = er.measure(d, exp, bd, PRM).set_index("expiry").loc[b]
+    assert row.kind == "jump"
+    _set_cycle(d, exp, bd, b, lambda k: 0.0 if k > 6 else {6: 0.4, 5: 0.6}.get(k, 1.0))
+    row = er.measure(d, exp, bd, PRM).set_index("expiry").loc[b]
+    assert row.kind == "blend" and (row.start_bd, row.end_bd) == (6, 4)
+    _set_cycle(d, exp, bd, b, lambda k: 0.0 if k > 0 else 1.0)  # switch on the expiry day
+    row = er.measure(d, exp, bd, PRM).set_index("expiry").loc[b]
+    assert row.classifiable and row.kind == "jump" and (row.start_bd, row.end_bd) == (0, 0)
+
+
+def test_report_raw_gap_is_the_window_last_day_and_complete_flag() -> None:
+    d, exp, bd = _world()
+    table = pd.DataFrame({"year": [2015], "start_bd": [6], "end_bd": [2],
+                          "source": ["x"], "n_classifiable": [9]})
+    _, rep = er.removals(d, exp, table, bd, "even")
+    r0 = rep.iloc[1]
+    days = [x for x in d.index if r0["first"] <= x <= r0["last"]]
+    d.loc[days[-1], "cl2"] += 2.0                               # last day gap 7
+    d.loc[days[-2], "atr_prev"] = 3.0
+    _, rep = er.removals(d, exp, table, bd, "even")
+    assert rep.iloc[1]["raw_gap_atr"] == pytest.approx(7.0)
+    assert rep["complete"].all()
+    cut = d[d.index <= r0["last"]]                              # data ends on a window's last day
+    _, rep2 = er.removals(cut, exp, table, bd, "even")
+    assert rep2.iloc[-1]["complete"] and rep2.iloc[-1]["n_days"] == 5
+
+
+def test_year_report_diff_sign_with_negative_raw_gap() -> None:
+    rep = pd.DataFrame({"year": [2015], "removed_atr": [-1.2], "raw_gap_atr": [-1.0]})
+    y = er.year_report(rep)
+    assert y.loc[2015, "diff_pct"] == pytest.approx(-0.2) and y.loc[2015, "flag"]
+
+
+def test_loader_warmup_first_entry_day_and_jpn225_start(monkeypatch) -> None:
+    from datetime import date
+
+    from tradealgo.s2 import load
+    from tradealgo.s2.specs import Market, load_strategy
+    days = pd.bdate_range("2014-11-03", "2015-12-31").date
+    b = pd.DataFrame({"day": days, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0})
+    monkeypatch.setattr(load, "load_d1", lambda name, cfg: b.copy())
+    monkeypatch.setattr(load, "real_close_utc", lambda name, d, cfg: pd.Series(
+        pd.to_datetime(d).dt.tz_localize("UTC") + pd.Timedelta(hours=21)))
+
+    def mk(n):
+        return Market(name=n, symbol=n, kind="index", sector="indices", cluster="equity",
+                      open_hour_ny=[18], quote_ccy="USD", contract_size=1, volume_min=0.01,
+                      volume_step=0.01, point=0.01, triple_weekday=5)
+
+    strat = load_strategy().model_copy(update={
+        "warmup_bars": 10, "test_start": "2014-11-05",
+        "jpn225_start": {"data_from": "2015-01-01", "warmup_bars": 3}})
+    out = load.market_bars(None, strat, {"US500": mk("US500"), "JPN225": mk("JPN225")})
+    assert out["US500"].first_entry_day == days[10]                 # later than test start
+    j = out["JPN225"].bars
+    assert j["day"].iloc[0] == date(2015, 1, 1)                      # data_from inclusive
+    assert out["JPN225"].first_entry_day == j["day"].iloc[3]
+    s2 = strat.model_copy(update={"test_start": "2015-06-01"})
+    assert load.market_bars(None, s2, {"US500": mk("US500")})["US500"].first_entry_day == \
+        date(2015, 6, 1)                                             # test start when later
+    short = strat.model_copy(update={"warmup_bars": len(days)})
+    assert load.market_bars(None, short, {"US500": mk("US500")})["US500"].first_entry_day \
+        is None

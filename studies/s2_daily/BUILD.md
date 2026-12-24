@@ -292,3 +292,25 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
       old-convention close time. The new tie test covers this.
     - `timing.known_at` is unused (left as is; noted).
   - Under I5, one more fresh round follows. If it fails, stop.
+- **My own mutation sweep before the final round** (`runs/mutate_s2.py`, operator mutations
+  on the S2 modules in temporary copies):
+  - **First pass:** 125 of 253 mutants survived. Real gaps included:
+    - expectancy, win rate and the random-run mean R would survive a mean→median swap;
+    - criterion 7's strict ">" was unpinned;
+    - entry signals had no independent check;
+    - final equity vs the sum of net P&L was unchecked;
+    - several more: EIA expiry dates and classification, sub-period and yearly-P&L
+      boundaries, CAGR, edge multiple, deflated-Sharpe floor, loader warm-up, JPN225 start,
+      session-open hour bounds, cost placeholder check.
+  - Tests were added for each.
+  - **Engine cleanup:** the end-of-data loop could no longer run, because positions now close
+    at their market's own last bar. It is replaced by a check that raises if any position is
+    left open.
+  - `criteria` now also returns `win_rate`, the tripwire input.
+  - **Second pass:** 74 of 249 survive. The survivors checked are equivalent:
+    - `>=` instead of `>` on a direction that is never 0;
+    - float equality at a boundary;
+    - `reset_index(drop=False)`;
+    - the sealed label string;
+    - the withdrawn daily-weight code in `rolls.py`, and the G4-only `crosscheck.py`.
+  - 466 tests pass. Counts rerun `20261224T084904-ad28b6`: 391 trades, identical.

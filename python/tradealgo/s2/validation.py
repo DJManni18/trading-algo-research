@@ -268,7 +268,7 @@ def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str]
     c = judge(m)
     win = float((trades["net_aud"] > 0).mean())
     out: dict[str, Any] = {"criteria": c, "all_8": all(c.values()), "metrics": m, "mc": mc,
-                           "breadth": br, "dsr": ds,
+                           "breadth": br, "dsr": ds, "win_rate": win,
                            "tripwires": tripwires(sr, win, log_equity_r2(eqd))}
     e1 = e1_checks(without_hk50) if without_hk50 is not None else None
     if e1 is not None:
