@@ -9,6 +9,20 @@ study: s2
 # flips it, and only when cost_model_blockers is empty (tradealgo.studies refuses otherwise).
 blind: true
 
+# The frozen universe (pre-registration §3) -> Fusion MT5 symbol (verified in the 2026-12-19
+# symbol list). JPN225 prices come from HistData; its Fusion symbol is used for spreads only.
+symbols:
+  US500: US500.r
+  EUSTX50: EUSTX50.r
+  HK50: HK50.r
+  JPN225: JPN225.r
+  XAUUSD: XAUUSD.r
+  XAGUSD: XAGUSD.r
+  XTIUSD: XTIUSD.r
+  XNGUSD: XNGUSD.r
+  USDJPY: USDJPY.r
+  AUDJPY: AUDJPY.r
+
 # Fusion cost items (studies/s2_daily/COSTS.md). PENDING FUSION, [UNVERIFIED]. While any item is
 # listed: the Study 2 cost model cannot be frozen, nothing can be unblinded, and the holdout
 # cannot be opened. Remove an item only when it is resolved — by Fusion's dated reply, or by a

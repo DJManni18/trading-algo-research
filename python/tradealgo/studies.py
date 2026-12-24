@@ -30,6 +30,7 @@ class StudyBlockedError(RuntimeError):
 class StudyConfig(_Strict):
     study: str
     blind: bool = True
+    symbols: dict[str, str] = Field(default_factory=dict)
     cost_model_blockers: dict[int, str] = Field(default_factory=dict)
     holdout_open_blockers: list[str] = Field(default_factory=list)
 

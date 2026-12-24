@@ -11,7 +11,7 @@ Rules (pre-registration Addendum A, 2026-12-23):
   exists**.
 - Demo spreads or demo fills never lower a cost (Addendum A item 6). They may raise one.
 
-Support request sent by the user (date to be recorded when the user confirms it). Its question
+Support request sent by the user on **2026-12-19** [USER-RAN]. Its question
 numbers differ from the item numbers here. Q8 (GER40/UK100/JPN225 history gaps) is a data
 question and is not a cost item.
 
@@ -22,13 +22,13 @@ question and is not a cost item.
 | 1 | Commission on index, energy and metal CFDs | PENDING FUSION [UNVERIFIED] | Q1 | Nothing. FX commission A$4.50 RT per lot is from H1 (`docs/COSTS_FUSION.md`). |
 | 2 | Typical spreads per symbol and session; demo vs live | PENDING FUSION [UNVERIFIED] | Q2 | Nothing for the 10 symbols. Demo FX quotes bid = ask [RAN, H1]. |
 | 3 | Index financing: benchmark per index and markup | PENDING FUSION [UNVERIFIED] | Q3 | MT5 demo swap fields read 2026-12-19 [RAN]: US indices −6.44%/yr long, +2.02%/yr short; JPN225 −3.39 long, −0.81 short. Demo values, not confirmed as live. |
-| 4 | Triple-swap weekday for indices, energy, metals | PENDING FUSION [UNVERIFIED] | Q4 | `swap_rollover3days` per symbol is readable from MT5 (not yet read for these symbols). |
+| 4 | Triple-swap weekday for indices, energy, metals | PENDING FUSION [UNVERIFIED] | Q4 | MT5 `swap_rollover3days` [RAN 2026-12-24]: Friday for the indices, XTIUSD and XNGUSD; Wednesday for the metals and FX. Sets the financing weights (pre-registration B3). |
 | 5 | Commodity CFD structure, roll method and dates, swap updates and history | PENDING FUSION [UNVERIFIED] | Q5 | MT5 demo XTIUSD long swap +25.78 points, read 2026-12-19 [RAN]. H1 found no gaps at WTI expiries in Fusion H1 data (`docs/DATA_FINDINGS.md` §4) [RAN, H1]. |
 | 6 | Dividend adjustments on index CFDs | PENDING FUSION [UNVERIFIED] | Q6 | Nothing. |
 | 7 | Provenance and roll method of pre-2020 MT5 D1 history | PENDING FUSION [UNVERIFIED] | Q7 | D1 depth per symbol, read 2026-12-19 [RAN] (pre-registration §3). |
-| 8 | Trading hours, breaks, holidays per symbol | PENDING FUSION [UNVERIFIED] | Q9 | Session times are readable from MT5 (not yet read). |
-| 9 | Gap and stop fills; guaranteed stops | PENDING FUSION [UNVERIFIED] | Q10 | The engine already fills a gapped stop at the gap price (H1 engine, `docs/PHASE3_GATE.md`). |
-| 10 | Margin / leverage per symbol, retail AUD | PENDING FUSION [UNVERIFIED] | Q10 | Nothing for these symbols. (The ASIC cap figures in pre-registration §2a were written from memory: [UNVERIFIED].) |
+| 8 | Trading hours, breaks, holidays per symbol | PENDING FUSION [UNVERIFIED] | Q9 | Daily reopen hours measured from H1 bars, 2023–24 [RAN 2026-12-24] (pre-registration B2). Pre-2020 hours can't be measured. |
+| 9 | Gap and stop fills; guaranteed stops | PENDING FUSION [UNVERIFIED] | Q10 | Since B1/B2, research uses no stop orders: exits are market fills at the next D1 open, gaps taken in full. Relevant only to a live disaster stop. |
+| 10 | Margin / leverage per symbol, retail AUD | PENDING FUSION [UNVERIFIED] | Q10 | ASIC caps [FETCHED Explanatory Statement to Instrument 2020/986, legislation.gov.au, 2026-12-24]: USDJPY, AUDJPY 30:1; US500, EUSTX50, JPN225, XAUUSD 20:1; **HK50 10:1** (Hang Seng is not a listed major index); XAGUSD, XTIUSD, XNGUSD 10:1. Fusion's own figures still pending. |
 
 ## Proposed pessimistic fallbacks — NOT APPROVED
 
@@ -51,6 +51,9 @@ tag when it is obtained.
 | 9 | Keep the engine's worst case: a gapped stop fills at the gap price, plus one spread of slippage. Assume no guaranteed stops. | Already the worst case. |
 | 10 | Realistic mode only: leverage = the **lower** of the demo `order_calc_margin` result [RAN when read] and 10:1 for indices, metals and energy, and 20:1 for FX. | Lower leverage means more margin, so more skipped trades in realistic mode. Research mode (the verdict) is unaffected. |
 
+Fallback status: **none approved** (user, 2026-12-24). Brought back when the spread log (4 weeks from
+2027-01-04) is ready or Fusion replies. If any fallback is used in the end, the verdict lists which.
+
 ## Fusion reply log
 
 Record each reply verbatim (or attach it), with the date received. Then match it to items 1–10
@@ -58,4 +61,4 @@ and list what is still unanswered.
 
 | Date received | Items answered | Items still pending | Notes |
 |---|---|---|---|
-| — | — | 1–10 | No reply yet (2026-12-23). |
+| — | — | 1–10 | Request sent 2026-12-19. No reply yet (2026-12-23). |

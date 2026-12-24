@@ -755,8 +755,174 @@ broker as the source of truth (line 113), and a dry-run mode (line 117). Added:
   result exists.
 - The data phase starts only after the user approves the can-do-now list.
 
+---
+
+## Addendum B (2026-12-24): stop rule, fill rule and data-phase rules
+
+Two frozen values were changed by the user with the `CHANGE THRESHOLD` phrase (A5), before any
+Study 2 result, backtest or strategy signal exists. Everything else in this addendum is
+reporting, process, or a definition the frozen text left open. **No criterion, threshold, cap,
+universe member, test period or variant budget changes.**
+
+**B1. Stop rule (user, 2026-12-24, verbatim):**
+> CHANGE THRESHOLD: trailing-stop trigger = stop order working intraday, smoothing unspecified ->
+> exit only when a D1 close is 3 x ATR(100) or more against the position from its best close
+> since entry, using the ATR at that same close; the exit is filled on the next trading day
+> under the same fill rule as entries; ATR(100) uses Wilder smoothing (alpha = 1/100), reason:
+> match Clenow's published rule before any Study 2 result exists
+
+Conditions (user):
+- The rule applies to the main variant, both neighbours and the random-entry benchmark. The
+  other smoothing method is never run or compared.
+- The stop level is recalculated at each close from that day's ATR, so it can loosen slightly
+  when ATR rises. (The frozen text says only "3 × ATR(100) from the best close since entry". It
+  never says tighten-only.)
+- A triggered exit stands even if price recovers before the fill. If the market is closed the
+  next day, the exit fills on its next trading day.
+- **0.5% stays the initial risk** (0.5% of equity ÷ the 3 × ATR distance at the signal close).
+  **Losses beyond −1R are expected:** the trigger close can already be past the level, and the
+  next-day fill can be worse again, including weekend gaps. **The cluster caps are measured on
+  initial risk**, so they understate open risk after adverse moves.
+
+**B2. Fill rule (user, 2026-12-24, verbatim; replaces the execution lines in §2 and §4 B):**
+> CHANGE THRESHOLD: execution = fixed liquid H1 bar per market -> entries and exits fill at the
+> next trading day's D1 open from the market's own price source (bid open; buys pay the spread;
+> one spread of slippage per side; spread = p90 of the logged spread in that bar's opening
+> hour), the same rule for the whole test period and every market, no intraday data, reason:
+> Fusion has real H1 only from 2020-07/2021-05, and Clenow's published rule fills at the next
+> open
+
+Why it was needed:
+- Fusion's real H1 history starts per market [RAN 2026-12-23, MT5 read-only bars per day]:
+  - HK50: 2020-07-02;
+  - EUSTX50: 2020-07-10;
+  - US500, JPN225, XAUUSD, XAGUSD: 2020-07-14;
+  - USDJPY, AUDJPY: 2020-07-24;
+  - **XTIUSD, XNGUSD: 2021-05-05.**
+- Before those dates the H1 history holds one bar per day.
+
+Opening hour per market, which sets the spread hour [RAN 2026-12-24]: the first H1 bar of each
+server day over 2023–2024, on the New York clock. The week opens on Sunday at the same hour.
+
+| Market | Daily reopen (NY) | Note |
+|---|---|---|
+| USDJPY, AUDJPY | 17:00 | No daily break |
+| US500, JPN225 (Fusion), XAUUSD, XAGUSD, XTIUSD, XNGUSD | 18:00 | One-hour break after the 17:00 rollover |
+| EUSTX50 | 19:00 or 20:00 | Follows European time, so it shifts with the DST mismatch |
+| HK50 | 20:00 or 21:00 | Follows Hong Kong time, so it shifts with US DST |
+
+- Before 2020 the hours can't be measured (no real H1), so they are assumed to be the same:
+  [UNVERIFIED], cost item 8.
+- JPN225's price source is HistData. Its D1 open hour is measured when that series is built.
+  Its spread comes from Fusion's JPN225.
+- Liquid-hour fills are not compared now. That comparison belongs to the execution phase, after
+  the verdict, and can't change it.
+
+**B3. Financing nights:**
+- A position pays at every rollover (the end of a server day, 17:00 NY) that falls strictly
+  between its two fills.
+- Entry on server day E and exit on server day X pay for the rollovers ending server days E …
+  X−1, Monday to Friday only.
+- The rollover ending the symbol's triple-swap weekday counts 3. From MT5
+  `swap_rollover3days` [RAN 2026-12-24]: **Friday for the indices, XTIUSD and XNGUSD; Wednesday
+  for the metals, USDJPY and AUDJPY.**
+- Rollovers on weekday holidays are charged. That is pessimistic until cost item 4 is answered.
+- Implemented in `tradealgo.s2.financing` and tested, including both triple-day patterns and a
+  full week = 7 nights.
+
+**B4. MFE/MAE convention** (replaces A2's exit-bar question):
+- Measured on bid prices from the entry fill (the open of day E).
+- The window is the full high-low range of days E … X−1, plus the exit fill (the open of day X).
+- The exit day's high and low are excluded, because that price action comes after the exit.
+- Implemented in `tradealgo.s2.excursions` and tested.
+
+**B5. Holdout and data guard:**
+- Study 2 price data from 2025-01-01 stays behind the loader guard. `tradealgo.s2.data` stores
+  nothing after 2026-11-30 and returns data up to 2024-12-31 only, unless every Study 2 blocker
+  is clear.
+- For 2025-01-01 … 2026-11-30, data-quality work reports **only bar counts, gaps and
+  duplicates** (`holdout_counts`). This is tested.
+- The correlation and independence check uses data up to 2024-12-31 only, and **can't change
+  the universe or the caps**. This replaces §3's "can move a market between clusters": any
+  reassignment now needs `CHANGE THRESHOLD`.
+
+**B6. Pass thresholds, written before any check runs** (one row per market and year, from that
+market's own D1 source, up to 2024-12-31). Any FAIL: stop and show the user. No market is
+dropped, replaced or repaired without the user.
+
+| Check | FAIL | FLAG (reported) |
+|---|---|---|
+| Open exactly equal to the previous close, share of days | > 50% in any year | A pre-2020 year more than 15 percentage points above that market's 2021–2024 mean |
+| Weekend gaps, \|Monday open − Friday close\| ÷ ATR(100): median, p95, max per year | > 50% of a year's weekend gaps exactly zero | Pre-2020 median below half or above double the 2021–2024 median |
+| Bars dated Saturday or Sunday (server date) | > 5 in a year | 1–5 in a year |
+| Partial bars (high = low, or tick volume < 10% of the year's median) | > 2% of a year's bars | > 0.5% |
+| Bars per full year | < 235 or > 266 | — |
+| OHLC sanity (low ≤ open, close ≤ high; prices > 0) | any violation | — |
+
+Pre-2020 and post-2020 results are shown side by side.
+
+**Cross-check against an independent source** (daily close-to-close log returns on the same
+17:00 NY days, overlapping years up to 2024-12-31):
+- **Pairings:**
+  - US500 vs HistData SPXUSD;
+  - EUSTX50 vs ETXEUR;
+  - HK50 vs HKXHKD;
+  - XAUUSD vs XAUUSD (HistData);
+  - XAGUSD vs XAGUSD (HistData);
+  - USDJPY vs USDJPY (HistData);
+  - AUDJPY vs AUDJPY (HistData);
+  - JPN225 (HistData) vs Fusion JPN225 D1, 2019–2024;
+  - XTIUSD vs HistData WTIUSD (to 2023-12).
+- **Pass** per market and year: return correlation ≥ 0.95. For XTIUSD it is ≥ 0.90, because the
+  two series roll differently.
+- Every day with an absolute return difference above 5% is listed for review.
+- **XNGUSD has no independent source yet.** EIA and other free sources refused automated
+  download. It is reported as unchecked until the user supplies one.
+
+**B7. Bad or untradeable prints:**
+- A single rule for all markets will be proposed after the XTIUSD April-2020 check (Fusion's
+  bars for 15–30 April 2020 against the May and June 2020 WTI contracts from an independent
+  source).
+- It isn't used until the user approves it, and its effect on the strategy is never examined.
+
+**B8. A5 clarified (user):** the verdict under the original value stays the official one. A
+post-result version is information only.
+
+**B9. Spread logging and cost fallbacks:**
+- The Study 2 spread logger runs for the 10 symbols from **2026-12-24 03:36 UTC**:
+  `scripts/log_spreads_s2.cmd`, writing to `data/spreads/fusion/s2/`.
+- The p90 window is the **4 weeks from 2027-01-04**.
+- 24 Dec – 2 Jan is excluded from the percentile and reported separately.
+- Uptime gaps (no rows for more than 60 s) are reported.
+- No fallback is approved. Fallbacks come back when the log is ready or Fusion replies. If any
+  is used in the end, the verdict lists which ones.
+
+**B10. Cost items affected by B1–B3** (none cleared; clearing needs the user):
+
+| Item | Effect |
+|---|---|
+| #2 spreads | The spread is now the p90 at each market's opening hour, near the rollover, the widest part of the day. |
+| #4 triple-swap day | It sets the B3 weights. The MT5 values are read, but Fusion hasn't confirmed them. |
+| #8 hours | They set the spread hour (B2). They are measured after 2020 only. |
+| #9 gap and stop fills | Research uses no stop orders. Exits are market fills at the open and gaps are taken in full. The item matters only for a live disaster stop in the execution phase. |
+
+**B11. Evidence register (additions and corrections to A1):**
+
+| Number | Tag |
+|---|---|
+| EMA 50/100 trend filter, as used in the book's simulations | [FETCHED https://www.followingthetrend.com/the-trading-system/trading-system-rules/, 2026-12-23]: Clenow's comment of 2015-06-01, "I used EMA, but forgot to mention that in the book". **His QuantCon slides and Sandberg & Öhman (2014) §4.2 say SMA.** |
+| 50-day breakout on daily closes; next-open fills; no intraday stops; exit on a close 3 ATR from the peak | Same page, main article [FETCHED 2026-12-23]; Sandberg & Öhman (2014), KTH thesis INDEK 2014:47, §4.2 [FETCHED https://www.diva-portal.org/smash/get/diva2:730028/fulltext01.pdf, 2026-12-23]: the stop trails from the highest close. |
+| ATR(100), exponential smoothing | Clenow's comment of 2014-07-08, **"I think I used 100 day, exponential smoothing"** [FETCHED 2026-12-23]: his recollection. Wilder smoothing chosen in B1. |
+| Status of the parameters | **Published parameters, confirmed from the author's website and comments, not checked against the book.** The primary DSR trial count is unchanged (user, 2026-12-23). |
+| Sharpe needed to pass the DSR at 0.95 (variance floor 0.15², 12 years, normal returns) | [RAN] `tradealgo.s2.stats`: **0.633 primary (N = 4)**; 0.603 at N = 3; **0.846 strict (N = 84)**. Skew ±0.3 and kurtosis 5–8 move it by under 0.01. This replaces the hand estimates (0.6–0.7; 0.9–1.0). |
+| ASIC retail CFD leverage | [FETCHED https://legislation.gov.au/F2020L01338/asmade/2020-10-23/es/original/pdf, 2026-12-24], Explanatory Statement to Instrument 2020/986: major currency pair 30:1 (pairs of AUD, GBP, CAD, EUR, JPY, CHF, USD, **so USDJPY and AUDJPY are 30:1**); major stock index, minor pair or gold 20:1; **minor stock index** or commodity other than gold 10:1. The major indices listed include EURO STOXX 50, Nikkei Stock Average and S&P 500; **Hang Seng is not listed, so HK50 is 10:1.** **Correction:** §2a's "indices 20:1" was wrong for HK50. Whether the order is in force in December 2026 is [UNVERIFIED]: the asic.gov.au pages returned 403. |
+| Fusion WTI real H1 | Starts 2021-05-05 [RAN], not "~2020-07" as Study 1's `docs/DATA_FINDINGS.md` §4 says. Study 1's docs stay frozen. |
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
 - 2026-12-23: Addendum A (reporting and process only) on the user's instruction, before any Study
   2 result. Study 2 guard config and tests added (`config/studies/s2/`, `tradealgo.studies`).
+- 2026-12-24: Addendum B: stop rule and fill rule changed by the user's CHANGE THRESHOLD lines before any
+  Study 2 result; financing, MFE/MAE, holdout and data-check rules; check thresholds fixed before
+  any check ran; Clenow sources, ASIC caps and required DSR Sharpe recorded.

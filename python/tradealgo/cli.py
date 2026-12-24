@@ -748,7 +748,8 @@ def _cmd_log_spreads(args: argparse.Namespace) -> int:
 
     log_dir = REPO_ROOT / "logs"
     log_dir.mkdir(exist_ok=True)
-    fh = RotatingFileHandler(log_dir / f"log_spreads_{args.broker}.log", maxBytes=5_000_000,
+    tag = f"{args.broker}_{args.study}" if args.study else args.broker
+    fh = RotatingFileHandler(log_dir / f"log_spreads_{tag}.log", maxBytes=5_000_000,
                              backupCount=5, encoding="utf-8")
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logging.getLogger().addHandler(fh)
@@ -763,11 +764,19 @@ def _cmd_log_spreads(args: argparse.Namespace) -> int:
         reader.shutdown()
         reader.connect(creds)
 
-    instruments = load_instruments().all()
     out_dir = load_base().paths.resolve().data_dir / "spreads" / broker.name
+    if args.study:   # Study 2+: the study's own universe, logged to its own folder
+        from tradealgo.studies import load_study
+        symbols = list(load_study(args.study).symbols.values())
+        out_dir = out_dir / args.study
+        for s in symbols:      # quotes are empty for symbols not in Market Watch
+            reader.mt5.symbol_select(s, True)
+    else:
+        symbols = [broker.broker_symbol(n) for n in load_instruments().all()]
+    logging.info("logging %d symbols to %s", len(symbols), out_dir)
     dog = spread_logger.Watchdog(cfg.stall_timeout_s).start()
     try:
-        spread_logger.run(reader, [broker.broker_symbol(n) for n in instruments], out_dir,
+        spread_logger.run(reader, symbols, out_dir,
                           cfg.interval_s, reconnect=reconnect,
                           reconnect_after=cfg.reconnect_after_failures,
                           heartbeat_s=cfg.heartbeat_s, watchdog=dog)
@@ -858,6 +867,8 @@ def main(argv: list[str] | None = None) -> int:
     ):
         s = sub.add_parser(cmd, help=hlp)
         s.add_argument("--broker", default="fusion", choices=["fusion", "pepperstone"])
+        if cmd == "log-spreads":
+            s.add_argument("--study", help="log a study's universe (config/studies/<id>), e.g. s2")
         if cmd == "mt5-symbols":
             s.add_argument("--filter", help="substring filter, e.g. XTI or OIL")
         if cmd == "mt5-spreads":
