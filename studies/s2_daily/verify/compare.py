@@ -16,8 +16,8 @@ import pandas as pd
 from tradealgo.config import load_base
 
 ROOT = load_base().paths.resolve().data_dir / "s2_verify"
-MONEY = ["entry_px", "exit_px", "risk_aud", "gross_aud", "financing_aud", "commission_aud",
-         "net_aud"]
+MONEY = ["entry_px", "exit_px", "risk_aud", "gross_aud", "financing_aud", "dividend_aud",
+         "commission_aud", "net_aud"]
 EXACT = ["market", "direction", "signal_idx", "entry_idx", "exit_idx", "nights", "exit_reason"]
 CENT, STAT = 0.005, 5e-7
 

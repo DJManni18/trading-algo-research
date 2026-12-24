@@ -2,7 +2,7 @@
 
 This file defines **only** the data formats and the random-number protocol needed to compare two
 implementations. **The rules themselves come from `studies/s2_daily/PREREGISTRATION.md` and its
-addenda (A–K), which are the only authority.** Where this file seems to state a rule, the
+addenda (A–M), which are the only authority.** Where this file seems to state a rule, the
 pre-registration wins. If the pre-registration is silent on something you need, do **not**
 guess: write it in `QUESTIONS.md` next to your code, with your best reading and the alternatives,
 and carry on with your best reading.
@@ -62,6 +62,35 @@ point`. `commission_aud_rt` is AUD per lot, round turn. `fin_long` / `fin_short`
 (already including the markup) applied as the pre-registration says; `fin_markup` is the part of
 them that is broker markup (used by the criterion 5 stress).
 
+**M2 format (Addendum M; datasets with `"format": "M2"`).** The whole file is then:
+```
+{"format": "M2", "slippage_spreads": 1.0,
+ "benchmarks": {"USD": "benchmarks/USD.csv", ...},
+ "markets": {"A": {"spread_points": 3.2,
+                   "commission": {...}, "financing": {...}, "dividends": {...}}, ...}}
+```
+- `commission`: `{"kind": "per_lot" | "pct_notional", "value": number,
+  "per": "side" | "round_turn"}`. `per_lot` values are AUD per lot; `pct_notional` values are
+  fractions (`6e-05` = 0.006 %).
+- `financing`, one of:
+  - `{"kind": "annual_pct", "basis": 360 | 365, "long": TABLE, "short": TABLE,
+    "markup_long": number, "markup_short": number}` (rates as fractions per year);
+  - `{"kind": "points", "long": TABLE, "short": TABLE, "markup_long": number,
+    "markup_short": number}` (points per lot per night);
+  - `{"kind": "benchmark", "benchmark": "USD" | "EUR" | "HKD" | "JPY", "basis": 360 | 365,
+    "m_long": TABLE, "m_short": TABLE, "short_credit": bool}` (markups as fractions).
+- `dividends`, one of `{"kind": "none"}`;
+  `{"kind": "ex_date", "events": [[day, amount], ...], "share_long": x, "share_short": x}`
+  (amounts in price units of the quote currency per contract unit);
+  `{"kind": "annual_yield", "yield_table": TABLE, "basis": 360 | 365, "share_long": x,
+  "share_short": x}`.
+- `TABLE` = `[[day, value], ...]`, strictly increasing days; the value in force on day d is
+  the last row with day ≤ d (a dated step table).
+- `benchmarks/<CCY>.csv`: `date, rate_pct` (per cent per year, one row per fixing; days
+  without a fixing are missing). Which fixing applies on a day is the pre-registration's rule.
+
+Everything else (spread, slippage, fills, FX) is as in the older format.
+
 ### `trades.csv` (the trade list)
 `market, direction, signal_idx, exit_signal_idx`. `direction` is `long`/`short`. `signal_idx` is
 the bar index (0-based, in `bars/<market>.csv`) of the entry signal close. `exit_signal_idx` is
@@ -84,7 +113,8 @@ costs stressed as the pre-registration says.
 ## Output: one directory per dataset
 - `trades_out.csv`: one row per input trade, same order:
   `market, direction, signal_idx, entry_idx, exit_idx, entry_px, exit_px, lots, risk_aud,
-  gross_aud, financing_aud, commission_aud, net_aud, r, nights, exit_reason`
+  gross_aud, financing_aud, dividend_aud, commission_aud, net_aud, r, nights, exit_reason`
+  (`dividend_aud` = 0 when the dataset has no dividends)
   (`exit_reason` = `TRAIL_STOP` or `END_OF_TEST`).
 - `equity.csv`: `close_utc, equity_aud`: the account equity (cash + marks as K1 defines them)
   after all closes at each distinct bar close time of any market (K1: before any open fill at

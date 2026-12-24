@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from tradealgo.config import load_base
 from tradealgo.s2 import validation as v
-from tradealgo.s2.costs import Costs
+from tradealgo.s2.costs import Commission, Costs, Dividends, Financing
 from tradealgo.s2.engine import MarketBars, ReplayEntries, run
 from tradealgo.s2.fx import PointInTimeFX
 from tradealgo.s2.random_entries import RandomEntryPolicy, median_ok, valid
@@ -98,6 +98,95 @@ def fx_frame(rng, start, end, stale=False):
     return out
 
 
+COMM_KINDS = [("per_lot", "side"), ("per_lot", "round_turn"), ("pct_notional", "side"),
+              ("pct_notional", "round_turn")]
+FIN_KINDS = ["annual_365", "annual_360", "points", "bench_credit", "bench_nocredit"]
+DIV_KINDS = ["none", "ex_date", "annual_yield"]
+
+
+def _dated(rng, days, lo, hi, n_changes):
+    """A step table starting 2000-01-01 with ``n_changes`` changes inside the data span."""
+    rows = [(date(2000, 1, 1), float(rng.uniform(lo, hi)))]
+    idx = sorted(rng.choice(np.arange(20, len(days) - 20), size=n_changes, replace=False))
+    for i in idx:
+        rows.append((days[int(i)], float(rng.uniform(lo, hi))))
+    return rows
+
+
+def m2_costs(rng, k, names, data):
+    """M5: datasets d33-d40 use the Addendum M2 cost formats (each market a different mix).
+    Returns (costs.json dict, Costs keyword updates, benchmark frames per currency)."""
+    days = {m: list(data[m].bars["day"]) for m in names}
+    alld = sorted({d for m in names for d in days[m]})
+    bench = {}
+    for ccy in ("USD", "EUR", "HKD", "JPY"):
+        bd = pd.bdate_range(alld[0] - pd.Timedelta(days=60), alld[-1]).date
+        keep = rng.random(len(bd)) > 0.04                      # holidays: missing fixings
+        bd = bd[keep]
+        lvl = np.clip(rng.normal(1.5, 1.0) + np.cumsum(rng.normal(0, 0.03, len(bd))), -0.8, 6)
+        bench[ccy] = pd.DataFrame({"date": [str(d) for d in bd], "rate_pct": np.round(lvl, 4)})
+    cj, comm, fin, div = {}, {}, {}, {}
+    for j, m in enumerate(names):
+        price = float(data[m].bars["close"].median())
+        ck, per = COMM_KINDS[(k + j) % 4]
+        cv = float(rng.choice([2.5, 3.5])) if ck == "per_lot" else float(rng.choice([2e-5, 6e-5]))
+        comm[m] = Commission(kind=ck, value=cv, per=per)
+        fk = FIN_KINDS[(k + 2 * j) % 5]
+        nch = int(rng.integers(1, 4))
+        if fk.startswith("annual"):
+            basis = 365 if fk == "annual_365" else 360
+            lo_t, sh_t = _dated(rng, days[m], -0.09, -0.01, nch), _dated(rng, days[m], -0.03,
+                                                                          0.03, nch)
+            mk = float(rng.uniform(0.0, 0.03))
+            fin[m] = Financing(kind="annual_pct", basis=basis, long=lo_t, short=sh_t,
+                               markup_long=mk, markup_short=mk)
+            fj = {"kind": "annual_pct", "basis": basis, "long": lo_t, "short": sh_t,
+                  "markup_long": mk, "markup_short": mk}
+        elif fk == "points":
+            scale = price * 0.05 / 365 / 0.01 if data[m].market.point == 0.01 else \
+                price * 0.05 / 365 / data[m].market.point
+            lo_t = _dated(rng, days[m], -scale, -0.1 * scale, nch)
+            sh_t = _dated(rng, days[m], -0.5 * scale, 0.5 * scale, nch)
+            mk = float(0.2 * scale)
+            fin[m] = Financing(kind="points", long=lo_t, short=sh_t, markup_long=mk,
+                               markup_short=mk)
+            fj = {"kind": "points", "long": lo_t, "short": sh_t, "markup_long": mk,
+                  "markup_short": mk}
+        else:
+            ccy = data[m].market.quote_ccy
+            credit = fk == "bench_credit"
+            ml, ms = _dated(rng, days[m], 0.01, 0.04, nch), _dated(rng, days[m], 0.01, 0.04, 1)
+            basis = 360 if ccy in ("USD", "EUR") else 365
+            fin[m] = Financing(kind="benchmark", basis=basis, benchmark=ccy, m_long=ml,
+                               m_short=ms, short_credit=credit)
+            fj = {"kind": "benchmark", "benchmark": ccy, "basis": basis, "m_long": ml,
+                  "m_short": ms, "short_credit": credit}
+        dk = DIV_KINDS[(k + j) % 3]
+        shl, shs = float(rng.choice([0.0, 0.8, 1.0])), float(rng.choice([1.0, 1.25]))
+        if dk == "none":
+            div[m] = Dividends(kind="none")
+            dj = {"kind": "none"}
+        elif dk == "ex_date":
+            wk = [d for d in days[m][10:-5] if d.weekday() < 5]
+            ev = sorted({wk[int(i)] for i in rng.choice(len(wk), size=max(3, len(wk) // 60),
+                                                         replace=False)})
+            ev = [(d, float(price * rng.uniform(0.002, 0.01))) for d in ev]
+            div[m] = Dividends(kind="ex_date", events=ev, share_long=shl, share_short=shs)
+            dj = {"kind": "ex_date", "events": ev, "share_long": shl, "share_short": shs}
+        else:
+            yt = _dated(rng, days[m], 0.005, 0.04, nch)
+            basis = int(rng.choice([360, 365]))
+            div[m] = Dividends(kind="annual_yield", yield_table=yt, basis=basis,
+                               share_long=shl, share_short=shs)
+            dj = {"kind": "annual_yield", "yield_table": yt, "basis": basis, "share_long": shl,
+                  "share_short": shs}
+        cj[m] = {"commission": {"kind": ck, "value": cv, "per": per}, "financing": fj,
+                 "dividends": dj}
+    bt = {c: [(date.fromisoformat(d), float(r) / 100.0) for d, r in
+              zip(f["date"], f["rate_pct"], strict=True)] for c, f in bench.items()}
+    return cj, {"commission": comm, "financing": fin, "dividends": div, "benchmarks": bt}, bench
+
+
 def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     """Build dataset k. ``engine_only``: write the engine outputs to engine_only/dNN and the
     inputs to a scratch folder under it (J3(d): datasets/ and engine_out/ stay untouched)."""
@@ -105,7 +194,8 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     start = date(2013 + k % 7, 1 + (k * 5) % 12, 1)
     n = int(rng.integers(420, 800))
     alldays = pd.bdate_range(start, periods=n + 40).date
-    gocase = k >= 30                # L3: full 2013-2024 span built to reach GO = True;
+    gocase = 30 <= k <= 32          # L3: full 2013-2024 span built to reach GO = True;
+    costcase = 33 <= k <= 40        # M5: the Addendum M2 cost formats
     fail_one = k == 32              # d32 fails criterion 7 only (random runs shifted up)
     special = 24 <= k < 30          # K6: 00:00 UTC closes, stale FX, many markets at once
     if gocase:
@@ -176,6 +266,10 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
                   fin_long={m: c["fin_long"] for m, c in costs_d.items()},
                   fin_short={m: c["fin_short"] for m, c in costs_d.items()},
                   fin_markup={m: c["fin_markup"] for m, c in costs_d.items()})
+    m2 = None
+    if costcase:
+        m2 = m2_costs(rng, k, names, data)
+        costs = costs.model_copy(update=m2[1])
     prio = list(rng.permutation(names))
     kw = {"priority": prio, "caps": caps, "risk_per_trade": 0.005, "fx": PointInTimeFX(fxs),
           "mode": mode, "sizing_equity": sizing, "account_aud": 5000.0, "synthetic": True}
@@ -214,7 +308,17 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     pd.concat([pd.DataFrame({"pair": p, "close_utc": [x.isoformat() for x in s.index],
                              "rate": s.to_numpy()}) for p, s in fxs.items()]).to_csv(
         din / "fx.csv", index=False)
-    (din / "costs.json").write_text(json.dumps(costs_d, indent=1))
+    if m2 is None:
+        (din / "costs.json").write_text(json.dumps(costs_d, indent=1))
+    else:                           # M2 format: spread and slippage as before, plus the specs
+        cj = {"format": "M2", "slippage_spreads": 1.0,
+              "benchmarks": {c: f"benchmarks/{c}.csv" for c in m2[2]},
+              "markets": {m: {"spread_points": costs_d[m]["spread_points"], **m2[0][m]}
+                          for m in names}}
+        (din / "costs.json").write_text(json.dumps(cj, indent=1, default=str))
+        (din / "benchmarks").mkdir()
+        for c, f in m2[2].items():
+            f.to_csv(din / "benchmarks" / f"{c}.csv", index=False)
     tl = pd.DataFrame({"market": tr["market"], "direction": tr["direction"],
                        "signal_idx": tr["signal_idx"],
                        "exit_signal_idx": np.where(tr["exit_reason"] == "TRAIL_STOP",
@@ -226,8 +330,9 @@ def one(k: int, attempt: int = 0, engine_only: Path | None = None) -> None:
     if gocase:                      # L3: random runs below the strategy (d32: centred on it)
         rr = list(rng.normal(float(tr["r"].mean()) - (0.0 if fail_one else 0.25), 0.05, 1000))
     rin = [x for x in rr if rng.random() < 0.87]
-    w = None if k % 2 and not special and not gocase else {"sharpe": float(rng.uniform(0, 1)), "pf_stress": float(
-        rng.uniform(0.8, 1.6)), "sharpe_stress": float(rng.uniform(0, 0.6)),
+    w = None if k % 2 and not special and not gocase else {
+        "sharpe": float(rng.uniform(0, 1)), "pf_stress": float(rng.uniform(0.8, 1.6)),
+        "sharpe_stress": float(rng.uniform(0, 0.6)),
         "dsr": float(rng.uniform(0.8, 1.0))}
     rv = None if k % 3 and not special and not gocase else {
         "first_day": bool(rng.random() < 0.7), "last_day": bool(rng.random() < 0.7)}
