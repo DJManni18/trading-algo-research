@@ -86,3 +86,43 @@ counts were produced (G2). Code is in `python/tradealgo/s2/`; tests are in
     metals and energy median 0.81–0.92 (min 0.51–0.56).
   - Rounding is always downward, so actual risk never exceeds 0.5%.
 - The counts above have no P&L, return or price content.
+
+## Independent rules check (G4) and gate review (step 10), gate-reviewer, 2026-12-24
+
+**G4 trade lists** (market, direction, entry and exit date only):
+- **Before the fix:** 381 of the reviewer's 396 matched the engine's 392. The mismatches came
+  from three causes:
+  - **(a) an engine bug:** an exit fill freed cap room only at its own market's next close. 18
+    rows. Fixed in commit "Study 2 engine fix (G4)", with a regression test that reproduced it.
+  - **(b) the ATR seed:** the reviewer seeded with a 100-bar average, while the engine starts
+    from the first true range. 3 US500 rows in 2013.
+  - **(c) the end of data:** positions still open on 2024-12-31 (3).
+- **After the fix:** 391 of 396 / 395 match. Only (b) and (c) remain. With the engine's two
+  readings the reviewer's version matches **all 395 trades**.
+
+**Gate review findings (not yet fixed; for the user):**
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | **Major (lookahead)** | Opens are timed 1 µs after the previous close (`engine.py` `OPEN_AFTER_CLOSE`). An exit is booked into cash, and frees cap room, before its real open: over weekends, holidays and the old 00:00 UTC closes. 21 of 395 exits have another market's close in that window. The v1 trade list is unchanged (the reviewer re-checked with real open times), but mark-to-market sizing and daily equity would use a future price. Fix: time opens at the market's real session open. |
+| 2 | **Major (criterion 7 vs frozen text)** | The random entries ignore the rule's "same trend filter state", and the per-market count can fall short: a capped draw is used up, and leftover draws are dropped. Needs a ruling before any run. |
+| 3 | Minor | Positions open at the end close at the last close without spread or slippage (slightly flattering). |
+| 4 | Minor | With NaN risk (placeholder costs plus mark-to-market sizing), the cap comparisons are always false, so caps silently stop binding. Should raise an error instead. |
+| 5 | Minor | Cap skips use `RISK_LIMIT`; §3 names the code `CLUSTER_CAP`. |
+| 6 | Minor | Not implemented: the §4b tripwires (Sharpe > 1.5, win rate > 55%, log-equity R² > 0.95) and the holdout drawdown test (holdout max DD ≤ OOS MC p95). Breadth uses mean AUD per trade, not R, and assigns years by exit date. |
+| – | Clean | FX point-in-time; old 00:00 UTC closes; fill sides; stress ×1.5 incl. financing markup; E1 `go` stays None until the HK50-removed run exists; Sealed output and guards; NaN placeholder; counts carry no performance fields. |
+
+**Planted errors (in memory): 10 of 22 caught.**
+- **Caught:** breakout lookahead, exit ATR, stop ATR, caps vs pending entries, the G4 fix
+  reverted, FX next rate, Sealed guard bypass, stress commission, placeholder accepted,
+  holdout rows.
+- **Missed:**
+  - fill-side and price errors: entry at the signal close, the short exit's spread, the short
+    entry's slippage;
+  - doubled financing;
+  - FX taken at the fill bar's close;
+  - criterion thresholds: 1, 7 and 8, MC p95, the bootstrap block and the E1 GO condition;
+  - random direction always long.
+
+  **Root test gap:** the synthetic bars open at the previous close, and `criteria()` has no
+  direct threshold tests.
