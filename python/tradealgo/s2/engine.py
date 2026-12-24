@@ -247,13 +247,16 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                 sp_m: Market = pmm["spec"]
                 j = int(np.searchsorted(pmm["days"], i, side="right")) - 1
                 w = 3 if i.weekday() + 1 == sp_m.triple_weekday else 1
-                rate = costs.fin_long[mm] if p0["dir"] > 0 else costs.fin_short[mm]
-                amt = rate / 365.0 * w * (pmm["c"][j] - pmm["off"][j]) * p0["lots"] * \
-                    sp_m.contract_size * fx.aud_per(sp_m.quote_ccy, t)
+                real, xr = pmm["c"][j] - pmm["off"][j], fx.aud_per(sp_m.quote_ccy, t)
+                amt = costs.financing_night(mm, i, p0["dir"], real, p0["lots"],
+                                            sp_m.contract_size, sp_m.point, xr, w)   # M2c/M3
+                div = costs.dividend_night(mm, i, p0["dir"], real, p0["lots"],
+                                           sp_m.contract_size, xr, w)                # M2e
                 p0["fin"] += amt
+                p0["div"] += div
                 p0["nights"] += w
-                cash += amt
-                book(i, amt)
+                cash += amt + div
+                book(i, amt + div)
             continue
         pm = prep[m]
         spec: Market = pm["spec"]
@@ -270,9 +273,10 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     px = pm["o"][i] + sp + costs.slippage_spreads * sp
                 else:
                     px = pm["o"][i] - costs.slippage_spreads * sp
-                half = costs.commission_aud_rt[m] * x["lots"] / 2.0     # K1/S3
+                half = costs.commission_fill(m, px - pm["off"][i], x["lots"], spec.contract_size,
+                                             fx.aud_per(spec.quote_ccy, t))   # K1/S3, M2b
                 pos[m] = {**x, "entry_idx": i, "entry_px": px, "entry_bid": pm["o"][i],
-                          "best": None, "fin": 0.0, "nights": 0}
+                          "best": None, "fin": 0.0, "div": 0.0, "nights": 0, "comm_in": half}
                 cash -= half
                 book(pm["days"][i], -half)
             else:
@@ -280,7 +284,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                 px = exit_fill(m, pm["o"][i], p0["dir"])
                 tr_ = _close(p0, m, i, px, x["reason"], pm, fx, costs, t, bid=pm["o"][i])
                 trades.append(tr_)
-                flow = tr_["gross_aud"] - tr_["commission_aud"] / 2.0
+                flow = tr_["gross_aud"] - tr_.pop("_comm_exit")
                 cash += flow
                 book(pm["days"][i], flow - mtm.pop(m, 0.0))
             continue
@@ -306,7 +310,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                 tr_ = _close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST", pm, fx,
                              costs, t, at_close=True, bid=c)
                 trades.append(tr_)
-                flow = tr_["gross_aud"] - tr_["commission_aud"] / 2.0
+                flow = tr_["gross_aud"] - tr_.pop("_comm_exit")
                 cash += flow
                 book(pm["days"][i], flow - mtm.pop(m, 0.0))
                 pos.pop(m)
@@ -429,14 +433,17 @@ def _close(p0, m, i, px, reason, pm, fx, costs, t_fill, at_close: bool = False,
     if nights != p0["nights"]:                   # the nightly charges must cover B3 exactly
         raise RuntimeError(f"{m}: {p0['nights']} nights charged, B3 gives {nights}")
     fin = p0["fin"]                              # booked nightly (K1/S1)
-    comm = costs.commission_aud_rt[m] * p0["lots"]
-    net = gross + fin - comm
+    div = p0["div"]                              # booked nightly (M2e)
+    comm_exit = costs.commission_fill(m, px - pm["off"][i], p0["lots"], spec.contract_size,
+                                      aud_exit)  # M2b: exit half on the exit fill's notional
+    comm = p0["comm_in"] + comm_exit
+    net = gross + fin + div - comm
     return {"market": m, "direction": "long" if d > 0 else "short", "entry_day": entry_day,
             "exit_day": exit_day, "entry_idx": p0["entry_idx"], "exit_idx": i,
             "signal_idx": p0["signal_idx"], "entry_px": p0["entry_px"], "exit_px": px,
             "lots": p0["lots"], "risk_aud": p0["risk_aud"], "stop_dist": p0["stop_dist"],
             "gross_aud": gross, "gross_mid_aud": gross_mid, "financing_aud": fin,
-            "commission_aud": comm, "net_aud": net,
+            "dividend_aud": div, "commission_aud": comm, "net_aud": net, "_comm_exit": comm_exit,
             "r": net / p0["risk_aud"] if p0["risk_aud"] else np.nan, "nights": nights,
             "exit_reason": reason, "exit_at_close": at_close}
 

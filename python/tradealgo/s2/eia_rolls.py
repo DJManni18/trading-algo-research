@@ -15,7 +15,7 @@ removed as if it were roll gap. Instead:
 The removed amounts become additive back-adjustment offsets (``rolls.offsets_from_removed``).
 XTIUSD stress versions (J4, ``stress_removals``): the whole roll on the business day
 ``early_bd`` (17) before expiry, or ``late_bd`` (1) before it, removing that day's C2 - C1;
-``late_override`` fixes the late day for named expiries (May 2020: 2020-04-14).
+``late_override`` fixes the late day for named expiries (May 2020: 2020-04-08, Addendum L1).
 Parameters: ``eia`` in config/studies/s2/rolls.yaml.
 """
 
