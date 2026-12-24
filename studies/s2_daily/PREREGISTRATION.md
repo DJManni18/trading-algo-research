@@ -1599,6 +1599,53 @@ stays disclosed.
 5. If it passes, run J3(e): freeze the code and record its hash. Cost values stay in config,
    outside the hash. Any later code change means rerunning J3(c).
 
+## Addendum L (2026-12-24): rulings after J3 (accepted)
+
+The user accepted J3. These rulings were recorded before anything was run. The frozen code
+(`verify/FREEZE.md`) must not change, and no Study 2 performance result may be produced.
+
+**L1. May 2020 oil, late stress version.** The user wrote:
+> CHANGE THRESHOLD: late roll date 2020-04-14 -> 2020-04-08, reason: the frozen window rule (I2)
+> ends a roll on the first day Fusion's weight reaches 0.75, and DATA.md gives 0.7504 on
+> 2020-04-08
+- "Nearer June" is only a 50% test, so 2020-04-02 is too early: w that day is about 0.16.
+- **Verified before recording** from the DATA.md "E4 extension" table, w = (Fusion − CL1) /
+  (CL2 − CL1):
+
+  | day | 03-31 | 04-01 | 04-02 | 04-03 | 04-06 | 04-07 | 04-08 | 04-09 | 04-13 | 04-14 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | w | 0.271 | 0.591 | 0.163 | 0.585 | 0.580 | 0.654 | **0.7504** | 0.676 | 0.7455 | 0.842 |
+
+  2020-04-08 is the first day with w ≥ 0.75, and w on 2020-04-02 is 0.163. Both figures match.
+- **Disclosures:**
+  - 0.7504 is a narrow pass, 0.0004 above the line.
+  - w falls back below 0.75 on 04-09 (0.676) and 04-13 (0.7455), and reaches it again on 04-14.
+  - EIA settles at 14:30 NY, but Fusion closes at 17:00 NY, so each w compares prices 2.5 hours
+    apart. In a fast market that alone can move w across 0.75.
+- **Config change only:** `config/studies/s2/rolls.yaml`, oil_stress.late_override
+  "2020-04-21" becomes "2020-04-08". The config is outside the code hash. This replaces the K4
+  hold.
+
+**L2. Tests for the J3(d) misses (tests only, outside the hash).**
+- One test pins criterion 7's percentile method, with a case near enough to the 95th percentile
+  to catch plant #30.
+- One test pins the price used for the at-mid gross P&L, to catch plant #16.
+- Both plants are re-planted and must be caught.
+- If either test shows the frozen code is wrong, stop and show the user.
+
+**L3. GO coverage.** At least two synthetic datasets that reach GO = True, plus one that fails
+only a single criterion. Both versions are compared on them.
+
+**L4. Fusion readiness.** Check, with fake values only, that the frozen code can take each
+plausible Fusion answer through config alone. The answers covered: commission per side, per
+round turn or as a percentage; swaps in points or as an annual percentage; swap rates that change
+over time; a benchmark rate plus a markup; triple-swap days by market; dividends by ex-date for
+longs and shorts; roll costs inside or outside the swap. Anything that would need a code change
+is listed, not changed.
+
+**L5. Checks.** The code hash still prints MATCH. The spread logger is running, with its last
+entry time.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1635,3 +1682,6 @@ stays disclosed.
   per fill; engine marking; closes before sizing; A3 statistics with observed k and actual T);
   daily P&L on each bar's own trading day (J1 late closes); J4 2020-04-07 line held (its reason
   was based on a wrong builder statement). Recorded before code.
+- 2026-12-24: Addendum L: J3 accepted; May 2020 late roll 2020-04-14 -> 2020-04-08 (CHANGE
+  THRESHOLD, verified against DATA.md: w = 0.7504, a narrow pass); tests for the misses #16 and
+  #30; GO = True datasets; Fusion config readiness check. Recorded before running anything.
