@@ -32,7 +32,287 @@ Every number is [RAN] by code in this repo unless tagged otherwise.
 - The checks are rerun with the unchanged B6 thresholds. The first run (commit `f26521e`)
   stays on record below.
 
-## Pre-registered D1 checks (Addendum B6), up to 2024-12-31 — RESULT: FAIL for six markets
+## Rerun after R1 (2026-12-24), same thresholds
+
+| Market | After R1 | Remaining cause |
+|---|---|---|
+| US500, HK50, XAUUSD, XAGUSD, XNGUSD, USDJPY, AUDJPY | **pass** (FLAGs only) | — |
+| EUSTX50 | **FAIL 2019** | Partial bars 2.8%: low tick volume (0.05–0.10× median) on 2019-10-25/28 and 2019-11-25…29, with normal ranges (0.23–0.84× ATR). Not holidays. |
+| XTIUSD | **FAIL 2012** | Partial bars 2.3%: 2012-01-02 (New Year observed) and 2012-01-03…09, low tick volume (0.02×) with normal ranges (0.6–1.05× ATR). |
+| JPN225 (HistData, price source) | **FAIL 2011–2014** | Open = previous close on 57% (2011) and 64% (2012) of days; more than 50% of weekend gaps exactly zero in 2012–14. HistData holds only 600–1,000 M1 bars a day then, against ~1,250 from 2020, so overnight and weekend hours are missing. FLAG 2015–17. Passes 2018–24. Holdout counts: 483 bars, 0 duplicates, 0 gaps. Opening hour 18:00 NY. |
+
+**Remaining partial bars 2012–2024**, matched against the `holidays` 0.111 calendars (NYSE for US500,
+metals, energy and FX; ECB TARGET for EUSTX50; Hong Kong for HK50) [RAN]:
+- On a published holiday, range 0–0.31× ATR: US500 2014-01-01, 2015-01-01, 2016-12-26,
+  2018-01-01, 2020-01-20. HK50 2015-01-01, 2016-12-26, 2017-01-02, 2017-12-25. XAUUSD 2013-12-25.
+  XAGUSD 2012-01-02, 2013-01-21, 2013-03-29, 2013-12-25. XTIUSD 2012-01-02, 2014-04-18 (flat).
+  XNGUSD 2012-04-06, 2013-03-29 (both flat). USDJPY 2014-01-01, 2024-12-25 (flat). AUDJPY
+  2014-01-01, 2017-01-02. EUSTX50 2021-04-02 (flat).
+- Not on a published holiday: XTIUSD 2012-01-03…09; EUSTX50 2012-08-06 (first bar), 2017-10-03
+  (German Unity Day, not TARGET), 2019-10-25/28, 2019-11-25…29, 2020-01-20 (a US holiday),
+  2021-03-25; US500 2021-03-25; XAUUSD 2013-12-26; HK50 2019-09-05.
+
+**Old day boundary (checking only):**
+- Returns were correlated against HistData closes taken at each UTC hour, over the two years
+  before and after each switch date [RAN].
+- US500 and XTIUSD before the switch fit best at **00:00 UTC** (+24h: 0.992 / 0.989), against
+  17:00 NY after it.
+- XAGUSD, XAUUSD, USDJPY and AUDJPY fit 17:00 NY on both sides.
+- HK50 can't be determined, because HistData's Hang Seng covers the cash session only.
+- XNGUSD has no independent source.
+- AUDJPY's correlation with HistData AUDJPY is only 0.84–0.86 on both sides, an early warning
+  for the cross-check.
+
+**XTIUSD April 2020:**
+- 0.476 is the **close-to-close** log move from 2020-04-20 (close 20.931) to 2020-04-21
+  (close 13.009). The low on 2020-04-21 was 7.393.
+- The comparison with EIA contracts 1 and 2 is pending: the EIA files weren't found on this
+  machine.
+
+### Open = previous close and weekend gaps after R1
+
+```
+Open == previous close, % of days, by year (after R1 fold):
+year     2012  2013  2014  2015  2016  2017  2018  2019  2020  2021  2022  2023  2024
+US500    16.1   6.2   5.0   0.8   0.4   0.4   2.7   0.4   1.2   1.5   0.4   0.4   0.4
+EUSTX50   0.0   0.0   0.0   0.0   0.4   0.8   0.4   0.0   0.8   3.1   0.0   0.0   0.0
+HK50      0.4   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0
+XAUUSD    9.3  14.7   4.7   1.9   0.4   2.3   2.7   2.3   0.4   0.4   0.4   0.0   0.4
+XAGUSD   17.4   4.2   5.8   7.4   1.9   1.2   3.5   3.5   3.1   3.5   0.8   1.2   1.5
+XTIUSD   19.7   5.4   5.8   1.2   2.3   4.7   6.6   3.5   0.0   0.4   2.3   4.3   0.8
+XNGUSD    0.4   0.0   0.0   6.2   3.9   4.3   6.6   8.1   2.7   5.4   2.7   3.9   4.6
+USDJPY   16.9  16.2  21.5  17.8   8.8  10.0   1.9  11.6   0.8   0.4   1.2   0.0   0.8
+AUDJPY   28.8   2.3   2.3   8.9  17.7  20.1  12.0  10.8   0.4   0.8   0.4   0.8   0.4
+
+Weekend gap |Mon open - Fri close| / ATR(100), median by year:
+year      2012   2013   2014   2015   2016   2017   2018   2019   2020   2021   2022   2023   2024
+US500    0.075  0.021  0.028  0.053  0.062  0.043  0.099  0.103  0.153  0.050  0.077  0.054  0.083
+EUSTX50    NaN  0.117  0.117  0.131  0.173  0.146  0.222  0.219  0.154  0.124  0.123  0.102  0.088
+HK50     0.046  0.031  0.024  0.045  0.032  0.038  0.172  0.238  0.156  0.085  0.166  0.100  0.115
+XAUUSD   0.039  0.037  0.034  0.064  0.047  0.055  0.055  0.056  0.089  0.036  0.032  0.038  0.045
+XAGUSD   0.042  0.053  0.043  0.051  0.061  0.047  0.051  0.061  0.077  0.035  0.050  0.068  0.046
+XTIUSD   0.057  0.067  0.048  0.047  0.039  0.045  0.055  0.044  0.092  0.078  0.063  0.038  0.062
+XNGUSD   0.079  0.202  0.161  0.331  0.318  0.311  0.199  0.151  0.262  0.308  0.299  0.110  0.216
+USDJPY   0.084  0.126  0.104  0.124  0.127  0.096  0.078  0.086  0.114  0.095  0.067  0.070  0.057
+AUDJPY   0.153  0.137  0.092  0.122  0.106  0.156  0.089  0.137  0.106  0.110  0.104  0.078  0.092
+
+Weekend gap median, pooled: pre-2020 vs 2021-24
+  US500    0.052 vs 0.066  ratio 0.78
+  EUSTX50  0.156 vs 0.111  ratio 1.41
+  HK50     0.052 vs 0.106  ratio 0.49
+  XAUUSD   0.049 vs 0.036  ratio 1.35
+  XAGUSD   0.051 vs 0.043  ratio 1.17
+  XTIUSD   0.047 vs 0.057  ratio 0.83
+  XNGUSD   0.225 vs 0.219  ratio 1.02
+  USDJPY   0.103 vs 0.074  ratio 1.39
+  AUDJPY   0.125 vs 0.098  ratio 1.28
+```
+
+### Full per-year table after R1
+
+```
+=== US500  (weekend-gap median pre-2020 0.047 vs 2021-24 0.066; ratio flag False) holdout counts {'n_bars': 495, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                    verdict
+year                                                                                                                                                                                         
+2011   104          0.183          0                 NaN              NaN              NaN              NaN             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2012   255          0.161         49               0.143            0.027            0.251            0.568             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2013   258          0.062         52               0.269            0.020            0.655            0.899             0          0.000         0                                       pass
+2014   259          0.050         52               0.231            0.028            0.117            0.811             0          0.004         0                                       pass
+2015   260          0.008         52               0.019            0.053            0.521            1.640             0          0.004         0                                       pass
+2016   259          0.004         52               0.019            0.062            0.372            1.087             0          0.004         0                                       pass
+2017   259          0.004         52               0.019            0.043            0.562            1.099             0          0.000         0                                       pass
+2018   259          0.027         53               0.019            0.099            0.515            0.987             0          0.004         0                                       pass
+2019   258          0.004         52               0.000            0.103            0.634            1.223             0          0.000         0                                       pass
+2020   259          0.012         52               0.000            0.153            1.413            1.758             0          0.004         0                                       pass
+2021   259          0.015         52               0.000            0.050            0.204            0.293             0          0.004         0                                       pass
+2022   258          0.004         51               0.000            0.077            0.306            1.302             0          0.000         0                                       pass
+2023   258          0.004         50               0.000            0.054            0.310            0.495             0          0.000         0                                       pass
+2024   259          0.004         52               0.000            0.083            0.325            0.377             0          0.000         0                                       pass
+=== EUSTX50  (weekend-gap median pre-2020 0.156 vs 2021-24 0.111; ratio flag False) holdout counts {'n_bars': 487, 'duplicate_days': 0, 'gaps_over_4d': 3}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                   verdict
+year                                                                                                                                                                        
+2012   102          0.000          0                 NaN              NaN              NaN              NaN             0          0.010         0  FLAG: partial bars >0.5%
+2013   253          0.000         51               0.000            0.117            0.761            1.631             0          0.000         0                      pass
+2014   253          0.000         51               0.000            0.117            0.545            0.752             0          0.000         0                      pass
+2015   253          0.000         50               0.000            0.131            1.079            3.688             0          0.000         0                      pass
+2016   256          0.004         49               0.000            0.173            0.756            1.116             0          0.000         0                      pass
+2017   254          0.008         48               0.042            0.146            0.543            2.062             0          0.004         0                      pass
+2018   251          0.004         48               0.000            0.222            0.658            1.139             0          0.000         0                      pass
+2019   253          0.000         51               0.000            0.219            0.892            1.638             0          0.028         0    FAIL: partial bars >2%
+2020   255          0.008         51               0.000            0.154            1.488            3.679             0          0.004         0                      pass
+2021   257          0.031         51               0.000            0.124            0.389            1.677             0          0.008         0  FLAG: partial bars >0.5%
+2022   257          0.000         50               0.000            0.123            0.634            1.950             0          0.000         0                      pass
+2023   254          0.000         48               0.000            0.102            0.430            0.691             0          0.000         0                      pass
+2024   254          0.000         51               0.000            0.088            0.546            0.835             0          0.000         0                      pass
+=== HK50  (weekend-gap median pre-2020 0.051 vs 2021-24 0.106; ratio flag True) holdout counts {'n_bars': 471, 'duplicate_days': 0, 'gaps_over_4d': 4}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                     verdict
+year                                                                                                                                                                                          
+2011    70          0.000          0                 NaN              NaN              NaN              NaN             1          0.014         0  FLAG: 1.0 Sat/Sun bars; partial bars >0.5%
+2012   259          0.004         46               0.022            0.042            0.180            0.260             0          0.000         0                                        pass
+2013   258          0.000         52               0.000            0.030            0.334            0.490             0          0.000         0                                        pass
+2014   258          0.000         52               0.000            0.024            0.182            0.361             0          0.000         0                                        pass
+2015   260          0.000         52               0.000            0.045            0.285            0.613             0          0.004         0                                        pass
+2016   259          0.000         52               0.000            0.032            0.236            0.602             0          0.004         0                                        pass
+2017   259          0.000         52               0.000            0.038            0.339            1.012             0          0.008         0                    FLAG: partial bars >0.5%
+2018   249          0.000         49               0.000            0.172            0.574            1.171             0          0.000         0                                        pass
+2019   246          0.000         48               0.000            0.238            0.724            2.183             0          0.004         0                                        pass
+2020   249          0.000         49               0.000            0.156            1.512            2.731             0          0.000         0                                        pass
+2021   247          0.000         48               0.000            0.085            0.397            0.492             0          0.000         0                                        pass
+2022   246          0.000         47               0.000            0.166            0.587            0.722             0          0.000         0                                        pass
+2023   243          0.000         44               0.000            0.100            0.434            0.967             0          0.000         0                                        pass
+2024   246          0.000         48               0.000            0.115            0.499            0.880             0          0.000         0                                        pass
+=== XAUUSD  (weekend-gap median pre-2020 0.049 vs 2021-24 0.036; ratio flag False) holdout counts {'n_bars': 494, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                   verdict
+year                                                                                                                                                                        
+2010   144          0.000          8               0.000            0.051            0.279            0.369             0          0.007         0  FLAG: partial bars >0.5%
+2011   259          0.015         51               0.000            0.055            0.621            1.198             0          0.004         0                      pass
+2012   258          0.093         52               0.000            0.044            0.169            0.379             0          0.000         0                      pass
+2013   259          0.147         52               0.000            0.037            0.211            0.343             0          0.008         0  FLAG: partial bars >0.5%
+2014   258          0.047         52               0.019            0.034            0.166            0.290             0          0.000         0                      pass
+2015   257          0.019         52               0.000            0.064            0.437            0.835             0          0.000         0                      pass
+2016   258          0.004         51               0.000            0.047            0.220            0.673             0          0.000         0                      pass
+2017   257          0.023         50               0.000            0.055            0.479            0.880             0          0.000         0                      pass
+2018   258          0.027         52               0.000            0.055            0.165            0.277             0          0.000         0                      pass
+2019   258          0.023         52               0.000            0.056            0.613            0.979             0          0.000         0                      pass
+2020   259          0.004         52               0.000            0.089            0.608            1.727             0          0.000         0                      pass
+2021   258          0.004         52               0.000            0.036            0.182            0.504             0          0.000         0                      pass
+2022   258          0.004         51               0.000            0.032            0.252            1.407             0          0.000         0                      pass
+2023   257          0.000         50               0.000            0.038            0.467            0.731             0          0.000         0                      pass
+2024   259          0.004         52               0.000            0.045            0.287            0.413             0          0.000         0                      pass
+=== XAGUSD  (weekend-gap median pre-2020 0.054 vs 2021-24 0.043; ratio flag False) holdout counts {'n_bars': 494, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                                        verdict
+year                                                                                                                                                                                                             
+2010   144          0.174          8               0.000            0.072            0.492            0.669             0          0.007         0  FLAG: open=prev close >15pp above 2021-24; partial bars >0.5%
+2011   260          0.146         52               0.019            0.084            0.450            0.595             0          0.008         0                                       FLAG: partial bars >0.5%
+2012   259          0.174         53               0.019            0.047            0.198            0.372             0          0.004         0                      FLAG: open=prev close >15pp above 2021-24
+2013   260          0.042         52               0.000            0.054            0.162            0.243             0          0.012         0                                       FLAG: partial bars >0.5%
+2014   258          0.058         52               0.019            0.043            0.179            0.387             0          0.000         0                                                           pass
+2015   258          0.074         52               0.000            0.051            0.321            0.553             0          0.000         0                                                           pass
+2016   258          0.019         51               0.020            0.061            0.357            0.773             0          0.000         0                                                           pass
+2017   257          0.012         50               0.020            0.047            0.292            0.438             0          0.000         0                                                           pass
+2018   258          0.035         52               0.019            0.051            0.221            0.353             0          0.000         0                                                           pass
+2019   258          0.035         52               0.000            0.061            0.293            0.751             0          0.000         0                                                           pass
+2020   259          0.031         52               0.000            0.077            0.475            1.023             0          0.000         0                                                           pass
+2021   258          0.035         52               0.019            0.035            0.183            1.564             0          0.000         0                                                           pass
+2022   258          0.008         51               0.000            0.050            0.270            0.576             0          0.000         0                                                           pass
+2023   257          0.012         50               0.000            0.068            0.279            0.435             0          0.000         0                                                           pass
+2024   259          0.015         52               0.000            0.046            0.155            0.429             0          0.000         0                                                           pass
+=== XTIUSD  (weekend-gap median pre-2020 0.053 vs 2021-24 0.057; ratio flag False) holdout counts {'n_bars': 494, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                    verdict
+year                                                                                                                                                                                         
+2010   127          0.094          5               0.000            0.037            0.220            0.258             0          0.000         0                                       pass
+2011   258          0.194         51               0.000            0.122            0.377            0.879             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2012   259          0.197         53               0.000            0.065            0.312            0.549             0          0.023         0                     FAIL: partial bars >2%
+2013   258          0.054         52               0.038            0.067            0.302            0.508             0          0.000         0                                       pass
+2014   259          0.058         52               0.000            0.048            0.392            0.527             0          0.004         0                                       pass
+2015   258          0.012         52               0.000            0.047            0.248            0.405             0          0.000         0                                       pass
+2016   258          0.023         51               0.039            0.039            0.331            1.190             0          0.000         0                                       pass
+2017   257          0.047         50               0.040            0.045            0.154            0.401             0          0.000         0                                       pass
+2018   258          0.066         52               0.038            0.055            0.446            0.945             0          0.000         0                                       pass
+2019   258          0.035         52               0.038            0.044            0.459            4.211             0          0.000         0                                       pass
+2020   259          0.000         52               0.000            0.092            0.934            5.116             0          0.000         0                                       pass
+2021   258          0.004         52               0.000            0.078            0.310            0.753             0          0.000         0                                       pass
+2022   258          0.023         51               0.020            0.063            0.340            2.097             0          0.000         0                                       pass
+2023   257          0.043         50               0.020            0.038            0.460            1.381             0          0.000         0                                       pass
+2024   259          0.008         52               0.000            0.062            0.361            1.376             0          0.000         0                                       pass
+=== XNGUSD  (weekend-gap median pre-2020 0.202 vs 2021-24 0.219; ratio flag False) holdout counts {'n_bars': 494, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                   verdict
+year                                                                                                                                                                        
+2010   171          0.000         14               0.000            0.116            0.258            0.290             0          0.012         0  FLAG: partial bars >0.5%
+2011   258          0.000         50               0.000            0.137            0.571            0.992             0          0.004         0                      pass
+2012   259          0.004         52               0.019            0.094            0.491            0.559             0          0.004         0                      pass
+2013   259          0.000         52               0.000            0.202            0.769            1.277             0          0.004         0                      pass
+2014   258          0.000         52               0.000            0.161            1.117            1.398             0          0.000         0                      pass
+2015   258          0.062         52               0.019            0.331            0.666            0.871             0          0.000         0                      pass
+2016   258          0.039         51               0.000            0.318            0.862            1.546             0          0.000         0                      pass
+2017   257          0.043         50               0.000            0.311            0.932            1.038             0          0.000         0                      pass
+2018   258          0.066         52               0.000            0.199            1.664            2.243             0          0.000         0                      pass
+2019   258          0.081         52               0.058            0.151            0.882            1.666             0          0.000         0                      pass
+2020   259          0.027         52               0.000            0.262            0.991            1.463             0          0.000         0                      pass
+2021   258          0.054         52               0.000            0.308            1.122            1.642             0          0.000         0                      pass
+2022   258          0.027         51               0.000            0.299            0.938            1.358             0          0.000         0                      pass
+2023   257          0.039         50               0.020            0.110            0.414            0.636             0          0.000         0                      pass
+2024   259          0.046         52               0.000            0.216            1.321            1.865             0          0.000         0                      pass
+=== USDJPY  (weekend-gap median pre-2020 0.102 vs 2021-24 0.074; ratio flag False) holdout counts {'n_bars': 496, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                    verdict
+year                                                                                                                                                                                         
+2010   131          0.000          6               0.000            0.092            0.128            0.136             0          0.000         0                                       pass
+2011   260          0.127         52               0.000            0.110            0.328            0.638             0          0.000         0                                       pass
+2012   260          0.169         53               0.000            0.076            0.254            1.506             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2013   260          0.162         52               0.000            0.125            0.718            1.489             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2014   260          0.215         52               0.000            0.104            0.395            0.562             0          0.004         0  FLAG: open=prev close >15pp above 2021-24
+2015   259          0.178         52               0.000            0.124            0.575            1.290             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2016   260          0.088         52               0.000            0.127            0.500            0.835             0          0.000         0                                       pass
+2017   259          0.100         51               0.000            0.096            0.523            1.361             0          0.000         0                                       pass
+2018   259          0.019         52               0.000            0.078            0.360            0.632             0          0.000         0                                       pass
+2019   259          0.116         52               0.019            0.086            0.682            0.851             0          0.000         0                                       pass
+2020   260          0.008         52               0.000            0.114            0.837            1.800             0          0.000         0                                       pass
+2021   260          0.004         52               0.000            0.095            0.294            0.618             0          0.000         0                                       pass
+2022   259          0.012         51               0.000            0.067            0.268            0.569             0          0.000         0                                       pass
+2023   259          0.000         51               0.000            0.070            0.349            0.700             0          0.000         0                                       pass
+2024   261          0.008         52               0.019            0.057            0.387            0.601             0          0.004         0                                       pass
+=== AUDJPY  (weekend-gap median pre-2020 0.123 vs 2021-24 0.098; ratio flag False) holdout counts {'n_bars': 496, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                    verdict
+year                                                                                                                                                                                         
+2010   260          0.000         31               0.000            0.107            0.355            0.500             0          0.000         0                                       pass
+2011   260          0.354         52               0.000            0.137            0.433            0.533             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2012   260          0.288         53               0.019            0.114            0.533            1.020             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2013   259          0.023         52               0.000            0.136            0.566            1.515             0          0.000         0                                       pass
+2014   260          0.023         52               0.000            0.092            0.524            0.646             0          0.004         0                                       pass
+2015   259          0.089         52               0.000            0.122            0.670            1.238             0          0.000         0                                       pass
+2016   260          0.177         52               0.000            0.106            0.718            0.882             0          0.000         0  FLAG: open=prev close >15pp above 2021-24
+2017   259          0.201         51               0.000            0.156            0.587            1.962             0          0.004         0  FLAG: open=prev close >15pp above 2021-24
+2018   259          0.120         52               0.000            0.089            0.571            1.072             0          0.000         0                                       pass
+2019   259          0.108         52               0.000            0.137            0.659            1.312             0          0.000         0                                       pass
+2020   260          0.004         52               0.000            0.106            0.756            1.688             0          0.000         0                                       pass
+2021   260          0.008         52               0.000            0.110            0.332            0.746             0          0.000         0                                       pass
+2022   259          0.004         51               0.020            0.104            0.391            0.940             0          0.000         0                                       pass
+2023   259          0.008         51               0.000            0.078            0.362            0.425             0          0.000         0                                       pass
+2024   260          0.004         52               0.019            0.092            0.303            0.575             0          0.000         0                                       pass
+=== JPN225_FUSION  (weekend-gap median pre-2020 0.073 vs 2021-24 0.047; ratio flag False) holdout counts {'n_bars': 495, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                             verdict
+year                                                                                                                                                                                                  
+2010    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0                             FAIL: 52.0 Sat/Sun bars
+2011    52          0.019          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2012    53          0.019          0                 NaN              NaN              NaN              NaN            53          0.000         0   FAIL: 53.0 Sat/Sun bars; 53.0 bars in a full year
+2013    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2014    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2015    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2016    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2017    53          0.000          0                 NaN              NaN              NaN              NaN            53          0.000         0   FAIL: 53.0 Sat/Sun bars; 53.0 bars in a full year
+2018    52          0.000          0                 NaN              NaN              NaN              NaN            52          0.000         0   FAIL: 52.0 Sat/Sun bars; 52.0 bars in a full year
+2019   179          0.006         32                 0.0            0.073            0.414            0.521            19          0.017         0  FAIL: 19.0 Sat/Sun bars; 179.0 bars in a full year
+2020   259          0.000         52                 0.0            0.103            1.472            2.065             0          0.000         0                                                pass
+2021   259          0.012         52                 0.0            0.053            0.248            0.366             0          0.000         0                                                pass
+2022   258          0.000         51                 0.0            0.040            0.208            0.641             0          0.000         0                                                pass
+2023   258          0.012         50                 0.0            0.041            0.250            0.347             0          0.000         0                                                pass
+2024   259          0.000         52                 0.0            0.062            0.185            1.028             0          0.000         0                                                pass
+```
+
+### JPN225 (HistData) per-year table
+
+```
+JPN225 (HistData) first M1 of server day, NY clock, 2023-24: Tue-Fri {'18:00': 235, '18:07': 38, '19:00': 36} | Mon(week open) {'Sun 18:00': 57, 'Sun 18:07': 10}
+weekend median pre-2020 0.035 vs 2021-24 0.058; flag False; holdout counts {'n_bars': 483, 'duplicate_days': 0, 'gaps_over_4d': 0}
+      bars  open_eq_share  weekend_n  weekend_zero_share  weekend_gap_med  weekend_gap_p95  weekend_gap_max  sat_sun_bars  partial_share  bad_ohlc                                             verdict
+year                                                                                                                                                                                                  
+2011   258          0.574         30               0.400            0.056            0.492            1.188             0          0.000         0                          FAIL: open=prev close >50%
+2012   259          0.641         52               0.692            0.000            0.303            0.833             0          0.000         0  FAIL: open=prev close >50%; weekend gaps >50% zero
+2013   259          0.429         52               0.558            0.000            0.348            0.852             0          0.004         0                        FAIL: weekend gaps >50% zero
+2014   259          0.305         52               0.654            0.000            0.078            0.465             0          0.008         0                        FAIL: weekend gaps >50% zero
+2015   259          0.355         52               0.327            0.027            0.321            1.391             0          0.000         0           FLAG: open=prev close >15pp above 2021-24
+2016   258          0.225         51               0.078            0.051            0.342            0.683             0          0.000         0           FLAG: open=prev close >15pp above 2021-24
+2017   253          0.245         49               0.102            0.082            0.774            1.258             0          0.004         0           FLAG: open=prev close >15pp above 2021-24
+2018   259          0.127         52               0.058            0.113            0.318            0.652             0          0.004         0                                                pass
+2019   258          0.043         52               0.058            0.097            0.717            1.398             0          0.000         0                                                pass
+2020   259          0.012         52               0.000            0.124            1.615            2.467             0          0.000         0                                                pass
+2021   259          0.008         52               0.000            0.057            0.190            0.272             0          0.000         0                                                pass
+2022   258          0.012         51               0.000            0.070            0.251            0.950             0          0.000         0                                                pass
+2023   257          0.000         50               0.000            0.044            0.288            0.363             0          0.004         0                                                pass
+2024   259          0.000         52               0.000            0.060            0.502            0.750             0          0.000         0                                                pass
+```
+
+## First run (before R1, kept on record): Pre-registered D1 checks (Addendum B6), up to 2024-12-31 — RESULT: FAIL for six markets
 
 Thresholds were committed in `f101b25` before this check ran. Code: `tradealgo.s2.quality`.
 
