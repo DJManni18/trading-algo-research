@@ -32,6 +32,150 @@ Every number is [RAN] by code in this repo unless tagged otherwise.
 - The checks are rerun with the unchanged B6 thresholds. The first run (commit `f26521e`)
   stays on record below.
 
+## Addendum D runs (2026-12-24), after commit `1af7d38`
+
+Every earlier failure stays on record below (Addendum C runs and before).
+
+**D3 cleaning** (each file's own prices only):
+- Step 1 (10% bar rule) removed nothing.
+- Step 2 (15% day rule) removed whole days:
+  - SPXUSD: 18 days, 2020-03-12 to 04-06;
+  - ETXEUR: 44 days, 2011-08-09 to 08-30 and 2018-12-17 to the end of the file (2019-02-01);
+  - HKXHKD: 33 days, 2020-03-18/19/23, 2022-03-15, and 2024-09-27 to 11-11.
+- **The rule also removes genuine market moves**: the March 2020 crash, August 2011, and the
+  September–November 2024 Hang Seng rally all moved more than 15% from the previous 20-day median.
+  Only ETXEUR from 2018-12-17 is the contaminated stretch found earlier. On removed days the
+  independent price stays at the last kept value and those days are skipped as stale. This is
+  recorded, not changed.
+
+**Cross-check rerun (0.95, unchanged):**
+- **No failing market-year.**
+  - AUDJPY vs AUDUSD × USDJPY (D1): 0.994–0.999 every year 2011–24.
+  - EUSTX50 2018: 0.979, coverage now to 2018-12-14.
+  - US500: 0.966–0.995.
+  - HK50 2022–24 daily: 0.963–0.980.
+- No day differs by more than 5%.
+
+**D2, HK50 2011–2021: (a) FAILS, (b) passes. Stopped as instructed.**
+- **(a)** The share of days on which HistData's session high and low sit inside Fusion's range
+  (± 0.25 × ATR) is 0.83–0.94 in every year 2012–2020, and 0.992 in 2021. 2011 has no HistData
+  days in range. Threshold: 95% each year.
+- **(b)** The correlation of 20-day non-overlapping block returns is 0.992 over 130 blocks:
+  passes.
+- **Offset:** the median of HistData ÷ Fusion − 1 per year is −0.13% to +0.06%. There is no
+  material steady offset.
+- **Diagnostic** (information only):
+  - Of the outside days, 14–48% fit the previous or next Fusion bar alone, and 9 to 27 per year
+    fit the union of three bars. So some are timing and some are prices.
+  - The largest misses are in March 2020 (up to 2.7 × ATR beyond Fusion's range).
+  - From 2013, HistData HKXHKD also carries an evening session at 09–16 UTC. Those bars still
+    fall inside the same Fusion bar.
+
+**D4 EUSTX50 2019: the STOXX official data could not be obtained by normal means.**
+- STOXX's public file `h_3msx5e.txt` holds only the last 3 months. The full history files need a
+  STOXX login.
+- The ECB data portal carries Euro Stoxx 50 only as monthly and annual averages (series
+  FM.M/FM.A…DJES50I.HSTA). A daily query returned "No Series".
+- So, per D4: the 2019 failure stays on record, EUSTX50 stays in the test, and the seven low-tick
+  bars (2019-10-25, 10-28, 11-25 to 11-29) are disclosed next to its results.
+
+### Run output
+
+```
+### D3 cleaning (own prices only)
+SPXUSD: 4061024 M1 rows; removed 0 bars on 0 days, 18 whole days (21924 bars)
+   whole days removed: 2020-03-12, 2020-03-13, 2020-03-16, 2020-03-17, 2020-03-18, 2020-03-19, 2020-03-20, 2020-03-23, 2020-03-24, 2020-03-25, 2020-03-26, 2020-03-27, 2020-03-30, 2020-03-31, 2020-04-01, 2020-04-02, 2020-04-03, 2020-04-06
+ETXEUR: 1294279 M1 rows; removed 0 bars on 0 days, 44 whole days (31928 bars)
+   whole days removed: 2011-08-09, 2011-08-10, 2011-08-11, 2011-08-18, 2011-08-19, 2011-08-22, 2011-08-23, 2011-08-24, 2011-08-25, 2011-08-26, 2011-08-29, 2011-08-30, 2018-12-17, 2018-12-18, 2018-12-19, 2018-12-20, 2018-12-21, 2018-12-24, 2018-12-27, 2018-12-28, 2018-12-31, 2019-01-02, 2019-01-03, 2019-01-04, 2019-01-07, 2019-01-08, 2019-01-09, 2019-01-10, 2019-01-11, 2019-01-14, 2019-01-15, 2019-01-16, 2019-01-17, 2019-01-18, 2019-01-21, 2019-01-22, 2019-01-23, 2019-01-24, 2019-01-25, 2019-01-28, 2019-01-29, 2019-01-30, 2019-01-31, 2019-02-01
+HKXHKD: 2429602 M1 rows; removed 0 bars on 0 days, 33 whole days (27636 bars)
+   whole days removed: 2020-03-18, 2020-03-19, 2020-03-23, 2022-03-15, 2024-09-27, 2024-09-30, 2024-10-02, 2024-10-03, 2024-10-04, 2024-10-07, 2024-10-08, 2024-10-09, 2024-10-10, 2024-10-14, 2024-10-15, 2024-10-16, 2024-10-18, 2024-10-21, 2024-10-22, 2024-10-23, 2024-10-24, 2024-10-25, 2024-10-28, 2024-10-29, 2024-10-30, 2024-10-31, 2024-11-01, 2024-11-04, 2024-11-05, 2024-11-06, 2024-11-07, 2024-11-08, 2024-11-11
+
+### Cross-check rerun (daily, threshold 0.95)
+year      2011   2012   2013   2014   2015   2016   2017   2018   2019   2020   2021   2022   2023   2024
+market                                                                                                   
+AUDJPY   0.998  0.999  0.999  0.996  0.998  0.999  0.994  0.996  0.997  0.998  0.996  0.997  0.998  0.998
+EUSTX50    NaN  0.998  0.986  0.989  0.995  0.990  0.974  0.979    NaN    NaN    NaN    NaN    NaN    NaN
+HK50       NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN    NaN  0.966  0.963  0.980
+US500    0.977  0.980  0.991  0.995  0.991  0.992  0.987  0.995  0.990  0.977  0.989  0.992  0.966  0.983
+Failing: none
+Days |diff|>5%: {}
+
+### D2 HK50 2011-2021
+      days   share  (a) >=95%  offset median %
+y                                             
+2011     0     NaN      False            0.057
+2012   220  0.8318      False           -0.126
+2013   246  0.9146      False           -0.114
+2014   248  0.8911      False           -0.068
+2015   250  0.9160      False           -0.054
+2016   249  0.9357      False           -0.086
+2017   243  0.8807      False           -0.081
+2018   246  0.9146      False           -0.027
+2019   244  0.8934      False            0.002
+2020   246  0.8943      False           -0.021
+2021   247  0.9919       True            0.018
+(b) 20-day non-overlapping block return corr 2011-2021: 0.9924 over 130 blocks -> PASS
+days outside range per year: {2012: 37, 2013: 21, 2014: 27, 2015: 21, 2016: 16, 2017: 29, 2018: 21, 2019: 26, 2020: 26, 2021: 2}
+worst outside days (ATR units beyond Fusion range):
+       day    high     low  ind_high   ind_low  excess
+2020-03-12 24804.0 23988.4 24682.970 22856.920   2.691
+2020-03-16 23524.4 22745.9 23524.920 21572.220   2.637
+2020-03-09 25207.0 24922.9 25270.620 24358.370   1.377
+2020-03-13 24160.9 22105.9 24734.270 22103.720   1.341
+2019-08-05 26618.0 26054.0 26636.269 25527.569   1.250
+2020-03-24 22760.4 21979.9 23288.000 22340.620   1.081
+2019-06-18 27598.0 27188.0 28078.670 27186.169   1.072
+2014-02-04 21630.5 21369.5 22001.000 21338.000   1.071
+
+### D4 EUSTX50 2019: STOXX official data not obtainable by normal means (see DATA.md); no check run
+
+### HK50 diagnostic: outside days, does the HistData session fit the neighbouring Fusion bar?
+      prev  next  union3  outside
+y                                
+2012    13    10      27       37
+2013     6     6      17       21
+2014     5     6      16       27
+2015     7     5      14       21
+2016     3     4       9       16
+2017     8     4      16       29
+2018     7     7      16       21
+2019     5     0      23       26
+2020     3     3      18       26
+2021     1     1       2        2
+HistData HKXHKD M1 bars by UTC hour (2012-2020): {0: 11, 1: 97848, 2: 131396, 3: 131788, 4: 763, 5: 129450, 6: 130685, 7: 129564, 8: 48683, 9: 93168, 10: 106279, 11: 105106, 12: 106803, 13: 109478, 14: 111090, 15: 77808, 16: 45386, 17: 56, 18: 16, 19: 16, 20: 19, 21: 15, 22: 9, 23: 14}
+```
+
+## Gate review of the Study 2 data code (2026-12-24, gate-reviewer, approved by the user)
+
+**No critical findings.** Code checked and clean:
+- Sunday fold R1;
+- real close times (DST, inclusive boundary dates);
+- `known_at` / `check_point_in_time`;
+- financing nights;
+- holdout guard and counts-only `holdout_counts`;
+- the empty-session fix;
+- D3 cleaning (uses the file's own prices only);
+- the containment window and the non-overlapping blocks.
+
+The reviewer planted 31 errors in memory; the tests caught 24.
+
+**Fixed after the review (tests only; no code or result changed).** Each new test was checked
+against the reviewer's planted error and catches it:
+- The empty-session regression test didn't exercise the bug (the median stayed at 60). It now
+  cuts the independent data before mid-year, so the median is 0.
+- New tests: the independent move is scaled to Fusion's price (10× level); the ATR is taken at
+  the previous close (huge range on the candidate bar); holdout blockers alone refuse the holdout.
+- The run scripts are now in `studies/s2_daily/runs/` so they can be audited.
+
+**Open, minor:**
+- HistData M1 is stamped with each bar's opening time, so a lookup at `close_utc` can take the
+  bar that opens exactly at the close, up to one minute late. This affects checking only, and
+  the effect is negligible; it would change only the checking code.
+- Several cross-check tests are loose: the range window side, the ATR shift in containment, the
+  D3 reference using rejected days, and the server-day definition.
+- No Study 2 currency-conversion path exists yet. C5 for rates is tested only through the generic
+  `check_point_in_time` and must be wired through `real_close_utc` when the engine is built.
+
 ## Addendum C runs (2026-12-24), after commit `0804746`
 
 **Verification bug, found and fixed before use:**

@@ -55,6 +55,13 @@ def test_cost_blockers_alone_refuse_the_holdout() -> None:
         require_holdout_openable(cfg)
 
 
+def test_holdout_blockers_alone_refuse_the_holdout() -> None:
+    cfg = load_study("s2").model_copy(update={"cost_model_blockers": {}})
+    assert cfg.holdout_open_blockers
+    with pytest.raises(StudyBlockedError):
+        require_holdout_openable(cfg)
+
+
 def test_guards_pass_only_when_everything_is_resolved() -> None:
     cfg = load_study("s2").model_copy(update={"blind": False, "cost_model_blockers": {},
                                               "holdout_open_blockers": []})

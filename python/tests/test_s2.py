@@ -276,5 +276,79 @@ def test_low_tick_bar_not_verified_when_independent_source_has_no_data() -> None
     """Regression (2026-12-24): after the independent series ends, 0 >= 0.5 x 0 must not
     count as a full session, and a stale last price must not count as agreement."""
     d, ind = _series()
-    ind = ind[ind.index < d["close_utc"].iloc[100]]          # independent data ends early
+    # Data ends before mid-year, so the year's median M1 count is 0 and the last price is stale
+    # (the stale move alone is only 0.05 ATR from Fusion's, so only the guard can refuse it).
+    ind = ind[ind.index < d["close_utc"].iloc[50]]
     assert not bool(verify_low_tick(d, ind)["verified"].iloc[0])
+
+
+def test_low_tick_move_is_scaled_to_fusion_price() -> None:
+    """Independent source on a 10x price level: its move must be compared as a return scaled
+    to Fusion's price (unscaled it would be 1.0 vs 0.1 and fail)."""
+    d, ind = _series()
+    assert bool(verify_low_tick(d, ind * 10)["verified"].iloc[0])
+
+
+def test_low_tick_uses_atr_at_previous_close() -> None:
+    """A huge range on the candidate bar must not widen its own tolerance: with ATR at the
+    previous close (2.0) a 1.0 difference is 0.5 ATR, so not verified."""
+    d, ind = _series(indep_move=1.0)
+    d.loc[130, "high"] = d.loc[130, "close"] + 200
+    d.loc[130, "low"] = d.loc[130, "close"] - 200
+    assert not bool(verify_low_tick(d, ind)["verified"].iloc[0])
+
+
+# --- D2/D3: cross-check tools -------------------------------------------------------------------
+from tradealgo.s2.crosscheck import (  # noqa: E402
+    block_return_corr,
+    clean_index_m1,
+    range_containment,
+)
+
+
+def _m1(days=30, price=100.0):
+    idx = pd.date_range("2018-01-02 14:00", periods=days * 24 * 60, freq="1min", tz="UTC")
+    p = np.full(len(idx), price)
+    return pd.DataFrame({"open": p, "high": p + 0.1, "low": p - 0.1, "close": p}, index=idx)
+
+
+def test_clean_removes_spike_bars_and_shifted_days_only() -> None:
+    m = _m1()
+    m.iloc[100, :] = 300.0                                  # single bad print (>10%)
+    day = m.index[m.index.normalize() == m.index[0].normalize() + pd.Timedelta(days=20)]
+    m.loc[day, :] = m.loc[day, :] * 3                       # a whole day on another level
+    clean, log = clean_index_m1(m)
+    assert (clean["high"] < 150).all()
+    assert set(log["what"]) == {"bar", "day"}
+    assert len(m) - len(clean) == log["n"].sum()
+
+
+def test_clean_keeps_a_normal_file_intact() -> None:
+    m = _m1()
+    m["close"] = m["close"] * np.linspace(1.0, 1.3, len(m))          # steady 30% trend
+    m["open"] = m["close"]
+    m["high"] = m["close"] + 0.1
+    m["low"] = m["close"] - 0.1
+    clean, log = clean_index_m1(m)
+    assert log.empty and len(clean) == len(m)
+
+
+def test_range_containment_inside_and_outside() -> None:
+    days = pd.bdate_range("2018-01-01", periods=120)
+    fu = pd.DataFrame({"day": days.date, "open": 100.0, "high": 101.0, "low": 99.0,
+                       "close": 100.0,
+                       "close_utc": (days + pd.Timedelta(hours=22)).tz_localize("UTC")})
+    t = fu["close_utc"].iloc[110] - pd.Timedelta(hours=10)
+    m1 = pd.DataFrame({"high": [100.5, 101.9], "low": [99.5, 99.5]},
+                      index=pd.DatetimeIndex([t, t + pd.Timedelta(days=1)]))
+    out = range_containment(fu, m1)                          # ATR = 2 -> tolerance 0.5
+    assert bool(out.loc[110, "inside"]) is True
+    assert bool(out.loc[111, "inside"]) is False             # 101.9 > 101 + 0.5
+    assert pd.isna(out.loc[50, "inside"])                    # no independent bars: excluded
+
+
+def test_block_return_corr_non_overlapping() -> None:
+    rng = np.random.default_rng(0)
+    f = pd.Series(np.exp(np.cumsum(rng.normal(0, 0.01, 401))))
+    c, n = block_return_corr(f, f * 1.02)                    # constant offset: corr 1
+    assert c == pytest.approx(1.0) and n == 20
