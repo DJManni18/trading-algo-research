@@ -425,3 +425,6 @@ research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or ab
     1,344 (to 2018-03-09), XTIUSD 77 (to 2013-04-19), XNGUSD 350 (to 2014-05-09).
   - J3(c) after K: 30 of 30 datasets match (`verify/RESULTS.md`). 499 tests pass.
   - J4 2020-04-07 is held (K4); DATA.md E4 is corrected.
+- **J3(d) PASS / J3(e) freeze:** 38 of 40 non-equivalent planted errors caught (95%). Code
+  frozen; the hash is in `verify/FREEZE.md` (tag `s2-code-freeze`). Any change in scope means
+  rerunning J3(c).
