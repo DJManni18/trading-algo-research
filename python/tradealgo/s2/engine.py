@@ -93,6 +93,9 @@ class RunResult:
     decisions: pd.DataFrame                   # safe columns only (no AUD amounts)
     sealed: Sealed
     trade_dates: pd.DataFrame = field(repr=False, default_factory=pd.DataFrame)  # G4 only
+    # H5: per research-mode entry, the account at which 0.5% risk reaches the minimum lot
+    # (minimum lot x stop x contract size x AUD rate / risk). Volatility only, no P&L.
+    min_lot_accounts: pd.DataFrame = field(repr=False, default_factory=pd.DataFrame)
 
 
 def indicators(b: pd.DataFrame, p: Params) -> pd.DataFrame:
@@ -271,8 +274,10 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
     td = tr[["market", "direction", "entry_day", "exit_day"]].copy() if len(tr) else pd.DataFrame(
         columns=["market", "direction", "entry_day", "exit_day"])
     payload = {"trades": tr, "equity": equity, "costs_label": costs.label}
+    mla = pd.DataFrame([(x[0], x[2], x[3]) for x in risk_ratio if mode == "research"],
+                       columns=["market", "day", "account_needed_aud"])
     return RunResult(counts=counts, decisions=dec, sealed=Sealed(payload, synthetic, costs),
-                     trade_dates=td)
+                     trade_dates=td, min_lot_accounts=mla)
 
 
 def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_equity, mtm_eq,

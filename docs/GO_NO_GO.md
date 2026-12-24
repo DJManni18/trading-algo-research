@@ -209,3 +209,23 @@ strategy interface. A new hypothesis plugs in by subclassing it.
 - Restart the spread logger if gold cost data are wanted.
 - Confirm the gold commission with Fusion.
 - Recheck HistData in January 2027.
+
+---
+
+## Study 2 (daily diversified trend): verdict pending (blind)
+
+Study 2's verdict will be written here after unblinding. Recorded in advance (Addendum H5,
+2026-12-24, counts only, before any Study 2 performance figure):
+
+- **The official verdict is in research mode** (pre-registration §4b: "Measured in research
+  mode (exactly 0.5% risk per trade at the initial stop, fractional sizing)"). Realistic mode is
+  reported (D5).
+- **A Study 2 GO applies only at or above the minimum account size of A$50,000.**
+  - This is the smallest tested size (A$5k, 10k, 20k, 30k, 50k, 75k, 100k) at which no market
+    has more than 25% of its research-mode trades below the 0.01-lot minimum at 0.5% risk. That
+    holds in 2013–16, 2017–20 and 2021–24, and at end-2024 ATRs and prices.
+  - A$30,000 passes every period, but at end-2024 levels gold and silver would skip every
+    trade.
+  - Run `20261224T071909-b22f0c`; table in `studies/s2_daily/BUILD.md`.
+- Below A$50,000, the tested strategy can't be traded as the diversified portfolio the verdict
+  describes.

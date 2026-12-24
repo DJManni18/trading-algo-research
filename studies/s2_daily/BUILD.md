@@ -126,3 +126,87 @@ counts were produced (G2). Code is in `python/tradealgo/s2/`; tests are in
 
   **Root test gap:** the synthetic bars open at the previous close, and `criteria()` has no
   direct threshold tests.
+
+## Addendum H work (2026-12-24)
+
+### H1: gate-review fixes (commit `206087f`)
+| Finding | Fix |
+|---|---|
+| Opens timed 1 µs after the previous close (lookahead) | Each open is an event at the market's real session open (`timing.session_open_utc`: B2 hour, later of two, NY time on the day before; never before the previous close). Closes come before opens at the same instant. |
+| End-of-test closes without costs | Full exit spread and slippage at the last close. |
+| NaN risk silently disables caps | Raises `ValueError`. |
+| `RISK_LIMIT` vs §3 | `CLUSTER_CAP` (new shared reason code). |
+| Tripwires, holdout drawdown test missing | `validation.tripwires`, `validation.holdout_verdict`. |
+| Breadth in A$, years by exit date | Mean net R per sector and market; best year from daily mark-to-market P&L. |
+| ATR start (open detail) | Kept: Wilder from the first true range. **Chosen on counts only.** |
+| 1-minute lookup (data gate) | An M1 bar counts only once closed (stamp + 1 min), in `close_at` and `range_containment`. |
+| Roll financing notional | Uses the real price, not the adjusted one. |
+
+**Counts after H1** (run `20261224T071155-39ac49`, research; `…071159-b0b34d`, realistic):
+- **Trades:** 395 in research mode and 167 in realistic mode at A$5k, exactly as before.
+- **Trade list:** identical to the pre-H1 list (395 of 395 by market, direction, entry and exit
+  date).
+- **Why nothing changed:** the new open timing only moves cap release within the evening
+  window (weekends, holidays, old 00:00 UTC closes). No cap decision fell inside it. The 3
+  end-of-test trades keep their dates; only their exit price now includes costs.
+- **Exits and skips:** 392 TRAIL_STOP and 3 END_OF_TEST exits; 304 `CLUSTER_CAP` skips.
+
+### H2: criterion 7 benchmark: two stops
+1. **The direction rule conflicts with the frozen text.**
+   - The frozen text says "random 50/50"; the ruling says "the direction the EMA filter
+     allows".
+   - The code takes `direction` as a required argument ("random" or "filter") with no default.
+2. **Validity: over 10% of runs are replaced, under both readings.**
+   - 40-run trials: 0 valid, 40 replaced, for each reading (runs `20261224T071937-cb8129` and
+     `…071951-64b139`).
+   - In 5-seed diagnostics, runs fall short of the strategy's 395 entries by 46–72 trades
+     (12–18%). Every market is short by 0–11, including metals and energy, where no cap ever
+     binds.
+   - **The cause is structural, not a bug.** Draws are uniform over all eligible days, but
+     random entries spend much of the time in a position. Missed draws are pushed later, pile
+     up near the end, and some die inside the final position. The tests confirm that every
+     draw is either traded or counted as dropped.
+   - Per H2 this stops for the user. No benchmark run exists.
+
+### H3: tests
+- The synthetic bars have ±0.2 gaps between close and open.
+- **Exact tests:** fill prices for all four sides, financing for long and short, commission,
+  the FX rate at fills (the previous close), and the weekend session-open cap test.
+- **Every criterion is tested just above and just below its threshold:** 14 cases for
+  criteria 1–8, plus criterion 7 against the median, E1, `go_decision` with the roll
+  variants, the tripwires and the holdout verdict.
+- **Plants:** `studies/s2_daily/runs/plants_h3.py` re-plants the first review's 22 errors and 5
+  reverting H1 fixes, each on a throwaway copy. **27 of 27 caught.**
+
+### H4: rolls (commit `f89ce82`)
+- **`s2/rolls.py`:**
+  - Estimates Fusion's daily weight between contracts at Fusion's close and removes Δw × gap.
+  - Back-adjusts additively (signals, ATR, stops, P&L); financing notional uses the real price.
+  - Gives the first-day and last-day window variants for the CHANGE THRESHOLD condition.
+  - `validation.go_decision` needs GO under both variants.
+  - Tested on synthetic contracts: jump at expiry, gradual blend, noise, small gap, variants,
+    and an engine trade held through a +5 contango roll.
+- **`s2/databento_rolls.py`:**
+  - Quotes the cost first and refuses above US$40, with nothing downloaded.
+  - The request end is exclusive at 2025-01-01, so nothing from 2025 can be requested.
+  - Reads the key from `.env`, never printed. Prices are taken at Fusion's close (the last
+    hourly bar ending at or before it). Contract expiry comes from the front-month mapping.
+  - Tested with a fake client. **`DATABENTO_API_KEY` is not in `.env`, so no request has been
+    made.**
+- **New cost blocker 11:** whether Fusion's financing already includes roll cost.
+- **New holdout blocker:** roll data for 2025-01 to 2026-11.
+
+### H5: account size (run `20261224T071909-b22f0c`, counts only)
+Share of each market's research-mode trades whose 0.5% risk is below the 0.01-lot minimum:
+
+| Account | 2013–16, worst market | 2017–20, worst market | 2021–24, worst market | End-2024 skips | Passes |
+|---|---|---|---|---|---|
+| A$5k | 100% (metals, energy) | 100% | 100% | AUDJPY, metals, energy, USDJPY | no |
+| A$10k | 100% (XAU, XAG) | 93% (XTI) | 100% (XAU, XAG, XTI) | metals, energy | no |
+| A$20k | 18% (XAG) | 9% (XAU) | 100% (XAG) | XAU, XAG | no |
+| A$30k | 0% | 6% (XAG) | 25% (XTI) | XAU, XAG | no |
+| **A$50k** | 0% | 0% | 0% | none | **yes** |
+| A$75k, 100k | 0% | 0% | 0% | none | yes |
+
+**Minimum account: A$50,000.** The four indices never skip at any size. The verdict is in
+research mode (§4b). `docs/GO_NO_GO.md` records that a GO applies only at or above A$50,000.
