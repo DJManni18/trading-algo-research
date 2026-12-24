@@ -1273,6 +1273,100 @@ Recorded and committed before anything in it was measured. There is still no Stu
   tests prove it.
 - The holdout stays closed.
 
+## Addendum H (2026-12-24): rulings after the blind-build gate review
+
+Recorded on the user's instruction **before any code change**. No Study 2 performance figure
+exists or may be produced under this addendum.
+
+**H1. Gate-review fixes** (`studies/s2_daily/BUILD.md`; frozen text followed where clear):
+- **Open time.** Each bar's open is placed at its market's real session open. This is the
+  `open_hour_ny` hour from B2 (`config/studies/s2/markets.yaml`), New York time, on the calendar
+  day before the bar's trading date. Where two hours are listed, the later one is used. The open
+  is never earlier than the previous close.
+  - An exit frees cap room, and its fill enters equity, only for orders at or after that time.
+  - At the same instant, closes are processed before opens.
+  - Disclosure: B2 hours are hour buckets. The open is placed at the start of the bucket, which
+    is up to 59 minutes before the real first trade. No study market closes inside those
+    buckets.
+- **End of test.** Positions still open close at their last close in the test (2024-12-31 or
+  the market's last bar before it), with full exit spread and slippage, as at an open.
+- **NaN risk** (for example placeholder costs with mark-to-market sizing) raises an error.
+  Caps never silently stop binding.
+- **ATR start: the engine's version is kept.** Wilder smoothing starts from the first true
+  range. Recorded: **this choice was made on counts only** (the G4 trade-date comparison). No
+  performance figure was seen.
+- **Reason code.** Cap skips use `CLUSTER_CAP` (§3), not `RISK_LIMIT`.
+- **Tripwires (§4b) are implemented:** Sharpe > 1.5, win rate > 55%, log-equity R² > 0.95. Any
+  one trips the bug hunt before a verdict.
+- **The holdout drawdown test is implemented:** holdout max drawdown ≤ the OOS MC p95 drawdown,
+  together with the bootstrap return rule and the 40-trade minimum (§4b).
+- **Breadth (criterion 4)** reads "net expectancy" as mean net R per trade, the unit criterion 7
+  uses. The best calendar year is taken from the daily mark-to-market P&L, not from trade exit
+  dates.
+- **1-minute lookup** (DATA.md gate review): an M1 bar stamped at its opening minute is used
+  only once it has closed (stamp + 1 minute ≤ lookup time).
+
+**H2. Criterion 7: the frozen text and the ruling, side by side.**
+
+Frozen text (§4b): *"Expectancy (R per trade) above the 95th percentile of 1,000 random-entry
+runs: same markets, same number of entries per market, same trend filter state, same
+trailing-stop exit, sizing and costs. Direction is random 50/50."*
+
+| Ruling (where the text is silent) | Frozen text | Status |
+|---|---|---|
+| Entries fall only on days the market is flat, past warm-up, and with the EMA filter allowing a direction | "same trend filter state" | Consistent: adopted |
+| Exits, sizing, caps, fills and costs as the strategy | "same trailing-stop exit, sizing and costs" | Consistent: adopted |
+| Match the strategy's entry count per market, redrawing blocked entries. A run is valid if every market is within 2 trades and the total within 5%. Invalid runs are replaced by a new seed and counted; over 10% replaced = stop and report | "same number of entries per market" | Consistent: adopted |
+| **Trade in the direction the EMA filter allows** | **"Direction is random 50/50"** | **CONFLICT: stopped.** The code takes the direction rule as a required argument with no default. No benchmark is final until the user rules. |
+
+**H3. Tests.**
+- All 22 errors planted in the first gate review must be caught.
+- Synthetic bars must have gaps between close and open.
+- Every criterion is tested just above and just below its threshold.
+- Then gate-reviewer plants at least 20 new errors, undisclosed, in fills, financing, FX timing,
+  criteria, caps and rolls. At least 18 must be caught. Any miss is fixed and disclosed.
+
+**H4. Contract rolls (XTIUSD, XNGUSD).**
+- **Principle (stands):** a position earns the return of the contract held. The gap between
+  contracts is never P&L.
+- **Data:**
+  - Databento, NYMEX CL and NG, hourly bars, the nearest three contracts by expiry, 2010-06 to
+    2024-12-31 only. Nothing from 2025 on is requested.
+  - Key in `.env` as `DATABENTO_API_KEY`. The cost is checked first, and the work stops if it
+    exceeds US$40. No subscription is ever started.
+  - The data are gitignored.
+- **Method:**
+  - Each day, at Fusion's own close time, estimate Fusion's weight w between the two contracts
+    it is rolling between: w = (Fusion − A) / (B − A), clipped to [0, 1]. When |B − A| is too
+    small to measure, w is held at its previous value.
+  - The amount removed each day is Δw × (B − A).
+  - Signals, ATR and stops use the additively adjusted series (offsets applied to the whole
+    bar). P&L is the adjusted price change, so it excludes the gap. Financing notional uses the
+    real price.
+  - A roll window runs from the first day w leaves 0 until the pair is complete (w reaches 1, or
+    A expires). Its whole gap is the sum removed over the window.
+  - Checked against EIA (G1). If the method is still unclear, the estimated weights are used
+    anyway and this is disclosed.
+- **CHANGE THRESHOLD (user, verbatim):** "GO uses one roll treatment -> GO must also hold with
+  each roll's whole gap placed on the first day, and on the last day, of its roll window, reason:
+  Fusion's roll method is not confirmed".
+- **Financing may already include roll cost** at Fusion. It is not counted twice. This is listed
+  as a cost blocker until Fusion answers.
+- **Until the key exists**, the roll code is built and tested on synthetic data only.
+- **The holdout will need the same roll data** (2025-01 to 2026-11). That is a blocker for
+  opening the holdout, not for unblinding.
+
+**H5. Account size (counts only; no rule or risk setting changes).**
+- **The official verdict is in research mode.** §4b reads: "Measured in research mode (exactly
+  0.5% risk per trade at the initial stop, fractional sizing)". Realistic mode is reported (D5).
+- **Accounts tested:** A$5k, 10k, 20k, 30k, 50k, 75k and 100k.
+  - For 2013–16, 2017–20 and 2021–24, and with ATRs and prices at the end of 2024.
+  - Measure: the share of each market's research-mode trades whose 0.5% risk at that account
+    is below the minimum lot.
+  - **Minimum account** = the smallest tested size at which no market exceeds 25% in any of
+    these four checks.
+- A GO applies only at or above that minimum account size (recorded in `docs/GO_NO_GO.md`).
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1295,3 +1389,6 @@ Recorded and committed before anything in it was measured. There is still no Stu
   corrected, roll rule to be proposed, gate condition. Recorded before these runs.
 - 2026-12-24: Addendum G: blind build rules; contract-roll measurement and actions; counts-only
   feasibility; independent rules check; placeholder costs. Recorded before measuring.
+- 2026-12-24: Addendum H: gate-review fixes, criterion 7 (direction conflict stopped), tests,
+  roll method and data (CHANGE THRESHOLD: GO must also hold with roll gaps on the first and last
+  window day), account-size counts. Recorded before any code change.
