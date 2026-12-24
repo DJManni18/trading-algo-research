@@ -23,6 +23,15 @@ symbols:
   USDJPY: USDJPY.r
   AUDJPY: AUDJPY.r
 
+# Real close time of each D1 bar (pre-registration Addendum C5). Bars dated up to and including
+# these dates close at 00:00 UTC the next day (old server day); later bars at 17:00 New York.
+# Date = the Friday of the week of the last Sunday bar (the later close is the safer assumption).
+old_close_utc_until:
+  US500: 2018-03-09
+  HK50: 2018-03-09
+  XTIUSD: 2013-04-19
+  XNGUSD: 2014-05-09
+
 # Fusion cost items (studies/s2_daily/COSTS.md). PENDING FUSION, [UNVERIFIED]. While any item is
 # listed: the Study 2 cost model cannot be frozen, nothing can be unblinded, and the holdout
 # cannot be opened. Remove an item only when it is resolved — by Fusion's dated reply, or by a

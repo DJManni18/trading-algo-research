@@ -13,6 +13,7 @@ Rules enforced here (Study 2 pre-registration, Addendum A, 2026-12-23):
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ class StudyConfig(_Strict):
     study: str
     blind: bool = True
     symbols: dict[str, str] = Field(default_factory=dict)
+    old_close_utc_until: dict[str, date] = Field(default_factory=dict)
     cost_model_blockers: dict[int, str] = Field(default_factory=dict)
     holdout_open_blockers: list[str] = Field(default_factory=list)
 

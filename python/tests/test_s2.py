@@ -169,3 +169,104 @@ def test_loader_folds_but_raw_store_is_untouched(tmp_path) -> None:
     raw = s2data.load_d1("F", load_study("s2"), src_dir=tmp_path, fold=False)
     assert len(folded) == 2 and len(raw) == 3
     assert len(pd.read_parquet(tmp_path / "F.parquet")) == 3
+
+
+# --- C5: real close times, no cross-market or conversion lookahead ----------------------------
+from tradealgo.s2.timing import (  # noqa: E402
+    LookaheadError,
+    check_point_in_time,
+    known_at,
+    real_close_utc,
+)
+
+
+def test_real_close_old_and_new_convention() -> None:
+    cfg = load_study("s2")
+    days = pd.Series(pd.to_datetime(["2018-03-09", "2018-03-12"]))
+    c = real_close_utc("US500", days, cfg)
+    assert c.iloc[0] == pd.Timestamp("2018-03-10 00:00", tz="UTC")      # old: 00:00 UTC
+    assert c.iloc[1] == pd.Timestamp("2018-03-12 21:00", tz="UTC")      # 17:00 NY (EDT)
+    g = real_close_utc("XAUUSD", days, cfg)
+    assert g.iloc[0] == pd.Timestamp("2018-03-09 22:00", tz="UTC")      # 17:00 NY (EST)
+
+
+def _frame(name, days, cfg):
+    d = pd.Series(pd.to_datetime(days))
+    return pd.DataFrame({"day": d, "close": range(len(d)),
+                         "close_utc": real_close_utc(name, d, cfg)})
+
+
+def test_decision_never_sees_a_later_closing_bar() -> None:
+    cfg = load_study("s2")
+    days = ["2015-06-01", "2015-06-02", "2015-06-03"]
+    frames = {"US500": _frame("US500", days, cfg),       # old bars: close 00:00 UTC next day
+              "XAUUSD": _frame("XAUUSD", days, cfg),
+              "AUDUSD": _frame("AUDUSD", days, cfg)}     # conversion rate
+    t = frames["XAUUSD"]["close_utc"].iloc[1]             # gold's decision, 2015-06-02 17:00 NY
+    seen = known_at(frames, t)
+    assert seen["XAUUSD"]["day"] == pd.Timestamp("2015-06-02")
+    assert seen["AUDUSD"]["day"] == pd.Timestamp("2015-06-02")
+    assert seen["US500"]["day"] == pd.Timestamp("2015-06-01")   # 06-02 bar closes 3-4 h later
+    check_point_in_time({k: v["close_utc"] for k, v in seen.items()}, t)
+
+
+def test_check_fails_if_another_markets_later_bar_is_used() -> None:
+    cfg = load_study("s2")
+    days = ["2015-06-01", "2015-06-02"]
+    us = _frame("US500", days, cfg)
+    t = _frame("XAUUSD", days, cfg)["close_utc"].iloc[1]
+    with pytest.raises(LookaheadError):
+        check_point_in_time({"US500": us["close_utc"].iloc[1]}, t)
+
+
+def test_check_fails_if_a_later_conversion_rate_is_used() -> None:
+    cfg = load_study("s2")
+    t = real_close_utc("US500", pd.Series(pd.to_datetime(["2015-06-01"])), cfg).iloc[0]
+    later_rate = pd.Timestamp("2015-06-01 21:00", tz="UTC") + pd.Timedelta(days=1)
+    with pytest.raises(LookaheadError):
+        check_point_in_time({"AUDUSD": later_rate}, t)
+
+
+# --- C2: low-tick verification (P1(b)) ---------------------------------------------------------
+from tradealgo.s2.quality import verify_low_tick, yearly_checks  # noqa: E402
+
+
+def _series(n_days=140, low_tick_at=130, indep_move=0.0, indep_gap=False):
+    days = pd.bdate_range("2015-01-01", periods=n_days)
+    close = 100 + np.arange(n_days) * 0.1
+    d = pd.DataFrame({"day": days.date, "open": close - 0.05, "high": close + 1.0,
+                      "low": close - 1.0, "close": close, "tick_volume": 1000})
+    d.loc[low_tick_at, "tick_volume"] = 10
+    d["close_utc"] = (days + pd.Timedelta(hours=21)).tz_localize("UTC")
+    idx, vals = [], []
+    for i, t in enumerate(d["close_utc"]):
+        m = 5 if indep_gap and i == low_tick_at else 60
+        stamps = pd.date_range(t - pd.Timedelta(minutes=m - 1), t, freq="1min")
+        c = close[i] + (indep_move if i == low_tick_at else 0.0)
+        idx += list(stamps)
+        vals += [c] * len(stamps)
+    return d, pd.Series(vals, index=pd.DatetimeIndex(idx))
+
+
+def test_low_tick_bar_verified_when_independent_agrees() -> None:
+    d, ind = _series()
+    v = verify_low_tick(d, ind)
+    assert len(v) == 1 and bool(v["verified"].iloc[0])
+    t = yearly_checks(d.drop(columns="close_utc"), frozenset(v.loc[v.verified, "day"]))
+    assert t["partial_share"].sum() == 0
+
+
+def test_low_tick_bar_not_verified_if_move_differs() -> None:
+    d, ind = _series(indep_move=1.5)            # ATR = 2.0 -> 0.75 ATR apart
+    assert not bool(verify_low_tick(d, ind)["verified"].iloc[0])
+
+
+def test_low_tick_bar_not_verified_without_full_session() -> None:
+    d, ind = _series(indep_gap=True)
+    assert not bool(verify_low_tick(d, ind)["verified"].iloc[0])
+
+
+def test_flat_bar_never_verified() -> None:
+    d, ind = _series()
+    d.loc[130, ["high", "low"]] = d.loc[130, "close"]
+    assert verify_low_tick(d, ind).empty            # not a candidate: high == low stays partial

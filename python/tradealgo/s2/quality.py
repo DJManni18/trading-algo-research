@@ -15,8 +15,38 @@ FAIL_PARTIAL, FLAG_PARTIAL = 0.02, 0.005
 BARS_MIN, BARS_MAX = 235, 266
 
 
-def yearly_checks(d: pd.DataFrame) -> pd.DataFrame:
-    """One row per year: the B6 measures plus FAIL/FLAG text."""
+def verify_low_tick(d: pd.DataFrame, indep: pd.Series, full_share: float = 0.5,
+                    max_atr: float = 0.25) -> pd.DataFrame:
+    """Addendum C2 (P1(b)): a bar that is partial only by low tick volume (high != low) is
+    verified if the independent source shows a full session that day and a close-to-close
+    move within ``max_atr`` x ATR(100) of the market's.
+
+    ``d`` needs day, high, low, close, tick_volume and ``close_utc`` (real close, C5).
+    ``indep`` is the independent M1 close series (UTC index). Full session = independent M1
+    bars between the previous and this bar's real close >= ``full_share`` x that year's median.
+    Returns one row per candidate bar with ``verified`` True/False and the evidence."""
+    d = d.sort_values("day").reset_index(drop=True).copy()
+    d["year"] = pd.to_datetime(d["day"]).dt.year
+    d["atr_prev"] = atr(d["high"], d["low"], d["close"], 100).shift(1)
+    med_vol = d.groupby("year")["tick_volume"].transform("median")
+    cand = (d["tick_volume"] < 0.1 * med_vol) & (d["high"] != d["low"])
+    ts = indep.index
+    pos = ts.searchsorted(d["close_utc"], side="right") - 1
+    d["indep_close"] = [indep.iloc[i] if i >= 0 else float("nan") for i in pos]
+    d["indep_n"] = pd.Series(pos).diff().to_numpy()          # M1 bars since previous close
+    d["indep_n_med"] = d.groupby("year")["indep_n"].transform("median")
+    move_f = d["close"] - d["close"].shift(1)
+    move_i = (d["indep_close"] / d["indep_close"].shift(1) - 1) * d["close"].shift(1)
+    d["diff_atr"] = (move_f - move_i).abs() / d["atr_prev"]
+    d["full_session"] = d["indep_n"] >= full_share * d["indep_n_med"]
+    d["verified"] = d["full_session"] & (d["diff_atr"] <= max_atr)
+    return d.loc[cand, ["day", "tick_volume", "indep_n", "indep_n_med", "full_session",
+                        "diff_atr", "verified"]]
+
+
+def yearly_checks(d: pd.DataFrame, verified_days: frozenset = frozenset()) -> pd.DataFrame:
+    """One row per year: the B6 measures plus FAIL/FLAG text. ``verified_days`` are low-tick
+    bars verified under Addendum C2; they don't count as partial."""
     d = d.sort_values("day").reset_index(drop=True).copy()
     day = pd.to_datetime(d["day"])
     d["year"] = day.dt.year
@@ -28,7 +58,8 @@ def yearly_checks(d: pd.DataFrame) -> pd.DataFrame:
     wk = (d["wd"] == 0) & (gap_days >= 2) & d["atr_prev"].notna()
     d["wk_gap"] = ((d["open"] - prev_close).abs() / d["atr_prev"]).where(wk)
     med_vol = d.groupby("year")["tick_volume"].transform("median")
-    d["partial"] = (d["high"] == d["low"]) | (d["tick_volume"] < 0.1 * med_vol)
+    d["partial"] = ((d["high"] == d["low"]) | (d["tick_volume"] < 0.1 * med_vol)) & ~(
+        d["day"].isin(verified_days) & (d["high"] != d["low"]))
     d["bad_ohlc"] = ((d["low"] > d[["open", "close"]].min(axis=1))
                      | (d["high"] < d[["open", "close"]].max(axis=1))
                      | (d[["open", "high", "low", "close"]] <= 0).any(axis=1))

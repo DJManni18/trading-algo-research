@@ -918,6 +918,96 @@ post-result version is information only.
 | ASIC retail CFD leverage | [FETCHED https://legislation.gov.au/F2020L01338/asmade/2020-10-23/es/original/pdf, 2026-12-24], Explanatory Statement to Instrument 2020/986: major currency pair 30:1 (pairs of AUD, GBP, CAD, EUR, JPY, CHF, USD, **so USDJPY and AUDJPY are 30:1**); major stock index, minor pair or gold 20:1; **minor stock index** or commodity other than gold 10:1. The major indices listed include EURO STOXX 50, Nikkei Stock Average and S&P 500; **Hang Seng is not listed, so HK50 is 10:1.** **Correction:** §2a's "indices 20:1" was wrong for HK50. Whether the order is in force in December 2026 is [UNVERIFIED]: the asic.gov.au pages returned 403. |
 | Fusion WTI real H1 | Starts 2021-05-05 [RAN], not "~2020-07" as Study 1's `docs/DATA_FINDINGS.md` §4 says. Study 1's docs stay frozen. |
 
+---
+
+## Addendum C (2026-12-24): data decisions after the first D1 checks
+
+Recorded and committed before the rerun, the cross-check and the correlation check. There is
+still no Study 2 result, backtest or strategy signal. Two frozen values were changed with the
+`CHANGE THRESHOLD` phrase (C2, C3). Nothing else changes a criterion, threshold or cap.
+
+**C1. Holiday bars (P1(a) not approved).**
+- The 22 low-activity bars on published holidays (listed in `DATA.md`) stay in the data as they
+  are, and are disclosed.
+- They aren't needed for any market to pass.
+
+**C2. Partial-bar check (user, verbatim):**
+> CHANGE THRESHOLD: partial bar = high equals low, or tick volume below 10% of the year's
+> median -> same, except that a low-tick bar with high not equal to low counts as verified if an
+> independent source shows a full session that day and a return within 0.25 x ATR(100), reason:
+> the strategy doesn't use tick volume, and the check is meant to catch missing prices
+
+Implementation (`tradealgo.s2.quality.verify_low_tick`, tested):
+- **"Full session":** the independent source has at least 50% of that year's median number of
+  M1 bars between the previous and the current real close (C5).
+- **"Return within 0.25 × ATR(100)":** |Fusion close change − independent close change, scaled
+  to Fusion's price| ≤ 0.25 × ATR(100) at the previous close.
+- Independent closes are taken at the Fusion bar's real close time. For XTIUSD in January
+  2012, that means HistData WTI at 00:00 UTC, not EIA settlements.
+- Bars that don't verify stay partial. If a market still fails, stop.
+- HistData ETXEUR ends 2019-02-01, so EUSTX50's 2019 low-tick bars have no independent source.
+
+**C3. JPN225 start (user, verbatim):**
+> CHANGE THRESHOLD: JPN225 test start = 2013 -> first trading day after a 150-bar warm-up on
+> data from 2015-01-01, reason: 2011-2014 source data is missing most of each day and can't be
+> repaired
+
+- The minimum of 20 trades per market still applies to JPN225.
+- Its shorter period is disclosed next to its results.
+- JPN225's data checks cover 2015–2024.
+
+**C4. Bad prints (P3, approved as detection and listing only):**
+- A bar is a suspected bad print if its high, its low or its close-to-close move lies more than
+  8 × ATR(100) from the previous close, **and** the independent source doesn't show a move in
+  the same direction at least half as large that day.
+- Suspected bars are listed for the user. No automatic repair.
+
+**C5. Real close times (approved).**
+- Each bar is processed at its real close: 17:00 New York. The exception is bars dated up to
+  `old_close_utc_until` in `config/studies/s2/study.yaml`: US500 and HK50 to 2018-03-09, XTIUSD
+  to 2013-04-19, XNGUSD to 2014-05-09. Those close at **00:00 UTC** the next day.
+- Each date is the Friday of the week of the market's last Sunday bar, because the later close
+  is the safer assumption.
+- **No market's decision may use another market's bar, or a conversion rate, from after that
+  time.** `tradealgo.s2.timing` implements this, with tests that fail if a later bar or rate is
+  used.
+- The cross-check (B6) takes independent closes at each Fusion bar's real close time. After the
+  switch dates that is 17:00 NY, as B6 stated.
+
+**C6. Disclosures:**
+- EUSTX50's cross-check covers **2010-11 to 2019-01 only**, because HistData withholds ETXEUR
+  from 2020 and its 2019 file ends 2019-02-01.
+- XNGUSD has no independent source yet.
+
+**C7. AUDJPY.**
+- Before the full cross-check, the 0.84–0.86 correlation with HistData AUDJPY is investigated
+  against a second series: Study 1's cleaned AUDUSD × USDJPY (D1, loaded through Study 1's
+  holdout guard, up to 2024-12-31).
+- Per year: correlation of Fusion and of HistData against that series, lead/lag (timing), and
+  level differences (prices).
+- The 0.95 threshold is unchanged.
+
+**C8. Correction:** the XTIUSD "0.476" (§3 depth table; the A1 register's "largest moves") is an
+absolute daily **log return**, close-to-close (20.931 → 13.009 on 2020-04-21). It is not a
+price. The low that day was 7.393.
+
+**C9. Correlation check** (B5; up to 2024-12-31; can't change the universe or caps):
+- Daily log returns on common dates, 2013–2024. JPN225 enters from its C3 start.
+- Reported:
+  - the Pearson correlation matrix;
+  - mean correlation within and between the risk clusters;
+  - the effective number of independent bets, (Σλ)² ⁄ Σλ², from the eigenvalues λ of the
+    correlation matrix.
+
+**C10. Other:**
+- `holidays==0.111` is a pinned development dependency, used for reporting only.
+- The EIA files (contracts 1–2, Henry Hub contract 1) weren't on this machine on 2026-12-24.
+  So these are **open**:
+  - the WTI April-2020 comparison;
+  - the XNGUSD cross-check;
+  - independent confirmation for bad prints in energy.
+- The EIA files end on 2024-04-05, so they won't cover the last ~9 months of the test period.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -928,3 +1018,6 @@ post-result version is information only.
   any check ran; Clenow sources, ASIC caps and required DSR Sharpe recorded.
 - 2026-12-24: data-repair rule R1 (Sunday-bar fold), user-approved after the first D1 check failed;
   recorded in `studies/s2_daily/DATA.md` before the rerun. No threshold changed.
+- 2026-12-24: Addendum C: partial-bar verification and JPN225 start changed by the user's CHANGE
+  THRESHOLD lines; real close times; bad-print detection; disclosures. Recorded before the rerun,
+  the cross-check and the correlation check.
