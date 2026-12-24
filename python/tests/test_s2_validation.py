@@ -1,4 +1,5 @@
-"""Study 2 validation suite and random-entry benchmark on SYNTHETIC prices only (G2)."""
+"""Study 2 validation suite and random-entry benchmark on SYNTHETIC prices only (G2). Every
+criterion is tested just above and just below its threshold (H3)."""
 
 from __future__ import annotations
 
@@ -11,8 +12,8 @@ import pytest
 from tests.test_s2_engine import CAPS, P, bars, fx_const, mk
 from tradealgo.s2 import validation as v
 from tradealgo.s2.costs import synthetic
-from tradealgo.s2.engine import MarketBars, run
-from tradealgo.s2.random_entries import run_many, schedule
+from tradealgo.s2.engine import MarketBars, indicators, run
+from tradealgo.s2.random_entries import RandomEntryPolicy, run_many, valid
 from tradealgo.s2.stats import dsr_from_moments
 
 
@@ -21,14 +22,14 @@ def _eq(values, start="2015-01-05") -> pd.Series:
     return pd.Series(values, index=t, dtype=float)
 
 
+# ---- basic metrics -------------------------------------------------------------------------------
 def test_max_drawdown_and_profit_factor_known_values() -> None:
     assert v.max_drawdown(pd.Series([1.0, 2.0, 1.0, 3.0])) == pytest.approx(0.5)
     assert v.profit_factor(pd.Series([3.0, -1.0, -2.0])) == pytest.approx(1.0)
 
 
 def test_daily_returns_use_new_york_server_day() -> None:
-    e = _eq([100, 101, 102])
-    r = v.daily_returns(e)
+    r = v.daily_returns(_eq([100, 101, 102]))
     assert len(r) == 2 and r.iloc[0] == pytest.approx(0.01)
 
 
@@ -40,17 +41,38 @@ def test_sharpe_of_known_series() -> None:
 def test_monte_carlo_extremes_and_edge_halving() -> None:
     win = v.mc_trades(np.ones(50), 0.005, n_draws=200)
     assert win["dd_p95"] == 0 and win["p_loss"] == 0
-    lose = v.mc_trades(-np.ones(50), 0.005, n_draws=200)
-    assert lose["p_loss"] == 1.0
+    assert v.mc_trades(-np.ones(50), 0.005, n_draws=200)["p_loss"] == 1.0
     r = np.r_[np.full(40, 2.0), np.full(60, -1.0)]               # mean 0.2
-    half = v.mc_edge_halved(r, 0.005, n_draws=500)
-    full = v.mc_trades(r, 0.005, n_draws=500)
-    assert half["cagr_median"] < full["cagr_median"]
+    assert v.mc_edge_halved(r, 0.005, n_draws=500)["cagr_median"] < \
+        v.mc_trades(r, 0.005, n_draws=500)["cagr_median"]
+
+
+def test_monte_carlo_p95_matches_an_independent_computation() -> None:
+    r = np.r_[np.full(40, 2.0), np.full(60, -1.0)]
+    out = v.mc_trades(r, 0.01, n_draws=2000, seed=5)
+    rng = np.random.default_rng(5)
+    d = rng.choice(r, size=(2000, len(r)), replace=True)
+    eq = np.concatenate([np.ones((2000, 1)), np.cumprod(1 + d * 0.01, axis=1)], axis=1)
+    dd = np.max(1 - eq / np.maximum.accumulate(eq, axis=1), axis=1)
+    assert out["dd_p95"] == pytest.approx(np.quantile(dd, 0.95))
+    assert out["dd_p95"] > out["dd_median"]
 
 
 def test_block_bootstrap_constant_returns() -> None:
     r = pd.Series(np.full(600, 0.001))
     assert v.block_bootstrap_p5(r, 480, n_draws=100) == pytest.approx(1.001 ** 480 - 1)
+
+
+def test_block_bootstrap_uses_3_month_blocks_and_10000_draws() -> None:
+    rng = np.random.default_rng(9)
+    r = pd.Series(rng.normal(0.0003, 0.01, 1500))
+    got = v.block_bootstrap_p5(r, 483, seed=4)
+    g = np.random.default_rng(4)
+    x = r.to_numpy()
+    nb = int(np.ceil(483 / 63))
+    st = g.integers(0, len(x) - 63 + 1, size=(10_000, nb))
+    path = x[(st[:, :, None] + np.arange(63)).reshape(10_000, -1)[:, :483]]
+    assert got == pytest.approx(np.quantile(np.prod(1 + path, axis=1) - 1, 0.05))
 
 
 def test_deflated_sharpe_uses_variance_floor() -> None:
@@ -62,23 +84,120 @@ def test_deflated_sharpe_uses_variance_floor() -> None:
     assert out["dsr"] == pytest.approx(dsr_from_moments(v.sharpe(r), 3, v.VAR_FLOOR, 12, sk, ku))
 
 
-def test_breadth_and_best_year_removal() -> None:
+# ---- breadth, stability ------------------------------------------------------------------------
+def test_breadth_uses_mean_r_not_aud_and_best_year_from_daily_pnl() -> None:
+    # market A: AUD mean positive (+10, -2) but R mean negative (+0.5, -2.0)
     t = pd.DataFrame({"market": ["A", "A", "B", "C"], "net_aud": [10.0, -2.0, -5.0, 1.0],
-                      "exit_day": [date(2015, 1, 1), date(2016, 1, 1), date(2016, 6, 1),
-                                   date(2017, 1, 1)]})
-    b = v.breadth(t, {"A": "indices", "B": "metals", "C": "energy"})
-    assert b["markets_positive"] == 2 and b["sectors_positive"] == 2
-    assert b["net_without_best_year"] == pytest.approx(4.0 - 10.0)
+                      "r": [0.5, -2.0, -1.0, 0.2]})
+    eq = pd.Series([1010.0, 1004.0, 1009.0],
+                   index=pd.to_datetime(["2015-06-01", "2016-06-01", "2017-06-01"]))
+    b = v.breadth(t, {"A": "indices", "B": "metals", "C": "energy"}, eq, 1000.0)
+    assert b["markets_positive"] == 1 and b["sectors_positive"] == 1
+    # yearly P&L: 2015 +10, 2016 -6, 2017 +5 -> without the best year (2015): -1
+    assert b["net_without_best_year"] == pytest.approx(-1.0)
 
 
 def test_sub_periods_from_previous_period_end() -> None:
     idx = pd.to_datetime(["2015-12-31", "2018-12-31", "2021-12-31", "2024-12-31"])
-    e = pd.Series([110.0, 99.0, 120.0, 132.0], index=idx)
-    sub = v.sub_period_returns(e)
+    sub = v.sub_period_returns(pd.Series([110.0, 99.0, 120.0, 132.0], index=idx))
     assert sub[1] == pytest.approx(99 / 110 - 1) and sub[3] == pytest.approx(0.1)
 
 
-def test_buy_and_hold_and_basket() -> None:
+# ---- criteria thresholds: just above and just below (H3) ----------------------------------------
+def base_metrics() -> dict:
+    return {"n_trades": 400, "trades_per_market": {f"M{i}": 40 for i in range(10)},
+            "n_universe": 10, "sharpe": 0.8, "max_dd": 0.10, "mc_dd_p95": 0.20,
+            "sectors_positive": 4, "markets_positive": 8, "net_without_best_year": 100.0,
+            "pf_stress": 1.3, "sharpe_stress": 0.5, "dsr": 0.99, "expectancy_r": 0.30,
+            "random_r": list(np.linspace(-0.2, 0.1, 1000)),
+            "sub_period_returns": [0.1, 0.1, 0.1, 0.1]}
+
+
+def test_base_metrics_pass_all_eight() -> None:
+    assert all(v.judge(base_metrics()).values())
+
+
+def _tpm(low):
+    d = {f"M{i}": 40 for i in range(10)}
+    d["M3"] = low
+    return d
+
+
+CASES = [  # (criterion, field, passing value, failing value)
+    (1, "n_trades", 300, 299),
+    (1, "trades_per_market", _tpm(20), _tpm(19)),
+    (1, "trades_per_market", {f"M{i}": 40 for i in range(10)}, {f"M{i}": 40 for i in range(9)}),
+    (2, "sharpe", 0.40, 0.3999),
+    (3, "max_dd", 0.2499, 0.25),
+    (3, "mc_dd_p95", 0.3499, 0.35),
+    (4, "sectors_positive", 3, 2),
+    (4, "markets_positive", 5, 4),
+    (4, "net_without_best_year", 0.01, 0.0),
+    (5, "pf_stress", 1.0001, 1.0),
+    (5, "sharpe_stress", 0.2001, 0.20),
+    (6, "dsr", 0.95, 0.9499),
+    (8, "sub_period_returns", [0.1, 0.1, 0.1, -0.1], [0.1, 0.1, -0.1, -0.1]),
+    (8, "sub_period_returns", [0.1, 0.1, 0.1, 0.0], [0.1, 0.1, 0.0, 0.0]),
+]
+
+
+@pytest.mark.parametrize(("crit", "field", "ok", "bad"), CASES)
+def test_criterion_threshold_both_sides(crit, field, ok, bad) -> None:
+    m = base_metrics()
+    assert v.judge({**m, field: ok})[crit] is True
+    assert v.judge({**m, field: bad})[crit] is False
+    others = {k: x for k, x in v.judge({**m, field: bad}).items() if k != crit}
+    assert all(others.values())
+
+
+def test_criterion_7_is_the_95th_percentile_not_the_median() -> None:
+    m = base_metrics()
+    rr = list(np.linspace(0.0, 1.0, 1001))                    # p95 = 0.95, median = 0.5
+    assert v.judge({**m, "random_r": rr, "expectancy_r": 0.9501})[7] is True
+    assert v.judge({**m, "random_r": rr, "expectancy_r": 0.95})[7] is False
+    assert v.judge({**m, "random_r": rr, "expectancy_r": 0.7})[7] is False   # above the median
+
+
+def test_go_needs_e1_and_both_roll_variants() -> None:
+    e1_ok = {2: True, 5: True, 6: True}
+    rv_ok = {"first_day": True, "last_day": True}
+    assert v.go_decision(True, e1_ok, rv_ok) is True
+    assert v.go_decision(False, e1_ok, rv_ok) is False
+    assert v.go_decision(True, {**e1_ok, 5: False}, rv_ok) is False
+    assert v.go_decision(True, e1_ok, {**rv_ok, "last_day": False}) is False
+    assert v.go_decision(True, e1_ok, {**rv_ok, "first_day": False}) is False
+    assert v.go_decision(True, None, rv_ok) is None
+    assert v.go_decision(True, e1_ok, None) is None
+    with pytest.raises(ValueError):
+        v.go_decision(True, e1_ok, {"first_day": True})
+
+
+def test_e1_thresholds_both_sides() -> None:
+    ok = {"sharpe": 0.40, "pf_stress": 1.0001, "sharpe_stress": 0.2001, "dsr": 0.95}
+    assert all(v.e1_checks(ok).values())
+    assert v.e1_checks({**ok, "sharpe": 0.3999})[2] is False
+    assert v.e1_checks({**ok, "pf_stress": 1.0})[5] is False
+    assert v.e1_checks({**ok, "sharpe_stress": 0.20})[5] is False
+    assert v.e1_checks({**ok, "dsr": 0.9499})[6] is False
+
+
+def test_tripwires_both_sides() -> None:
+    assert not any(v.tripwires(1.5, 0.55, 0.95).values())
+    t = v.tripwires(1.5001, 0.5501, 0.9501)
+    assert t == {"sharpe": True, "win_rate": True, "log_equity_r2": True}
+    assert v.log_equity_r2(pd.Series(np.exp(np.arange(100) * 0.01))) == pytest.approx(1.0)
+
+
+def test_holdout_verdict_both_sides() -> None:
+    kw = {"holdout_max_dd": 0.20, "holdout_return": -0.05, "oos_mc_dd_p95": 0.20,
+          "oos_boot_p5": -0.05}
+    assert v.holdout_verdict(n_trades=40, **kw) == "PASS"
+    assert v.holdout_verdict(n_trades=39, **kw) == "INCONCLUSIVE"
+    assert v.holdout_verdict(n_trades=40, **{**kw, "holdout_max_dd": 0.2001}) == "FAIL"
+    assert v.holdout_verdict(n_trades=40, **{**kw, "holdout_return": -0.0501}) == "FAIL"
+
+
+def test_benchmarks() -> None:
     c = pd.Series([100.0, 101.0, 102.0], index=pd.to_datetime(["2015-01-05", "2015-01-06",
                                                               "2015-01-09"]))
     r = v.buy_and_hold(c, -0.0365)
@@ -88,6 +207,7 @@ def test_buy_and_hold_and_basket() -> None:
     assert len(v.equal_risk_basket(df)) == 200 - 60
 
 
+# ---- random-entry benchmark (criterion 7, H2) ---------------------------------------------------
 def _synthetic_universe(seed: int = 7, n: int = 900) -> dict[str, MarketBars]:
     rng = np.random.default_rng(seed)
     out = {}
@@ -100,20 +220,108 @@ def _synthetic_universe(seed: int = 7, n: int = 900) -> dict[str, MarketBars]:
     return out
 
 
-def _kw(data):
+def _kw(data, caps=CAPS):
     m = list(data)
-    return {"priority": m, "caps": CAPS, "risk_per_trade": 0.005,
-            "fx": fx_const("2011-12-01", 1000),
-            "costs": synthetic(m), "synthetic": True}
+    return {"priority": m, "caps": caps, "risk_per_trade": 0.005,
+            "fx": fx_const("2011-12-01", 1000), "costs": synthetic(m), "synthetic": True}
 
 
-def test_random_schedule_counts_and_parallel_runs() -> None:
+def _policy_run(data, target, seed, direction, caps=CAPS):
+    pol = RandomEntryPolicy(data, P, target, seed, direction)
+    r = run(data, P, entry_policy=pol, **_kw(data, caps))
+    return r, r.sealed.open_synthetic()["trades"]
+
+
+def test_direction_rule_is_required() -> None:
     data = _synthetic_universe()
-    s = schedule(data, {"A": 5, "B": 3}, P, seed=1)
-    assert len(s["A"]) == 5 and len(s["B"]) == 3 and set(s["A"].values()) <= {-1, 1}
-    res = run_many(data, P, {"A": 5, "B": 3}, n_runs=2, processes=2, **_kw(data))
-    assert len(res) == 2 and all(x["counts"]["trades_per_market"]["A"] <= 5 for x in res)
-    assert res[0]["seed"] != res[1]["seed"]
+    with pytest.raises(ValueError, match="direction"):
+        RandomEntryPolicy(data, P, {"A": 5}, 1, "long")
+    with pytest.raises(TypeError):
+        RandomEntryPolicy(data, P, {"A": 5}, 1)                       # no default
+    with pytest.raises(ValueError, match="direction"):
+        run_many(data, P, {"A": 5}, 1, direction="", processes=1, **_kw(data))
+
+
+def test_random_direction_is_50_50() -> None:
+    data = _synthetic_universe()
+    dirs = []
+    for seed in range(6):
+        _, t = _policy_run(data, {"A": 20, "B": 20, "C": 20, "D": 20}, seed, "random")
+        dirs += list(t.direction)
+    share_long = np.mean([d == "long" for d in dirs])
+    assert len(dirs) > 150 and 0.4 < share_long < 0.6
+
+
+def test_filter_direction_follows_the_ema_filter() -> None:
+    data = _synthetic_universe()
+    _, t = _policy_run(data, {"A": 20, "B": 20}, 3, "filter")
+    for _, x in t.iterrows():
+        ind = indicators(data[x.market].bars.reset_index(drop=True), P)
+        want = "long" if ind.ema_f[x.signal_idx] > ind.ema_s[x.signal_idx] else "short"
+        assert x.direction == want
+
+
+def test_entries_only_on_eligible_days_and_counts_matched() -> None:
+    data = _synthetic_universe()
+    target = {"A": 15, "B": 12, "C": 10, "D": 8}
+    pol = RandomEntryPolicy(data, P, target, 11, "random")
+    r = run(data, P, entry_policy=pol, **_kw(data))
+    t = r.sealed.open_synthetic()["trades"]
+    dropped = pol.finish()
+    got = r.counts["trades_per_market"]
+    assert all(got[m] + dropped[m] == target[m] for m in target)     # every draw accounted for
+    assert (r.decisions.reason_code == "OK").all()                   # no caps bind here
+    for _, x in t.iterrows():
+        b = data[x.market].bars.reset_index(drop=True)
+        ind = indicators(b, P)
+        assert b.day[x.signal_idx] >= data[x.market].first_entry_day
+        assert ind.ema_f[x.signal_idx] != ind.ema_s[x.signal_idx]
+    # flat when entering: no overlap with the previous trade of the same market
+    for _, g in t.groupby("market"):
+        assert (g.signal_idx.to_numpy()[1:] >= g.exit_idx.to_numpy()[:-1]).all()
+
+
+def test_blocked_entries_are_redrawn() -> None:
+    data = _synthetic_universe()
+    data = {"A": data["A"], "B": MarketBars(mk("B"), data["B"].bars, data["B"].first_entry_day)}
+    caps = {**CAPS, "equity": 0.005}                                  # one equity position
+    target = {"A": 6, "B": 6}
+    pol = RandomEntryPolicy(data, P, target, 2, "random")
+    r = run(data, P, entry_policy=pol, **_kw(data, caps))
+    n_cap = int((r.decisions.reason_code == "CLUSTER_CAP").sum())
+    dropped = pol.finish()
+    got = r.counts["trades_per_market"]
+    assert n_cap > 0
+    assert all(got[m] + dropped[m] == target[m] for m in target)     # capped picks redrawn
+    assert len(r.decisions) == sum(got.values()) + n_cap
+
+
+def test_validity_rule_both_sides() -> None:
+    target = {"A": 50, "B": 50}
+    assert valid({"A": 48, "B": 50}, target) and not valid({"A": 47, "B": 50}, target)
+    assert valid({"A": 52, "B": 50}, target) and not valid({"A": 53, "B": 50}, target)
+    big = {f"M{i}": 20 for i in range(10)}                            # total 200, 5% = 10
+    assert valid({**big, "M0": 18, "M1": 18, "M2": 18, "M3": 18, "M4": 18}, big)
+    assert not valid({**big, "M0": 18, "M1": 18, "M2": 18, "M3": 18, "M4": 18, "M5": 19}, big)
+
+
+def test_run_many_replaces_invalid_runs_and_stops_above_10_percent() -> None:
+    data = _synthetic_universe()
+    ok = run_many(data, P, {"A": 8, "B": 6}, 3, direction="random", processes=1, tol_market=100,
+                  tol_total=1.0, **_kw(data))
+    assert len(ok["runs"]) == 3 and not ok["stopped"]
+    assert len({x["seed"] for x in ok["runs"]}) == 3
+    bad = run_many(data, P, {"A": 5000}, 10, direction="random", processes=1, **_kw(data))
+    assert bad["stopped"] and bad["replaced"] > 1 and len(bad["runs"]) == 0
+
+
+def test_random_run_mean_r_stays_sealed_on_real_data() -> None:
+    data = _synthetic_universe()
+    kw = {**_kw(data), "synthetic": False}
+    res = run_many(data, P, {"A": 5}, 1, direction="random", processes=1, **kw)
+    from tradealgo.s2.engine import SealedError
+    with pytest.raises(SealedError):
+        res["runs"][0]["sealed"].open_synthetic()
 
 
 def test_end_to_end_criteria_on_synthetic_prices() -> None:
@@ -122,13 +330,15 @@ def test_end_to_end_criteria_on_synthetic_prices() -> None:
     pay = r.sealed.open_synthetic()
     st = run(data, P, **{**_kw(data), "costs": synthetic(list(data)).stressed(1.5)}).sealed \
         .open_synthetic()
-    st_r = v.daily_returns(st["equity"])
-    rand = run_many(data, P, r.counts["trades_per_market"], n_runs=4, processes=1, **_kw(data))
-    rand_r = [x["sealed"].open_synthetic()["trades"]["r"].mean() for x in rand]
+    rand = run_many(data, P, r.counts["trades_per_market"], 3, direction="random", processes=1,
+                    tol_market=100, tol_total=1.0, **_kw(data))
+    rand_r = [x["sealed"].open_synthetic()["mean_net_r"] for x in rand["runs"]]
     out = v.criteria(trades=pay["trades"], equity=pay["equity"],
                      sectors={"A": "indices", "B": "metals", "C": "energy", "D": "fx"},
-                     trial_sharpes=[0.3, 0.4, 0.5], risk=0.005,
+                     trial_sharpes=[0.3, 0.4, 0.5], risk=0.005, start_equity=5000.0,
                      stressed={"pf": v.profit_factor(st["trades"]["net_aud"]),
-                               "sharpe": v.sharpe(st_r)}, random_r=rand_r, years=3.5)
+                               "sharpe": v.sharpe(v.daily_returns(st["equity"]))},
+                     random_r=rand_r, years=3.5)
     assert set(out["criteria"]) == set(range(1, 9)) and out["go"] is None
     assert out["criteria"][1] is False                         # < 300 trades on 4 markets
+    assert set(out["tripwires"]) == {"sharpe", "win_rate", "log_equity_r2"}

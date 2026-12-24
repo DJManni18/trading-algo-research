@@ -302,6 +302,7 @@ def test_low_tick_uses_atr_at_previous_close() -> None:
 from tradealgo.s2.crosscheck import (  # noqa: E402
     block_return_corr,
     clean_index_m1,
+    close_at,
     range_containment,
 )
 
@@ -352,3 +353,26 @@ def test_block_return_corr_non_overlapping() -> None:
     f = pd.Series(np.exp(np.cumsum(rng.normal(0, 0.01, 401))))
     c, n = block_return_corr(f, f * 1.02)                    # constant offset: corr 1
     assert c == pytest.approx(1.0) and n == 20
+
+
+def test_m1_close_lookup_uses_only_bars_closed_by_then() -> None:
+    """H1: an M1 bar stamped at its opening minute s is known only at s + 1 min. A lookup at
+    the real close must not take the bar that opens exactly at the close."""
+    idx = pd.date_range("2018-01-02 21:58", periods=4, freq="1min", tz="UTC")  # 21:58 .. 22:01
+    s = pd.Series([1.0, 2.0, 3.0, 4.0], index=idx)
+    t = pd.Series([pd.Timestamp("2018-01-02 22:00", tz="UTC")])
+    vals, pos = close_at(s, t)
+    assert vals[0] == 2.0 and pos[0] == 1                    # bar 21:59 closed at 22:00
+
+
+def test_range_window_counts_the_bar_ending_at_the_close_not_the_one_starting_there() -> None:
+    days = pd.bdate_range("2018-01-01", periods=120)
+    fu = pd.DataFrame({"day": days.date, "open": 100.0, "high": 101.0, "low": 99.0,
+                       "close": 100.0,
+                       "close_utc": (days + pd.Timedelta(hours=22)).tz_localize("UTC")})
+    c110 = fu["close_utc"].iloc[110]
+    m1 = pd.DataFrame({"high": [100.5, 109.0], "low": [99.5, 99.5]},
+                      index=pd.DatetimeIndex([c110 - pd.Timedelta(minutes=1), c110]))
+    out = range_containment(fu, m1)
+    assert bool(out.loc[110, "inside"]) is True              # the spike opens at the close
+    assert bool(out.loc[111, "inside"]) is False             # ... so it belongs to bar 111

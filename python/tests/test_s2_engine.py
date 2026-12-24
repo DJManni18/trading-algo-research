@@ -1,4 +1,5 @@
-"""Study 2 engine on SYNTHETIC prices only (Addendum G2)."""
+"""Study 2 engine on SYNTHETIC prices only (Addendum G2). Bars have gaps between each close and
+the next open (H3), so fill-price and fill-timing errors show."""
 
 from __future__ import annotations
 
@@ -9,46 +10,59 @@ import pandas as pd
 import pytest
 
 from tradealgo.s2.costs import placeholder, synthetic
-from tradealgo.s2.engine import MarketBars, SealedError, run
+from tradealgo.s2.engine import MarketBars, SealedError, indicators, run
+from tradealgo.s2.financing import financing_nights
 from tradealgo.s2.fx import PointInTimeFX
 from tradealgo.s2.specs import Market, Params
 from tradealgo.studies import BlindnessError, load_study
 
 P = Params(ema_fast=5, ema_slow=10, breakout=5, atr=5, stop_atr=3.0)
 CAPS = {"equity": 0.015, "metals": 0.01, "energy": 0.01, "usdjpy": 0.005, "total": 0.04}
+GAP = 0.2                                     # |open - previous close| on every synthetic bar
 
 
 def mk(name: str, cluster: str = "equity", quote: str = "USD", cs: float = 1.0,
-       vmin: float = 0.01, step: float = 0.01) -> Market:
+       vmin: float = 0.01, step: float = 0.01, open_hour: list[int] | None = None) -> Market:
     return Market(name=name, symbol=name + ".r", kind="index", sector="indices", cluster=cluster,
-                  open_hour_ny=[18], quote_ccy=quote, contract_size=cs, volume_min=vmin,
-                  volume_step=step, point=0.01, triple_weekday=5)
+                  open_hour_ny=open_hour or [18], quote_ccy=quote, contract_size=cs,
+                  volume_min=vmin, volume_step=step, point=0.01, triple_weekday=5)
 
 
-def bars(closes, start="2015-01-05", rng=0.5, opens=None) -> pd.DataFrame:
+def bars(closes, start="2015-01-05", rng=0.5, opens=None, gap=GAP) -> pd.DataFrame:
+    """Business-day bars closing 21:00 UTC; each open is the previous close +/- ``gap``."""
     c = np.asarray(closes, float)
     days = pd.bdate_range(start, periods=len(c))
-    o = np.r_[c[0], c[:-1]] if opens is None else np.asarray(opens, float)
+    if opens is None:
+        sign = np.where(np.arange(len(c)) % 2 == 0, 1.0, -1.0)
+        o = np.r_[c[0], c[:-1]] + gap * sign
+    else:
+        o = np.asarray(opens, float)
     return pd.DataFrame({"day": days.date, "open": o, "high": np.maximum(o, c) + rng,
                          "low": np.minimum(o, c) - rng, "close": c,
                          "close_utc": (days + pd.Timedelta(hours=21)).tz_localize("UTC")})
 
 
-def fx_const(start="2014-12-01", n=400, audusd=0.5) -> PointInTimeFX:
+def fx_series(start="2014-12-01", n=400, audusd=0.5) -> dict[str, pd.Series]:
     t = (pd.bdate_range(start, periods=n) + pd.Timedelta(hours=21)).tz_localize("UTC")
     one = lambda v: pd.Series(v, t)  # noqa: E731
-    return PointInTimeFX({"AUDUSD": one(audusd), "USDJPY": one(100.0), "EURAUD": one(1.6),
-                          "USDHKD": one(7.8)})
+    return {"AUDUSD": one(audusd), "USDJPY": one(100.0), "EURAUD": one(1.6),
+            "USDHKD": one(7.8)}
+
+
+def fx_const(start="2014-12-01", n=400, audusd=0.5) -> PointInTimeFX:
+    return PointInTimeFX(fx_series(start, n, audusd))
+
+
+def zero_costs(markets):
+    return synthetic(markets, spread_points=0.0, commission=0.0, fin_long=0.0, fin_short=0.0,
+                     markup=0.0)
 
 
 def go(data, costs=None, **kw):
     markets = list(data)
     kw.setdefault("priority", markets)
     return run(data, P, caps=kw.pop("caps", CAPS), risk_per_trade=0.005,
-               fx=kw.pop("fx", fx_const()), costs=costs or synthetic(markets, spread_points=0.0,
-                                                                       commission=0.0,
-                                                                       fin_long=0.0,
-                                                                       fin_short=0.0, markup=0.0),
+               fx=kw.pop("fx", fx_const()), costs=costs or zero_costs(markets),
                synthetic=kw.pop("synthetic", True), **kw)
 
 
@@ -57,28 +71,35 @@ def updown(n_up=30, n_down=15, step=1.0):
                                                        - np.arange(1, n_down + 1) * 3 * step)
 
 
-def md(name="A", closes=None, first=date(2015, 1, 1), **mkw) -> MarketBars:
-    return MarketBars(market=mk(name, **mkw), bars=bars(closes or updown()), first_entry_day=first)
+def downup(n_down=30, n_up=15, step=1.0):
+    return list(200 - np.arange(n_down) * step) + list(200 - (n_down - 1) * step
+                                                       + np.arange(1, n_up + 1) * 3 * step)
 
 
-def test_long_entry_fills_next_open_and_trailing_exit_next_open() -> None:
-    r = go({"A": md()})
-    t = r.sealed.open_synthetic()["trades"]
-    assert t.iloc[0].direction == "long"
-    if len(t) > 1:                        # the fall afterwards correctly gives a short
-        assert t.iloc[1].direction == "short" and t.iloc[1].signal_idx >= t.iloc[0].exit_idx
+def md(name="A", closes=None, first=date(2015, 1, 1), start="2015-01-05", **mkw) -> MarketBars:
+    return MarketBars(market=mk(name, **mkw), bars=bars(closes or updown(), start=start),
+                      first_entry_day=first)
+
+
+def trades_of(r):
+    return r.sealed.open_synthetic()["trades"]
+
+
+# ---- signals and exits ------------------------------------------------------------------------
+def test_long_entry_fills_next_open_not_signal_close() -> None:
+    t = trades_of(go({"A": md()}))
     first_sig = 9                         # first bar with EMA(10) and a 5-close high
-    assert t.iloc[0].signal_idx == first_sig and t.iloc[0].entry_idx == first_sig + 1
     b = bars(updown())
-    assert t.iloc[0].entry_px == b.open[first_sig + 1]           # zero-cost synthetic
-    assert t.iloc[0].exit_px == b.open[t.iloc[0].exit_idx]        # fills at the next open
+    assert t.iloc[0].direction == "long"
+    assert t.iloc[0].signal_idx == first_sig and t.iloc[0].entry_idx == first_sig + 1
+    assert b.open[first_sig + 1] != b.close[first_sig]                     # gapped bars
+    assert t.iloc[0].entry_px == b.open[first_sig + 1]                     # zero-cost synthetic
+    assert t.iloc[0].exit_px == b.open[t.iloc[0].exit_idx]
     assert t.iloc[0].exit_reason == "TRAIL_STOP"
 
 
 def test_exit_rule_uses_best_close_and_atr_at_that_close() -> None:
-    r = go({"A": md()})
-    t = r.sealed.open_synthetic()["trades"].iloc[0]
-    from tradealgo.s2.engine import indicators
+    t = trades_of(go({"A": md()})).iloc[0]
     b = bars(updown())
     ind = indicators(b, P)
     trig = t.exit_idx - 1
@@ -91,38 +112,35 @@ def test_exit_rule_uses_best_close_and_atr_at_that_close() -> None:
 def test_triggered_exit_stands_even_if_price_recovers() -> None:
     c = updown(30, 8)
     c += [c[-1] + 20] * 3                          # recovery right after the trigger
-    r = go({"A": md(closes=c)})
-    t = r.sealed.open_synthetic()["trades"]
-    assert t.iloc[0].exit_reason == "TRAIL_STOP"
+    assert trades_of(go({"A": md(closes=c)})).iloc[0].exit_reason == "TRAIL_STOP"
 
 
 def test_stop_loosens_when_atr_rises() -> None:
-    """A close 19 below the best close exits (that bar lifts ATR(5) to ~5.6, 3 x 5.6 < 19) but
-    not when its range is widened so 3 x ATR > 19: the stop loosened with ATR."""
+    """A close 19 below the best close exits, but not when its range is widened so that
+    3 x ATR > 19: the stop loosened with ATR."""
     c = [*updown(30, 0), 110.0, 110.0]
-    calm = go({"A": md(closes=c)}).sealed.open_synthetic()["trades"]
+    calm = trades_of(go({"A": md(closes=c)}))
     b = bars(c)
     b.loc[len(b) - 2, ["high", "low"]] = [140.0, 100.0]       # huge range on the 110 bar
-    wide = go({"A": MarketBars(mk("A"), b, date(2015, 1, 1))}).sealed.open_synthetic()["trades"]
+    wide = trades_of(go({"A": MarketBars(mk("A"), b, date(2015, 1, 1))}))
     assert calm.iloc[0].exit_reason == "TRAIL_STOP" and calm.iloc[0].exit_idx == len(c) - 1
     assert wide.iloc[0].exit_reason == "END_OF_TEST"
 
 
 def test_short_entry_symmetric() -> None:
-    c = list(200 - np.arange(30)) + list(171 + np.arange(1, 16) * 3)
-    t = go({"A": md(closes=c)}).sealed.open_synthetic()["trades"]
-    assert t.iloc[0].direction == "short"
+    assert trades_of(go({"A": md(closes=downup())})).iloc[0].direction == "short"
 
 
 def test_no_entry_before_first_entry_day() -> None:
-    t = go({"A": md(first=date(2015, 3, 1))}).sealed.open_synthetic()["trades"]
+    t = trades_of(go({"A": md(first=date(2015, 3, 1))}))
     assert len(t) == 0 or pd.Timestamp(t.iloc[0].entry_day) > pd.Timestamp("2015-03-01")
 
 
 def test_signal_on_last_bar_expires() -> None:
-    c = list(100 + np.arange(12) * 1.0)               # first signal at bar 9; keep last bar signal
-    r = go({"A": md(closes=c)})
-    assert "END_OF_TEST" in set(r.decisions.reason_code) or r.counts["n_trades"] >= 1
+    c = list(100 + np.arange(12) * 1.0)
+    r = go({"A": md(closes=c)}, caps={**CAPS, "equity": 0.0001})       # every entry capped
+    last = r.decisions[r.decisions.signal_time_utc == bars(c).close_utc.iloc[-1]]
+    assert list(last.reason_code) == ["END_OF_TEST"]
 
 
 def test_lookahead_perturbing_future_bars_changes_nothing_before() -> None:
@@ -131,72 +149,235 @@ def test_lookahead_perturbing_future_bars_changes_nothing_before() -> None:
     k = 35
     pert = base[:k] + list(np.array(base[k:]) * 1.7 + 13)
     r2 = go({"A": md(closes=pert)})
-    d1 = r1.decisions[r1.decisions.signal_time_utc < bars(base).close_utc[k]]
-    d2 = r2.decisions[r2.decisions.signal_time_utc < bars(base).close_utc[k]]
-    pd.testing.assert_frame_equal(d1.reset_index(drop=True), d2.reset_index(drop=True))
+    cut = bars(base).close_utc[k]
+    d1 = r1.decisions[r1.decisions.signal_time_utc < cut].reset_index(drop=True)
+    d2 = r2.decisions[r2.decisions.signal_time_utc < cut].reset_index(drop=True)
+    pd.testing.assert_frame_equal(d1, d2)
 
 
+# ---- fills and costs (exact values; gapped opens) ------------------------------------------------
+SP = 10.0 * 0.01                                   # 10 points x point 0.01
+
+
+def _spread_costs(m="A", **kw):
+    return synthetic([m], spread_points=10.0, **{"commission": 0.0, "fin_long": 0.0,
+                                                 "fin_short": 0.0, "markup": 0.0, **kw})
+
+
+def test_fill_prices_long_entry_and_exit() -> None:
+    t = trades_of(go({"A": md()}, costs=_spread_costs())).iloc[0]
+    b = bars(updown())
+    assert t.entry_px == pytest.approx(b.open[t.entry_idx] + 2 * SP)     # spread + 1 slippage
+    assert t.exit_px == pytest.approx(b.open[t.exit_idx] - SP)           # 1 slippage
+
+
+def test_fill_prices_short_entry_and_exit() -> None:
+    t = trades_of(go({"A": md(closes=downup())}, costs=_spread_costs())).iloc[0]
+    b = bars(downup())
+    assert t.direction == "short"
+    assert t.entry_px == pytest.approx(b.open[t.entry_idx] - SP)         # 1 slippage
+    assert t.exit_px == pytest.approx(b.open[t.exit_idx] + 2 * SP)       # spread + 1 slippage
+
+
+def test_end_of_test_close_pays_full_exit_costs_long_and_short() -> None:
+    up = list(100 + np.arange(30) * 1.0)                      # still long at the end
+    t = trades_of(go({"A": md(closes=up)}, costs=_spread_costs())).iloc[-1]
+    assert t.exit_reason == "END_OF_TEST" and t.exit_idx == len(up) - 1
+    assert t.exit_px == pytest.approx(up[-1] - SP)
+    dn = list(200 - np.arange(30) * 1.0)
+    s = trades_of(go({"A": md(closes=dn)}, costs=_spread_costs())).iloc[-1]
+    assert s.direction == "short" and s.exit_reason == "END_OF_TEST"
+    assert s.exit_px == pytest.approx(dn[-1] + 2 * SP)
+
+
+def test_financing_exact_value_long_and_short() -> None:
+    fl, fs = -0.0365, 0.0146
+    for closes, rate in ((updown(), fl), (downup(), fs)):
+        t = trades_of(go({"A": md(closes=closes)}, costs=_spread_costs(fin_long=fl,
+                                                                       fin_short=fs))).iloc[0]
+        nights = financing_nights(t.entry_day, t.exit_day, "Fri")
+        assert t.nights == nights > 0
+        notional = t.entry_px * t.lots * 1.0 * 2.0                    # AUD per USD = 1/0.5
+        assert t.financing_aud == pytest.approx(rate / 365.0 * nights * notional)
+
+
+def test_commission_per_lot_round_turn() -> None:
+    t = trades_of(go({"A": md()}, costs=_spread_costs(commission=4.5))).iloc[0]
+    assert t.commission_aud == pytest.approx(4.5 * t.lots)
+    assert t.net_aud == pytest.approx(t.gross_aud + t.financing_aud - t.commission_aud)
+
+
+def test_fx_for_fills_is_the_rate_known_at_the_previous_close() -> None:
+    """AUDUSD is 0.5 up to the signal close and 0.25 from the next close on: the entry fill
+    (at the next open) must convert at 0.5, not at the fill bar's close; the exit converts at
+    the rate known at its previous close (0.25)."""
+    b = bars(updown())
+    s = fx_series()
+    sig_t = b.close_utc[9]
+    s["AUDUSD"] = s["AUDUSD"].where(s["AUDUSD"].index <= sig_t, 0.25)
+    fl = -0.0365
+    t = trades_of(go({"A": md()}, fx=PointInTimeFX(s),
+                     costs=_spread_costs(fin_long=fl))).iloc[0]
+    assert t.signal_idx == 9
+    notional_at_entry_rate = t.entry_px * t.lots * 2.0                 # 1 / 0.5
+    assert t.financing_aud == pytest.approx(fl / 365.0 * t.nights * notional_at_entry_rate)
+    assert t.gross_aud == pytest.approx((t.exit_px - t.entry_px) * t.lots * 4.0)   # 1 / 0.25
+
+
+def test_sizing_uses_rate_known_at_decision_time() -> None:
+    s = fx_series()
+    sig_t = bars(updown()).close_utc[9]
+    s["AUDUSD"] = s["AUDUSD"].where(s["AUDUSD"].index <= sig_t, 0.25)
+    tr = trades_of(go({"A": md()}, fx=PointInTimeFX(s), sizing_equity=5000.0)).iloc[0]
+    atr9 = indicators(bars(updown()), P).atr[9]
+    assert tr.lots == pytest.approx(0.005 * 5000.0 / (3 * atr9 * 1.0 * 2.0))   # AUD/USD = 1/0.5
+
+
+def test_placeholder_costs_give_nan_pnl_with_fixed_sizing() -> None:
+    t = trades_of(go({"A": md()}, costs=placeholder(["A"]), sizing_equity=5000.0))
+    assert len(t) and t["net_aud"].isna().all()
+
+
+def test_nan_risk_raises_instead_of_ignoring_caps() -> None:
+    with pytest.raises(ValueError, match="risk is not a positive finite"):
+        go({"A": md(closes=updown(30, 15) + updown(30, 15))}, costs=placeholder(["A"]))
+
+
+# ---- caps and timing ----------------------------------------------------------------------------
 def test_cluster_cap_skips_fourth_equity_entry_and_total_cap() -> None:
     data = {n: md(n) for n in "ABCD"}
     r = go(data)
     first = r.decisions[r.decisions.signal_time_utc == r.decisions.signal_time_utc.min()]
     ok = first[first.reason_code == "OK"]
-    capped = first[first.reason_code == "RISK_LIMIT"]
+    capped = first[first.reason_code == "CLUSTER_CAP"]
     assert len(ok) == 3 and len(capped) == 1 and capped.iloc[0].market == "D"   # 3 x 0.5% = 1.5%
-    caps = {**CAPS, "equity": 1.0, "total": 0.01}
-    r2 = go(data, caps=caps)
+    r2 = go(data, caps={**CAPS, "equity": 1.0, "total": 0.01})
     f2 = r2.decisions[r2.decisions.signal_time_utc == r2.decisions.signal_time_utc.min()]
     assert (f2.reason_code == "OK").sum() == 2
 
 
+def test_pending_entry_counts_toward_the_cap_before_it_fills() -> None:
+    """Two markets signal at the same close with room for one: the second is capped although
+    the first has not filled yet."""
+    r = go({"A": md("A"), "B": md("B")}, caps={**CAPS, "equity": 0.005})
+    first = r.decisions[r.decisions.signal_time_utc == r.decisions.signal_time_utc.min()]
+    assert list(first.reason_code) == ["OK", "CLUSTER_CAP"]
+
+
+def test_exit_fill_frees_cap_before_later_closes_regardless_of_priority() -> None:
+    """Regression (G4, 2026-12-24): an exit that fills at a market's open frees its cap room for
+    every close after that open, including markets processed earlier in the priority order."""
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    z = updown(30, 15)
+    k = int(trades_of(go({"Z": md("Z", closes=z)}, caps=caps)).iloc[0].exit_idx)
+    a = [100.0] * k + [100.0 + 5 * j for j in range(1, len(z) - k + 1)]
+    r = go({"A": md("A", closes=a), "Z": md("Z", closes=z)}, caps=caps, priority=["A", "Z"])
+    at_k = r.decisions[(r.decisions.market == "A")
+                       & (r.decisions.signal_time_utc == bars(z).close_utc[k])]
+    assert len(at_k) == 1 and at_k.iloc[0].reason_code == "OK"
+
+
+def test_exit_over_the_weekend_frees_room_only_at_the_real_session_open() -> None:
+    """H1: Z's exit triggers at Friday's close and fills at Monday's open (Sunday 18:00 NY). A
+    market with an old 00:00 UTC close (Saturday 00:00 UTC) decides before that open, so it must
+    still see the cap full; at its next close the room is free."""
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    z = updown(30, 15)
+    k = int(trades_of(go({"Z": md("Z", closes=z)}, caps=caps)).iloc[0].exit_idx)
+    z = z[:k] + [z[k - 1] + 0.5 * j for j in range(1, len(z) - k + 1)]   # no re-entry after exit
+    start = (pd.Timestamp("2015-01-05") + pd.Timedelta(days=(-k) % 5)).date().isoformat()
+    bz = bars(z, start=start)
+    assert pd.Timestamp(bz.day[k]).weekday() == 0                      # Monday fill
+    a = [100.0] * (k - 1) + [100.0 + 5 * j for j in range(1, len(z) - k + 2)]
+    ba = bars(a, start=start)
+    ba["close_utc"] = (pd.to_datetime(ba["day"]) + pd.Timedelta(days=1)).dt.tz_localize("UTC")
+    first = date(2015, 1, 1)
+    r = go({"A": MarketBars(mk("A"), ba, first), "Z": MarketBars(mk("Z"), bz, first)}, caps=caps,
+           priority=["A", "Z"])
+    da = r.decisions[r.decisions.market == "A"].reset_index(drop=True)
+    assert da.signal_time_utc[0] == ba.close_utc[k - 1] and da.reason_code[0] == "CLUSTER_CAP"
+    assert da.signal_time_utc[1] == ba.close_utc[k] and da.reason_code[1] == "OK"
+
+
+def test_opens_are_never_before_the_previous_close_and_equal_instants_close_first() -> None:
+    """FX opens at 17:00 NY (B2) = the previous close in summer: the open comes after every close
+    at that instant, so a same-instant order elsewhere still sees the cap full."""
+    caps = {**CAPS, "equity": 0.005, "total": 0.04}
+    z = updown(30, 15)
+    start = "2015-06-01"                                    # EDT: 17:00 NY = 21:00 UTC
+    k = int(trades_of(go({"Z": md("Z", closes=z, start=start, open_hour=[17])},
+                         caps=caps)).iloc[0].exit_idx)
+    a = [100.0] * (k - 1) + [100.0 + 5 * j for j in range(1, len(z) - k + 2)]
+    r = go({"A": md("A", closes=a, start=start), "Z": md("Z", closes=z, start=start,
+                                                         open_hour=[17])},
+           caps=caps, priority=["A", "Z"])
+    da = r.decisions[r.decisions.market == "A"].reset_index(drop=True)
+    assert da.reason_code[0] == "CLUSTER_CAP"              # same instant as Z's previous close
+
+
 def test_realistic_mode_min_lot_skip_and_rounding_down() -> None:
-    # contract size 1000 -> per-lot risk large -> fractional lots below min 0.01
     r = go({"A": md(cs=100000.0)}, mode="realistic", sizing_equity=5000.0)
     assert (r.decisions.reason_code == "OK").sum() == 0
     assert set(r.decisions.reason_code) <= {"BELOW_MIN_LOT", "END_OF_TEST"}
     assert r.counts["min_lot_skip_share"]["A"] > 0.95
     r2 = go({"A": md(cs=1.0, step=1.0, vmin=1.0)}, mode="realistic", sizing_equity=5000.0)
-    rr = r2.counts["risk_vs_target"]["A"]
-    assert rr["max"] <= 1.0 + 1e-9                    # rounding down never exceeds 0.5%
+    assert r2.counts["risk_vs_target"]["A"]["max"] <= 1.0 + 1e-9
 
 
-def test_sizing_uses_rate_known_at_decision_time() -> None:
-    t = (pd.bdate_range("2014-12-01", periods=400) + pd.Timedelta(hours=21)).tz_localize("UTC")
-    aud = pd.Series(0.5, t)
-    sig_t = bars(updown()).close_utc[9]
-    aud[aud.index > sig_t] = 0.25                     # rate changes after the signal close
-    fx = PointInTimeFX({"AUDUSD": aud, "USDJPY": pd.Series(100.0, t),
-                        "EURAUD": pd.Series(1.6, t), "USDHKD": pd.Series(7.8, t)})
-    tr = go({"A": md()}, fx=fx, sizing_equity=5000.0).sealed.open_synthetic()["trades"].iloc[0]
-    from tradealgo.s2.engine import indicators
-    atr9 = indicators(bars(updown()), P).atr[9]
-    assert tr.lots == pytest.approx(0.005 * 5000.0 / (3 * atr9 * 1.0 * 2.0))   # AUD/USD = 1/0.5
+def test_research_mode_reports_share_of_trades_below_min_lot() -> None:
+    r = go({"A": md(cs=100000.0), "B": md("B")}, sizing_equity=5000.0)
+    sh = r.counts["research_trades_below_min_lot_share"]
+    assert sh["A"] == 1.0 and sh["B"] == 0.0
 
 
-def test_costs_spread_slippage_and_financing() -> None:
-    data = {"A": md()}
-    c = synthetic(["A"], spread_points=10.0, commission=2.0, fin_long=-0.365, fin_short=0.0,
-                  markup=0.0)
-    t = go(data, costs=c).sealed.open_synthetic()["trades"].iloc[0]
-    b = bars(updown())
-    sp = 10.0 * 0.01
-    assert t.entry_px == pytest.approx(b.open[t.entry_idx] + 2 * sp)     # spread + 1 slippage
-    assert t.exit_px == pytest.approx(b.open[t.exit_idx] - sp)           # 1 slippage
-    assert t.financing_aud < 0 and t.commission_aud == pytest.approx(2.0 * t.lots)
-    assert t.nights > 0
+def test_fx_audit_state_does_not_leak_between_runs() -> None:
+    """Regression (2026-12-24): one FX object reused for a later-dated run and then an earlier
+    one must not raise a false lookahead."""
+    fx = fx_const("2014-12-01", 1500)
+    go({"A": MarketBars(mk("A"), bars(updown(), start="2019-01-07"), date(2019, 1, 1))}, fx=fx)
+    go({"A": md()}, fx=fx)
 
 
-def test_placeholder_costs_give_nan_pnl_not_numbers() -> None:
-    t = go({"A": md()}, costs=placeholder(["A"])).sealed.open_synthetic()["trades"]
-    assert t["net_aud"].isna().all()
+# ---- rolls (H4) ---------------------------------------------------------------------------------
+def test_roll_offsets_remove_a_contract_gap_from_pnl() -> None:
+    c = list(100 + np.arange(40) * 0.5)
+    jumped = c[:25] + [x + 10 for x in c[25:]]           # +10 gap at a roll on bar 25
+    off = pd.Series([10.0] * 25 + [0.0] * 15)           # additive back-adjustment
+    first = date(2015, 1, 1)
+    raw = trades_of(go({"A": MarketBars(mk("A"), bars(jumped, gap=0.0), first)}))
+    adj = trades_of(go({"A": MarketBars(mk("A"), bars(jumped, gap=0.0), first, offsets=off)}))
+    smooth = trades_of(go({"A": MarketBars(mk("A"), bars([x + 10 for x in c], gap=0.0), first)}))
+    assert adj.gross_aud.sum() == pytest.approx(smooth.gross_aud.sum())
+    assert raw.gross_aud.sum() != pytest.approx(adj.gross_aud.sum())
 
 
+def test_roll_financing_uses_the_real_price_not_the_adjusted_one() -> None:
+    c = updown()
+    off = pd.Series(np.full(len(c), 50.0))               # constant shift: same trades
+    fl = -0.0365
+    plain = trades_of(go({"A": md(closes=c)}, costs=_spread_costs(fin_long=fl))).iloc[0]
+    shifted = trades_of(go({"A": MarketBars(mk("A"), bars(c), date(2015, 1, 1), offsets=off)},
+                           costs=_spread_costs(fin_long=fl))).iloc[0]
+    assert shifted.entry_idx == plain.entry_idx and shifted.lots == pytest.approx(plain.lots)
+    assert shifted.financing_aud == pytest.approx(plain.financing_aud)
+    assert shifted.gross_aud == pytest.approx(plain.gross_aud)
+
+
+def test_roll_offsets_must_be_finite_and_one_per_bar() -> None:
+    with pytest.raises(ValueError, match="roll offsets"):
+        go({"A": MarketBars(mk("A"), bars(updown()), date(2015, 1, 1),
+                            offsets=pd.Series([0.0] * 3))})
+
+
+# ---- blindness --------------------------------------------------------------------------------
 def test_real_data_output_is_sealed_while_blind() -> None:
     r = go({"A": md()}, synthetic=False)
     with pytest.raises(SealedError):
         r.sealed.open_synthetic()
     with pytest.raises(BlindnessError):
         r.sealed.open(load_study("s2"))
+    with pytest.raises(SealedError):
+        r.sealed.derive(lambda p: p).open_synthetic()
     assert "sealed" in repr(r.sealed)
 
 
@@ -210,55 +391,3 @@ def test_counts_contain_no_performance_fields() -> None:
     assert set(r.decisions.columns) == {"market", "signal_time_utc", "direction", "status",
                                         "reason_code"}
     assert list(r.trade_dates.columns) == ["market", "direction", "entry_day", "exit_day"]
-
-
-def test_random_entry_schedule_replaces_signals_same_exits() -> None:
-    sched = {"A": {12: -1, 40: 1}}
-    t = go({"A": md(closes=updown(40, 20))}, entry_schedule=sched).sealed.open_synthetic()["trades"]
-    assert t.iloc[0].signal_idx == 12 and t.iloc[0].direction == "short"
-
-
-def test_roll_offsets_remove_a_contract_gap_from_pnl() -> None:
-    c = list(100 + np.arange(40) * 0.5)
-    jumped = c[:25] + [x + 10 for x in c[25:]]           # +10 gap at a roll on bar 25
-    off = pd.Series([10.0] * 25 + [0.0] * 15)           # additive back-adjustment
-    raw = go({"A": MarketBars(mk("A"), bars(jumped), date(2015, 1, 1))}).sealed \
-        .open_synthetic()["trades"]
-    adj = go({"A": MarketBars(mk("A"), bars(jumped), date(2015, 1, 1), offsets=off)}).sealed \
-        .open_synthetic()["trades"]
-    smooth = go({"A": MarketBars(mk("A"), bars([x + 10 for x in c]), date(2015, 1, 1))}).sealed \
-        .open_synthetic()["trades"]
-    assert adj.gross_aud.sum() == pytest.approx(smooth.gross_aud.sum())
-    assert raw.gross_aud.sum() != pytest.approx(adj.gross_aud.sum())
-
-
-def test_fx_audit_state_does_not_leak_between_runs() -> None:
-    """Regression (2026-12-24): one FX object reused for a later-dated run and then an earlier
-    one must not raise a false lookahead (nor carry state that could hide a real one)."""
-    fx = fx_const("2014-12-01", 1500)
-    go({"A": MarketBars(mk("A"), bars(updown(), start="2019-01-07"), date(2019, 1, 1))}, fx=fx)
-    go({"A": md()}, fx=fx)                                 # earlier dates, same object
-
-
-def test_research_mode_reports_share_of_trades_below_min_lot() -> None:
-    r = go({"A": md(cs=100000.0), "B": md("B")}, sizing_equity=5000.0)
-    sh = r.counts["research_trades_below_min_lot_share"]
-    assert sh["A"] == 1.0 and sh["B"] == 0.0
-
-
-def test_exit_fill_frees_cap_before_later_closes_regardless_of_priority() -> None:
-    """Regression (G4, 2026-12-24): an exit that fills at a market's open frees its cap room for
-    every close after that open, including markets processed earlier in the priority order. Here
-    cap = 1 position; Z (last in priority) exits at today's open; A (first) signals at today's
-    close and must get the slot."""
-    caps = {**CAPS, "equity": 0.005, "total": 0.04}
-    z = updown(30, 15)                                   # long, then exit during the fall
-    rz = go({"Z": md("Z", closes=z)}, caps=caps).sealed.open_synthetic()["trades"].iloc[0]
-    k = int(rz.exit_idx)                                 # Z's exit fills at the open of bar k
-    a = [100.0] * (k) + [100.0 + 5 * j for j in range(1, 46 - k + 1)]
-    a = a[:len(z)]                                      # A breaks out exactly at bar k's close
-    a[k - 1] = 100.0
-    r = go({"A": md("A", closes=a), "Z": md("Z", closes=z)}, caps=caps, priority=["A", "Z"])
-    at_k = r.decisions[(r.decisions.market == "A")
-                       & (r.decisions.signal_time_utc == bars(z).close_utc[k])]
-    assert len(at_k) == 1 and at_k.iloc[0].reason_code == "OK"

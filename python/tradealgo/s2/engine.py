@@ -9,12 +9,16 @@ Rules implemented (pre-registration §4 strategy B; A-changes; B1-B4; C3; C5; G1
   loosen. A triggered exit stands.
 - Entries and exits fill at the market's next D1 open (bid; buys pay the spread; one spread of
   slippage per side). Sizing: ``risk_per_trade`` of equity at the initial stop distance.
-- Cluster caps and the total cap are on initial risk; a pending entry counts from its decision,
-  an exiting position until its exit fills at the open (processed as its own event, so the room
-  is free for every later close in every market).
+- Each open is an event at the market's real session open (H1: ``timing.session_open_utc``,
+  never before the previous close); at the same instant closes come first. A pending entry
+  counts toward the caps from its decision, an exiting position until its exit fills; the room
+  and the fill's P&L are visible only to orders at or after the open.
+- Positions still open at the end close at their last close with full exit spread and slippage
+  (H1). NaN risk raises (H1). Cap skips carry ``CLUSTER_CAP`` (§3).
 - Each bar is processed at its real close (C5); AUD conversion is point-in-time.
-- Roll hook (G1): optional additive offsets per market make signals, ATR, stops and P&L use a
-  back-adjusted series. Not active until the roll method is ruled on.
+- Rolls (G1/H4): optional additive offsets per market make signals, ATR, stops and P&L use the
+  adjusted series (the gap between contracts is never P&L); financing notional uses the real
+  price.
 
 Outputs on real data are sealed: only counts leave the engine while the study is blind (G2).
 """
@@ -33,14 +37,13 @@ from tradealgo.s2.costs import Costs, require_real_costs
 from tradealgo.s2.financing import financing_nights
 from tradealgo.s2.fx import PointInTimeFX
 from tradealgo.s2.specs import Market, Params
-from tradealgo.s2.timing import check_point_in_time
+from tradealgo.s2.timing import check_point_in_time, session_open_utc
 from tradealgo.strategy.indicators import atr, ema
 from tradealgo.studies import StudyConfig, require_unblind_allowed
 
 MT5_WEEKDAY = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri"}
-# A bar's open is placed just after the previous close of the same market: after every close at
-# that instant, before any later close (D1 bars have no stored open time).
-OPEN_AFTER_CLOSE = pd.Timedelta(microseconds=1)
+CLOSE_EV, OPEN_EV = 0, 1                  # same instant: closes before opens (H1)
+AFTER = pd.Timedelta(microseconds=1)      # an open is never at or before the previous close
 
 
 class SealedError(RuntimeError):
@@ -64,6 +67,10 @@ class Sealed:
             raise SealedError("real-data output: use open(cfg) after unblinding is allowed")
         return self.__payload
 
+    def derive(self, fn: Any) -> Sealed:
+        """A new sealed object holding ``fn(payload)``: summaries stay sealed (criterion 7)."""
+        return Sealed(fn(self.__payload), self.__synthetic, self.__costs)
+
     def open(self, cfg: StudyConfig) -> dict[str, Any]:
         require_unblind_allowed(cfg)
         require_real_costs(self.__costs)
@@ -77,7 +84,7 @@ class MarketBars:
     market: Market
     bars: pd.DataFrame
     first_entry_day: Any                      # date: no entries before (test start / C3)
-    offsets: pd.Series | None = None          # G1 roll hook: additive back-adjustment per bar
+    offsets: pd.Series | None = None          # G1/H4: additive roll adjustment per bar
 
 
 @dataclass
@@ -106,12 +113,14 @@ def indicators(b: pd.DataFrame, p: Params) -> pd.DataFrame:
 def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], caps: dict[str, float],
         risk_per_trade: float, fx: PointInTimeFX, costs: Costs, mode: str = "research",
         sizing_equity: float | None = None, account_aud: float = 5000.0, synthetic: bool = False,
-        entry_schedule: dict[str, dict[int, int]] | None = None, strategy_name: str = "S2-B",
-        test_end: Any = None) -> RunResult:
+        entry_policy: Any = None, strategy_name: str = "S2-B", test_end: Any = None
+        ) -> RunResult:
     """Run the portfolio. ``mode``: "research" (fractional lots) or "realistic" (lot steps and
     min lot). ``sizing_equity``: fixed equity for sizing (None = mark-to-market equity).
-    ``entry_schedule``: market -> {bar index: direction} replaces the rule's entry signals
-    (random-entry benchmark); exits, sizing, caps and costs are unchanged."""
+    ``entry_policy``: replaces the rule's entry signals (random-entry benchmark, criterion 7):
+    ``pick(market, i) -> direction or 0`` is asked on each flat in-test close and
+    ``blocked(market, i)`` is told when a picked entry was not executed. Exits, sizing, caps,
+    fills and costs are unchanged."""
     if mode not in ("research", "realistic"):
         raise ValueError(mode)
     prep: dict[str, dict[str, Any]] = {}
@@ -119,8 +128,11 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
     rank = {m: i for i, m in enumerate(priority)}
     for m, md in data.items():
         b = md.bars.reset_index(drop=True).copy()
-        if md.offsets is not None:                       # G1 back-adjusted series
-            off = md.offsets.reset_index(drop=True)
+        off = np.zeros(len(b))
+        if md.offsets is not None:                       # G1/H4 adjusted series
+            off = md.offsets.reset_index(drop=True).to_numpy(float)
+            if len(off) != len(b) or not np.isfinite(off).all():
+                raise ValueError(f"{m}: roll offsets must be finite, one per bar")
             for col in ("open", "high", "low", "close"):
                 b[col] = b[col] + off
         ind = indicators(b, params)
@@ -130,12 +142,17 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                    "h": b["high"].to_numpy(float), "lo": b["low"].to_numpy(float),
                    "atr": ind["atr"].to_numpy(float), "long": ind["long"].to_numpy(bool),
                    "short": ind["short"].to_numpy(bool), "spec": md.market,
-                   "first": md.first_entry_day}
+                   "first": md.first_entry_day, "off": off}
         cu = list(b["close_utc"])
+        so = list(session_open_utc(b["day"], md.market.open_hour_ny))
+        pm_open = [None] + [max(cu[i - 1] + AFTER, so[i]) for i in range(1, len(cu))]
+        prep[m]["ou"] = pm_open
         for i, t in enumerate(cu):
-            events.append((t, 1, rank[m], m, i))                    # the bar's close
-            if i:                                                    # its open: just after
-                events.append((cu[i - 1] + OPEN_AFTER_CLOSE, 0, rank[m], m, i))   # prev close
+            if i:
+                if not pm_open[i] < t:
+                    raise ValueError(f"{m}: bar {i} opens at {pm_open[i]}, not before its close")
+                events.append((pm_open[i], OPEN_EV, rank[m], m, i))
+            events.append((t, CLOSE_EV, rank[m], m, i))
     events.sort()
 
     fx.last_used = None                          # no state carried over from another run
@@ -146,7 +163,6 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
     decisions: list[DecisionRecord] = []
     eq_t, eq_v = [], []
     mtm: dict[str, float] = {}
-    queue = {m: sorted(v.items()) for m, v in (entry_schedule or {}).items()}
     risk_ratio: list[tuple[str, float]] = []
 
     def spread_px(m: str) -> float:
@@ -161,12 +177,17 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                     tot += x["risk_frac"]
         return tot
 
+    def exit_fill(m: str, raw: float, d: int) -> float:
+        sp = spread_px(m)
+        return raw - costs.slippage_spreads * sp if d > 0 else \
+            raw + sp + costs.slippage_spreads * sp
+
     for t, kind, _, m, i in events:
         pm = prep[m]
         spec: Market = pm["spec"]
-        # 1) open event: fills at this bar's open; a filled exit frees cap room at once, for
-        #    every later close in every market (G4 regression)
-        if kind == 0:
+        # 1) open event at the real session open: fills; a filled exit frees cap room for
+        #    every order at or after this time, in every market (G4, H1)
+        if kind == OPEN_EV:
             if not (m in pend and pend[m]["fill_idx"] == i):
                 continue
             x = pend.pop(m)
@@ -183,11 +204,7 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                           "aud_entry": fx.aud_per(spec.quote_ccy, t_fill)}
             else:
                 p0 = pos.pop(m)
-                d = p0["dir"]
-                if d > 0:
-                    px = pm["o"][i] - costs.slippage_spreads * sp
-                else:
-                    px = pm["o"][i] + sp + costs.slippage_spreads * sp
+                px = exit_fill(m, pm["o"][i], p0["dir"])
                 trades.append(_close(p0, m, i, px, x["reason"], pm, fx, costs, t_fill,
                                      bid=pm["o"][i]))
                 cash += trades[-1]["net_aud"]
@@ -208,9 +225,9 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
                 if i + 1 < len(pm["c"]):
                     pend[m] = {"kind": "exit", "fill_idx": i + 1, "reason": "TRAIL_STOP",
                                "risk_frac": 0.0}
-                else:
-                    trades.append(_close(p0, m, i, c, "END_OF_TEST", pm, fx, costs, t,
-                                         at_close=True))
+                else:                                  # last bar: close here, full costs
+                    trades.append(_close(p0, m, i, exit_fill(m, c, p0["dir"]), "END_OF_TEST",
+                                         pm, fx, costs, t, at_close=True, bid=c))
                     cash += trades[-1]["net_aud"]
                     pos.pop(m)
                     mtm.pop(m, None)
@@ -218,27 +235,29 @@ def run(data: dict[str, MarketBars], params: Params, *, priority: list[str], cap
         elif m not in pend and pm["days"][i] >= pm["first"] and (test_end is None
                                                                  or pm["days"][i] <= test_end):
             d = 0
-            if entry_schedule is not None:
-                q = queue.get(m, [])
-                if q and q[0][0] <= i and not math.isnan(pm["atr"][i]):
-                    d = q.pop(0)[1]
+            if entry_policy is not None:
+                d = entry_policy.pick(m, i)
             elif pm["long"][i]:
                 d = 1
             elif pm["short"][i]:
                 d = -1
             if d:
-                decisions.append(_enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx,
-                                        mode, sizing_equity, cash + sum(mtm.values()),
-                                        committed, pend, risk_ratio, strategy_name))
+                rec = _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode,
+                             sizing_equity, cash + sum(mtm.values()), committed, pend,
+                             risk_ratio, strategy_name)
+                decisions.append(rec)
+                if entry_policy is not None and rec.status is not Status.EXECUTED:
+                    entry_policy.blocked(m, i)
         eq_t.append(t)
         eq_v.append(cash + sum(mtm.values()))
 
-    # end of data: close what is still open at its last close
+    # end of data: close what is still open at its last close, with full exit costs (H1)
     for m in list(pos):
         pm = prep[m]
         i = len(pm["c"]) - 1
-        trades.append(_close(pos.pop(m), m, i, pm["c"][i], "END_OF_TEST", pm, fx, costs,
-                             pm["cu"][i], at_close=True))
+        p0 = pos.pop(m)
+        trades.append(_close(p0, m, i, exit_fill(m, pm["c"][i], p0["dir"]), "END_OF_TEST", pm,
+                             fx, costs, pm["cu"][i], at_close=True, bid=pm["c"][i]))
         cash += trades[-1]["net_aud"]
     if eq_t:
         eq_v[-1] = cash
@@ -274,10 +293,11 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
     per_lot = stop * spec.contract_size * fx.aud_per(spec.quote_ccy, t)
     check_point_in_time({"fx": fx.last_used}, t)
     lots = risk_per_trade * eq / per_lot
-    finite = math.isfinite(lots)                 # NaN with placeholder costs + MTM equity
-    stepped_lots = math.floor(lots / spec.volume_step + 1e-9) * spec.volume_step if finite \
-        else math.nan
-    below_min = finite and stepped_lots < spec.volume_min - 1e-12
+    if not (math.isfinite(lots) and lots > 0):   # e.g. placeholder costs + MTM equity (H1)
+        raise ValueError(f"{m} at {t}: risk is not a positive finite number (equity {eq}); "
+                         "caps cannot be applied")
+    stepped_lots = math.floor(lots / spec.volume_step + 1e-9) * spec.volume_step
+    below_min = stepped_lots < spec.volume_min - 1e-12
     if mode == "realistic":
         stepped = stepped_lots
         if below_min:
@@ -291,12 +311,13 @@ def _enter(m, i, d, t, pm, spec, params, caps, risk_per_trade, fx, mode, sizing_
                           ("total", caps["total"], None)):
         cur = committed(cl)
         if cur + risk_frac > cap + 1e-12:
-            return rec(Status.SKIPPED, ReasonCode.RISK_LIMIT, limit=name, current=round(cur, 6),
-                       max=cap)
+            return rec(Status.SKIPPED, ReasonCode.CLUSTER_CAP, limit=name,
+                       current=round(cur, 6), max=cap)
     if mode == "realistic":
-        risk_ratio.append((m, risk_frac / risk_per_trade))
-    if mode == "research":                         # G3: would this trade fail the min lot?
-        risk_ratio.append((m, -1.0 if below_min else stepped_lots * per_lot / eq / risk_per_trade))
+        risk_ratio.append((m, risk_frac / risk_per_trade, pm["days"][i], math.nan))
+    if mode == "research":                         # G3/H5: would this trade fail the min lot?
+        risk_ratio.append((m, -1.0 if below_min else stepped_lots * per_lot / eq / risk_per_trade,
+                           pm["days"][i], spec.volume_min * per_lot / risk_per_trade))
     pend[m] = {"kind": "enter", "fill_idx": i + 1, "dir": d, "lots": lots, "risk_frac": risk_frac,
                "risk_aud": risk_frac * eq, "stop_dist": stop, "signal_idx": i}
     return rec(Status.EXECUTED, ReasonCode.OK, lots=lots, risk_aud=risk_frac * eq)
@@ -314,7 +335,8 @@ def _close(p0, m, i, px, reason, pm, fx, costs, t_fill, at_close: bool = False,
     nights = financing_nights(entry_day, exit_day, MT5_WEEKDAY[spec.triple_weekday]) \
         if exit_day > entry_day else 0
     rate = costs.fin_long[m] if d > 0 else costs.fin_short[m]
-    notional = p0["entry_px"] * p0["lots"] * spec.contract_size * p0["aud_entry"]
+    real_entry = p0["entry_px"] - pm["off"][p0["entry_idx"]]      # financing on the real price
+    notional = real_entry * p0["lots"] * spec.contract_size * p0["aud_entry"]
     fin = rate / 365.0 * nights * notional
     comm = costs.commission_aud_rt[m] * p0["lots"]
     net = gross + fin - comm
@@ -347,12 +369,12 @@ def _counts(tr: pd.DataFrame, dec: pd.DataFrame, risk_ratio, data, mode) -> dict
         out["min_lot_skip_share"] = {m: round(float(sk.get(m, 0) / sig[m]), 4) if m in sig
                                      else None for m in markets}
     if risk_ratio and mode == "research":
-        rr = pd.DataFrame(risk_ratio, columns=["market", "ratio"])
+        rr = pd.DataFrame(risk_ratio, columns=["market", "ratio", "day", "account_needed"])
         out["research_trades_below_min_lot_share"] = {
             m: round(float((g["ratio"] < 0).mean()), 4) for m, g in rr.groupby("market")}
         out["research_trades_below_min_lot_total"] = round(float((rr["ratio"] < 0).mean()), 4)
     elif risk_ratio:
-        rr = pd.DataFrame(risk_ratio, columns=["market", "ratio"])
+        rr = pd.DataFrame(risk_ratio, columns=["market", "ratio", "day", "account_needed"])
         out["risk_vs_target"] = {m: {k: round(float(v), 3) for k, v in g["ratio"].describe(
             percentiles=[0.05, 0.5, 0.95]).items() if k in ("count", "min", "5%", "50%", "95%",
                                                              "max")}

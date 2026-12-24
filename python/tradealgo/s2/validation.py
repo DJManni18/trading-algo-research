@@ -1,4 +1,4 @@
-"""Study 2 validation suite (pre-registration §4b criteria 1-8, A3, A4, B5, E1, holdout rule).
+"""Study 2 validation suite (§4b criteria 1-8, tripwires, holdout rule; A3, A4, B5, E1, H1, H4).
 
 Every function here computes performance figures. They take *opened* payloads; real-data
 payloads open only through ``Sealed.open(cfg)`` (study guards + real costs). Tests run them on
@@ -111,12 +111,21 @@ def sharpe_interval(r: pd.Series) -> dict[str, float]:
 
 
 # ---- breadth, stability ---------------------------------------------------------------------
-def breadth(trades: pd.DataFrame, sectors: dict[str, str]) -> dict[str, Any]:
-    t = trades.assign(sector=trades["market"].map(sectors),
-                      year=pd.to_datetime(trades["exit_day"]).dt.year)
-    sec = t.groupby("sector")["net_aud"].mean()
-    mkt = t.groupby("market")["net_aud"].sum()
-    yr = t.groupby("year")["net_aud"].sum()
+def yearly_pnl(eq_daily: pd.Series, start_equity: float) -> pd.Series:
+    """Mark-to-market P&L per calendar year from daily equity (H1: not by trade exit date)."""
+    d = eq_daily.diff()
+    d.iloc[0] = eq_daily.iloc[0] - start_equity
+    return d.groupby(pd.DatetimeIndex(eq_daily.index).year).sum()
+
+
+def breadth(trades: pd.DataFrame, sectors: dict[str, str], eq_daily: pd.Series,
+            start_equity: float) -> dict[str, Any]:
+    """Criterion 4. Net expectancy = mean net R per trade (H1), by sector and by market; net
+    profit after removing the single best calendar year (daily mark-to-market P&L)."""
+    t = trades.assign(sector=trades["market"].map(sectors))
+    sec = t.groupby("sector")["r"].mean()
+    mkt = t.groupby("market")["r"].mean()
+    yr = yearly_pnl(eq_daily, start_equity)
     return {"sectors_positive": int((sec > 0).sum()), "n_sectors": len(sec),
             "markets_positive": int((mkt > 0).sum()), "n_markets": len(mkt),
             "net_without_best_year": float(yr.sum() - yr.max()) if len(yr) else float("nan")}
@@ -133,8 +142,13 @@ def sub_period_returns(eq_daily: pd.Series) -> list[float]:
 
 
 # ---- holdout rule (§4b) -----------------------------------------------------------------------
-def block_bootstrap_p5(r: pd.Series, horizon: int, block: int = 63, n_draws: int = 10_000,
-                       seed: int = 2) -> float:
+HOLDOUT_MIN_TRADES = 40
+HOLDOUT_BLOCK = 63         # 3-month blocks
+HOLDOUT_DRAWS = 10_000
+
+
+def block_bootstrap_p5(r: pd.Series, horizon: int, block: int = HOLDOUT_BLOCK,
+                       n_draws: int = HOLDOUT_DRAWS, seed: int = 2) -> float:
     """5th percentile of ``horizon``-day compounded returns from a block bootstrap (3-month
     blocks) of daily returns."""
     rng = np.random.default_rng(seed)
@@ -143,6 +157,34 @@ def block_bootstrap_p5(r: pd.Series, horizon: int, block: int = 63, n_draws: int
     starts = rng.integers(0, len(x) - block + 1, size=(n_draws, nb))
     path = x[(starts[:, :, None] + np.arange(block)).reshape(n_draws, -1)[:, :horizon]]
     return float(np.quantile(np.prod(1 + path, axis=1) - 1, 0.05))
+
+
+def holdout_verdict(*, n_trades: int, holdout_max_dd: float, holdout_return: float,
+                    oos_mc_dd_p95: float, oos_boot_p5: float) -> str:
+    """§4b holdout rule: INCONCLUSIVE below 40 trades; PASS needs holdout max drawdown <= the
+    OOS MC p95 drawdown AND holdout net return >= the bootstrap 5th percentile."""
+    if n_trades < HOLDOUT_MIN_TRADES:
+        return "INCONCLUSIVE"
+    return "PASS" if holdout_max_dd <= oos_mc_dd_p95 and holdout_return >= oos_boot_p5 \
+        else "FAIL"
+
+
+# ---- tripwires (§4b: bug hunt before any verdict) ---------------------------------------------
+TRIP_SHARPE, TRIP_WIN, TRIP_R2 = 1.5, 0.55, 0.95
+
+
+def log_equity_r2(eq_daily: pd.Series) -> float:
+    y = np.log(eq_daily.to_numpy(float))
+    x = np.arange(len(y), dtype=float)
+    if len(y) < 3 or np.std(y) == 0:
+        return float("nan")
+    return float(np.corrcoef(x, y)[0, 1] ** 2)
+
+
+def tripwires(sharpe_value: float, win_rate: float, r2: float) -> dict[str, bool]:
+    """True = tripped. Any trip means a bug hunt before a verdict."""
+    return {"sharpe": sharpe_value > TRIP_SHARPE, "win_rate": win_rate > TRIP_WIN,
+            "log_equity_r2": r2 > TRIP_R2}
 
 
 # ---- benchmarks (reported) --------------------------------------------------------------------
@@ -161,41 +203,73 @@ def equal_risk_basket(returns: pd.DataFrame, vol_days: int = 60) -> pd.Series:
 
 
 # ---- criteria -----------------------------------------------------------------------------------
+def judge(m: dict[str, Any]) -> dict[int, bool]:
+    """The 8 frozen thresholds (§4b) applied to computed metrics ``m``:
+    n_trades, trades_per_market {market: n}, n_universe, sharpe, max_dd, mc_dd_p95,
+    sectors_positive, markets_positive, net_without_best_year, pf_stress, sharpe_stress, dsr,
+    expectancy_r, random_r (mean R of each random-entry run), sub_period_returns (4)."""
+    tpm = m["trades_per_market"]
+    return {
+        1: m["n_trades"] >= 300 and len(tpm) == m["n_universe"] and min(tpm.values()) >= 20,
+        2: m["sharpe"] >= 0.40,
+        3: m["max_dd"] < 0.25 and m["mc_dd_p95"] < 0.35,
+        4: m["sectors_positive"] >= 3 and m["markets_positive"] >= 5
+           and m["net_without_best_year"] > 0,
+        5: m["pf_stress"] > 1.0 and m["sharpe_stress"] > 0.20,
+        6: m["dsr"] >= 0.95,
+        7: m["expectancy_r"] > float(np.quantile(m["random_r"], 0.95)),
+        8: sum(x > 0 for x in m["sub_period_returns"]) >= 3 and len(m["sub_period_returns"]) == 4,
+    }
+
+
+def e1_checks(w: dict[str, float]) -> dict[int, bool]:
+    """E1: criteria 2, 5 and 6 must also pass without HK50."""
+    return {2: w["sharpe"] >= 0.40, 5: w["pf_stress"] > 1.0 and w["sharpe_stress"] > 0.20,
+            6: w["dsr"] >= 0.95}
+
+
+def go_decision(all_8: bool, e1: dict[int, bool] | None,
+                roll_variants_go: dict[str, bool] | None) -> bool | None:
+    """GO needs all 8 criteria, E1 (without HK50), and the same GO under each H4 roll treatment
+    (whole gap on the first day / the last day of each roll window). None until all exist."""
+    if e1 is None or roll_variants_go is None:
+        return None
+    if set(roll_variants_go) != {"first_day", "last_day"}:
+        raise ValueError("H4: roll variants 'first_day' and 'last_day' are both required")
+    return bool(all_8 and all(e1.values()) and all(roll_variants_go.values()))
+
+
 def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str],
              trial_sharpes: list[float], stressed: dict[str, float], random_r: list[float],
-             risk: float, years: float = 12.0,
-             without_hk50: dict[str, float] | None = None) -> dict[str, Any]:
-    """The 8 frozen criteria (§4b) plus E1. ``stressed``: {'pf', 'sharpe'} at costs x1.5.
-    ``random_r``: mean net R of each random-entry run. ``without_hk50``: {'sharpe', 'pf_stress',
-    'sharpe_stress', 'dsr'} of the run without HK50 (E1)."""
+             risk: float, start_equity: float, years: float = 12.0,
+             without_hk50: dict[str, float] | None = None,
+             roll_variants_go: dict[str, bool] | None = None) -> dict[str, Any]:
+    """The 8 frozen criteria (§4b), tripwires, E1 and the H4 roll condition.
+    ``stressed``: {'pf', 'sharpe'} at costs x1.5. ``random_r``: mean net R of each valid
+    random-entry run. ``without_hk50``: {'sharpe', 'pf_stress', 'sharpe_stress', 'dsr'} of the
+    run without HK50 (E1). ``roll_variants_go``: {'first_day': go, 'last_day': go} (H4)."""
     r = daily_returns(equity)
     eqd = daily_equity(equity)
     sr = sharpe(r)
     mc = mc_trades(trades["r"].to_numpy(), risk, years=years)
-    br = breadth(trades, sectors)
+    br = breadth(trades, sectors, eqd, start_equity)
     ds = deflated(r, trial_sharpes, years)
-    per_mkt = trades.groupby("market").size()
-    sub = sub_period_returns(eqd)
-    exp_r = float(trades["r"].mean())
-    c = {
-        1: len(trades) >= 300 and int(per_mkt.min()) >= 20 and len(per_mkt) == len(sectors),
-        2: sr >= 0.40,
-        3: max_drawdown(eqd) < 0.25 and mc["dd_p95"] < 0.35,
-        4: br["sectors_positive"] >= 3 and br["markets_positive"] >= 5
-           and br["net_without_best_year"] > 0,
-        5: stressed["pf"] > 1.0 and stressed["sharpe"] > 0.20,
-        6: ds["dsr"] >= 0.95,
-        7: exp_r > float(np.quantile(random_r, 0.95)),
-        8: sum(x > 0 for x in sub) >= 3,
-    }
-    out: dict[str, Any] = {"criteria": c, "all_8": all(c.values()), "sharpe": sr, "mc": mc,
-                           "breadth": br, "dsr": ds, "sub_periods": sub, "expectancy_r": exp_r}
-    if without_hk50 is not None:
-        e1 = {2: without_hk50["sharpe"] >= 0.40,
-              5: without_hk50["pf_stress"] > 1.0 and without_hk50["sharpe_stress"] > 0.20,
-              6: without_hk50["dsr"] >= 0.95}
+    m = {"n_trades": len(trades),
+         "trades_per_market": trades.groupby("market").size().to_dict(),
+         "n_universe": len(sectors), "sharpe": sr, "max_dd": max_drawdown(eqd),
+         "mc_dd_p95": mc["dd_p95"], "sectors_positive": br["sectors_positive"],
+         "markets_positive": br["markets_positive"],
+         "net_without_best_year": br["net_without_best_year"], "pf_stress": stressed["pf"],
+         "sharpe_stress": stressed["sharpe"], "dsr": ds["dsr"],
+         "expectancy_r": float(trades["r"].mean()), "random_r": random_r,
+         "sub_period_returns": sub_period_returns(eqd)}
+    c = judge(m)
+    win = float((trades["net_aud"] > 0).mean())
+    out: dict[str, Any] = {"criteria": c, "all_8": all(c.values()), "metrics": m, "mc": mc,
+                           "breadth": br, "dsr": ds,
+                           "tripwires": tripwires(sr, win, log_equity_r2(eqd))}
+    e1 = e1_checks(without_hk50) if without_hk50 is not None else None
+    if e1 is not None:
         out["e1_without_hk50"] = e1
-        out["go"] = out["all_8"] and all(e1.values())
-    else:
-        out["go"] = None                       # E1 must be evaluated before any GO
+    out["go"] = go_decision(out["all_8"], e1, roll_variants_go)
     return out

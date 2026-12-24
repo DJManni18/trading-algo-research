@@ -43,3 +43,14 @@ def check_point_in_time(used: dict[str, pd.Timestamp], t: pd.Timestamp) -> None:
     late = {k: v for k, v in used.items() if v > t}
     if late:
         raise LookaheadError(f"decision at {t} used bars closing later: {late}")
+
+
+def session_open_utc(days: pd.Series, open_hours_ny: list[int]) -> pd.Series:
+    """Real session open of each bar (Addendum H1): the market's B2 opening hour, New York time,
+    on the calendar day before the bar's trading date; the later hour when two are listed
+    (hour-bucket start). The engine never places an open before the previous close."""
+    h = max(open_hours_ny)
+    if not 17 <= h <= 23:
+        raise ValueError(f"open hour {h} must lie after the 17:00 NY day boundary")
+    d = pd.to_datetime(pd.Series(days)).dt.tz_localize(None) - pd.Timedelta(days=1)
+    return (d + pd.Timedelta(hours=h)).dt.tz_localize("America/New_York").dt.tz_convert("UTC")

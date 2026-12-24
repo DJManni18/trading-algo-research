@@ -38,6 +38,7 @@ class ReasonCode(StrEnum):
     DUPLICATE_SIGNAL = "DUPLICATE_SIGNAL"
     BROKER_REJECT = "BROKER_REJECT"       # live only, carries the retcode
     END_OF_TEST = "END_OF_TEST"           # backtest only: next open falls after the test period
+    CLUSTER_CAP = "CLUSTER_CAP"           # Study 2: a risk-cluster or total cap would be breached
 
 
 # Plain-English template per code. Placeholders are filled from ``DecisionRecord.values``.
@@ -61,6 +62,7 @@ TEMPLATES: dict[ReasonCode, str] = {
                                  "is already open.",
     ReasonCode.BROKER_REJECT: "Rejected by broker: retcode {retcode} ({retcode_text}).",
     ReasonCode.END_OF_TEST: "Not filled: the test period ends before the next open of {symbol}.",
+    ReasonCode.CLUSTER_CAP: "Skipped: cap '{limit}' at {current} open initial risk (max {max}).",
 }
 
 

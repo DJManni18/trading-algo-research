@@ -1,0 +1,113 @@
+"""Addendum H3: re-plant the 22 errors of the first gate review (plus 5 for the H1 fixes) and
+check that the Study 2 tests catch each one. Each plant is applied to a throwaway copy of
+python/ and the Study 2 tests run against that copy; the repository is never modified.
+Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/runs/plants_h3.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[3] / "python"
+TESTS = ["tests/test_s2.py", "tests/test_s2_engine.py", "tests/test_s2_validation.py",
+         "tests/test_s2_costs.py", "tests/test_s2_fx.py", "tests/test_s2_specs.py"]
+E, V = "tradealgo/s2/engine.py", "tradealgo/s2/validation.py"
+
+PLANTS = [  # (id, description, file, old, new); id 0 = unmodified baseline, must pass
+    (0, "baseline (no plant)", E, "", ""),
+    (1, "breakout uses the next close", E, "& (c >= hh)", "& (c.shift(-1) >= hh)"),
+    (2, "trailing stop uses the entry-day ATR", E, 'a = pm["atr"][i]\n',
+     'a = pm["atr"][p0["entry_idx"]]\n'),
+    (3, "stop uses the previous day's ATR", E, 'a = pm["atr"][i]\n', 'a = pm["atr"][i - 1]\n'),
+    (4, "pending entries ignored by the cap", E, "for d in (pos, pend):", "for d in (pos,):"),
+    (5, "G4 fix reverted (fill at own close, rank order)", E,
+     "events.sort()", "events.sort(key=lambda e: (e[0] if e[1] == 0 else "
+     "prep[e[3]]['cu'][e[4]], e[2], -e[1]))"),
+    (6, "FX uses the next rate", "tradealgo/s2/fx.py", 'side="right")) - 1',
+     'side="right"))\n        p = min(p, len(ix) - 1)'),
+    (7, "Sealed.open skips the guards", E, "        require_unblind_allowed(cfg)\n", ""),
+    (8, "stress leaves commission unscaled", "tradealgo/s2/costs.py",
+     '"commission_aud_rt": {m: v * k', '"commission_aud_rt": {m: v * 1'),
+    (9, "placeholder costs accepted as real", "tradealgo/s2/costs.py",
+     "    if costs.placeholder or any(", "    if False and any("),
+    (10, "holdout rows returned", "tradealgo/s2/data.py",
+     'return d[d["day"] < limit] if not holdout', 'return d if not holdout'),
+    (11, "entry fills at the signal close", E,
+     'px = pm["o"][i] + sp + costs.slippage_spreads * sp',
+     'px = pm["c"][i - 1] + sp + costs.slippage_spreads * sp'),
+    (12, "short exit skips the spread", E, "raw + sp + costs.slippage_spreads * sp",
+     "raw + costs.slippage_spreads * sp"),
+    (13, "short entry has no slippage", E, 'px = pm["o"][i] - costs.slippage_spreads * sp',
+     'px = pm["o"][i]'),
+    (14, "financing doubled", E, "fin = rate / 365.0 * nights * notional",
+     "fin = 2 * rate / 365.0 * nights * notional"),
+    (15, "fill FX taken at the fill bar's close (lookahead)", E,
+     't_fill = pm["cu"][i - 1]', 't_fill = pm["cu"][i]'),
+    (16, "criterion 7 uses the median", V, 'np.quantile(m["random_r"], 0.95)',
+     'np.quantile(m["random_r"], 0.5)'),
+    (17, "GO ignores E1", V, "all_8 and all(e1.values()) and", "all_8 and"),
+    (18, "random direction always long", "tradealgo/s2/random_entries.py",
+     "return int(self.rng.choice([-1, 1]))", "return 1"),
+    (19, "criterion 1 drops the 20-per-market floor", V, " and min(tpm.values()) >= 20", ""),
+    (20, "criterion 8 needs only 2 of 4 periods", V,
+     'm["sub_period_returns"]) >= 3', 'm["sub_period_returns"]) >= 2'),
+    (21, "MC drawdown uses the median instead of p95", V,
+     '"dd_p95": float(np.quantile(dd, 0.95))', '"dd_p95": float(np.median(dd))'),
+    (22, "bootstrap block 21 days instead of 63", V, "HOLDOUT_BLOCK = 63", "HOLDOUT_BLOCK = 21"),
+    # H1 fixes
+    (23, "H1 reverted: open 1 us after the previous close", E,
+     "pm_open = [None] + [max(cu[i - 1] + AFTER, so[i])",
+     "pm_open = [None] + [(cu[i - 1] + AFTER)"),
+    (24, "H1 reverted: end-of-test close without costs", E,
+     'trades.append(_close(p0, m, i, exit_fill(m, pm["c"][i], p0["dir"]), "END_OF_TEST"',
+     'trades.append(_close(p0, m, i, pm["c"][i], "END_OF_TEST"'),
+    (25, "H1 reverted: NaN risk ignored", E,
+     "    if not (math.isfinite(lots) and lots > 0):", "    if lots <= 0:"),
+    (26, "H1 reverted: reason code RISK_LIMIT", E, "ReasonCode.CLUSTER_CAP, limit=name",
+     "ReasonCode.RISK_LIMIT, limit=name"),
+    (27, "H1 reverted: 1-minute lookup", "tradealgo/s2/crosscheck.py",
+     "searchsorted(pd.DatetimeIndex(t) - M1_BAR", "searchsorted(pd.DatetimeIndex(t)"),
+]
+
+
+def main() -> int:
+    caught = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for pid, desc, rel, old, new in PLANTS:
+            root = Path(tmp) / f"p{pid}"                 # same layout: python/ and config/
+            dst = root / "python"
+            shutil.copytree(SRC, dst, ignore=shutil.ignore_patterns("__pycache__", ".pytest*"))
+            shutil.copytree(SRC.parent / "config", root / "config")
+            shutil.copytree(SRC.parent / "data" / "specs", root / "data" / "specs")
+            f = dst / rel
+            s = f.read_text("utf-8")
+            if pid and s.count(old) < 1:
+                print(f"{pid:2d} PLANT FAILED TO APPLY: {desc}")
+                return 2
+            if pid:
+                f.write_text(s.replace(old, new), "utf-8")
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+                                *TESTS], cwd=dst, capture_output=True, text=True,
+                               env={**os.environ, "PYTHONPATH": str(dst)})
+            ok = r.returncode != 0
+            if pid == 0:
+                if ok:
+                    print("baseline FAILS in the copy; fix the harness first\n" + r.stdout[-2000:])
+                    return 2
+                print(" 0 baseline passes")
+                continue
+            caught += ok
+            first = next((ln for ln in r.stdout.splitlines() if ln.startswith("FAILED")), "")
+            print(f"{pid:2d} {'caught' if ok else 'MISSED'}: {desc}  {first[:90]}")
+            shutil.rmtree(root, ignore_errors=True)
+    print(f"caught {caught} of {len(PLANTS) - 1}")
+    return 0 if caught == len(PLANTS) - 1 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

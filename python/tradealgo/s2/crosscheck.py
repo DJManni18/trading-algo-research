@@ -48,9 +48,13 @@ def clean_index_m1(m1: pd.DataFrame, bar_pct: float = 0.10, day_pct: float = 0.1
     return out, pd.DataFrame(log, columns=["day", "what", "n"]).sort_values("day")
 
 
+M1_BAR = pd.Timedelta(minutes=1)   # HistData M1 bars are stamped at their opening minute (H1)
+
+
 def close_at(m1_close: pd.Series, t: pd.Series) -> tuple[np.ndarray, np.ndarray]:
-    """Last independent close at or before each time in ``t``; also the M1 position."""
-    pos = m1_close.index.searchsorted(pd.DatetimeIndex(t), side="right") - 1
+    """Last independent close known at each time in ``t``: an M1 bar stamped ``s`` has closed
+    at ``s + 1 min``, so only bars with ``s + 1 min <= t`` are used (H1). Also the position."""
+    pos = m1_close.index.searchsorted(pd.DatetimeIndex(t) - M1_BAR, side="right") - 1
     vals = np.where(pos >= 0, m1_close.to_numpy()[np.clip(pos, 0, None)], np.nan)
     return vals, pos
 
@@ -62,7 +66,8 @@ def range_containment(fu: pd.DataFrame, m1: pd.DataFrame, max_atr: float = 0.25)
     fu = fu.sort_values("day").reset_index(drop=True).copy()
     fu["atr_prev"] = atr(fu["high"], fu["low"], fu["close"], 100).shift(1)
     edges = pd.DatetimeIndex(fu["close_utc"])
-    which = edges.searchsorted(m1.index, side="left")      # bar i covers (edge[i-1], edge[i]]
+    # an M1 bar stamped s ends at s + 1 min; Fusion bar i covers (edge[i-1], edge[i]] (H1)
+    which = edges.searchsorted(m1.index + M1_BAR, side="left")
     g = m1.groupby(which)
     hi, lo, n = g["high"].max(), g["low"].min(), g.size()
     fu["ind_high"] = hi.reindex(fu.index)
