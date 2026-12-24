@@ -3,6 +3,40 @@
 Places where the pre-registration (PREREG) or INTERFACE.md is silent, ambiguous or looks
 inconsistent with the inputs. Each item gives the reading implemented in `core.py`.
 
+## Status after Addendum K
+
+| Item | Status |
+|---|---|
+| Q1 offsets | **Resolved in the inputs.** The current datasets agree with INTERFACE: signals rebuilt from the file prices differ from `trades.csv` on 3 of 280 roll-market exits (file + offset: 91). |
+| Q2 sizing time | Settled by K1 (S2, S5). |
+| Q3, Q4 financing | Settled by K1 (S1). |
+| Q5 fill FX | Settled by K1 (S2). |
+| Q6, Q7 marking | Settled by K1 (S4): own-market closes at that close's rate, zero until the first close. |
+| Q8 commission | Settled by K1 (S3). |
+| Q9 end of test | FX settled by K1. The nights reading (E..L-1) is still mine. |
+| Q11, Q12 daily series, k | Settled by K2, K3. |
+| Q13 DSR | Moments and T settled by K2. N = len(list) and the variance reading stand. See N1. |
+| Q15, Q16 best year, sub-periods | Settled by K2. |
+| ATR start, equity point vs open fill | Settled earlier from the text (code comments M1, M3). |
+| Q10, Q14, Q17-Q25 | Unchanged. |
+
+The text of Q1-Q16 below is the original record; where the table says settled, K replaces it.
+
+## New after Addendum K
+
+- **N1. DSR: sqrt(T) or sqrt(T - 1)?** (K2, A3) K2 says "follows A3 everywhere" and T = number
+  of daily returns. A3 writes the variance as (...) / T, which gives z = (SR - SR0) x sqrt(T) /
+  sqrt(...). The usual Bailey & Lopez de Prado DSR uses sqrt(T - 1). **Used: sqrt(T - 1), with
+  T = number of returns.** This changes output: with sqrt(T), `dsr` moves at the 6th decimal or
+  more in d03 and d11 (largest 1.5e-4). No pass/fail changes in d00-d23.
+- **N2. NaN in JSON.** (K2) An empty sub-period is written as the literal `NaN` in
+  `criteria.json`. INTERFACE gives no representation. Alternative: null.
+- **N3. Drawdown peak.** (K2, crit. 3) With no placeholder day, the running peak still starts at
+  `start_equity`, so a losing first day counts as drawdown. Alternative: peak from the first
+  day's equity.
+- **N4. `test_start` absent.** The current `params.json` files have no `test_start`, so the
+  earliest `first_entry_day` is used (K2, synthetic data).
+
 ## Q1. Input consistency: which series is "adjusted"? (check this first)
 - **Looked at:** INTERFACE "bars" (file prices ARE the adjusted series; real = adjusted - offset);
   G1, H4, I2.

@@ -1,7 +1,7 @@
 """Independent build (Addendum J3(b)) of everything after the Study 2 trade list.
 
 Rules: PREREGISTRATION.md (with addenda) and INTERFACE.md only. Judgement calls are
-listed in QUESTIONS.md; the Q numbers in comments refer to it.
+listed in QUESTIONS.md; the Q numbers in comments refer to it. K1-K2 are Addendum K.
 """
 from __future__ import annotations
 
@@ -32,17 +32,6 @@ def ny_time(day: dt.date, hour: int) -> dt.datetime:
     return dt.datetime(day.year, day.month, day.day, hour, tzinfo=NY).astimezone(UTC)
 
 
-def trading_day(t: dt.datetime) -> dt.date:
-    """J1: exactly 17:00 NY belongs to the day ending then; later or weekend rolls on."""
-    local = t.astimezone(NY)
-    day = local.date()
-    if local.time() > dt.time(17, 0):
-        day += dt.timedelta(days=1)
-    while day.weekday() >= 5:
-        day += dt.timedelta(days=1)
-    return day
-
-
 @dataclass
 class Market:
     spec: dict
@@ -58,12 +47,6 @@ class Market:
         """H1: B2 hour (later of two) on the day before, never before the previous close."""
         t = ny_time(self.day[i] - dt.timedelta(days=1), max(self.spec["open_hour_ny"]))
         return max(t, self.close_t[i - 1]) if i > 0 else t
-
-    def last_close_at(self, t: dt.datetime) -> int:
-        return int(np.searchsorted(self.stamps, t.timestamp(), side="right")) - 1
-
-    def __post_init__(self) -> None:
-        self.stamps = np.array([t.timestamp() for t in self.close_t])
 
 
 class Fx:
@@ -150,7 +133,7 @@ class Trade:
     exit_t: dt.datetime
     entry_px: float
     exit_px: float
-    rollovers: list = field(default_factory=list)  # (time, price_real, weight, fx)
+    rollovers: list = field(default_factory=list)  # (time, price_real, weight, fx, server day)
     lots: float = 0.0
     risk_aud: float = 0.0
     gross: float = 0.0
@@ -195,7 +178,7 @@ def build_trades(ds: Dataset, stress: float) -> list:
                                         day.toordinal(), side="right")) - 1
                 weight = 3 if day.weekday() + 1 == m.spec["triple_weekday"] else 1
                 t.rollovers.append((roll_t, float(m.close[j] - m.offset[j]), weight,
-                                    ds.fx.to_aud(m.spec["quote_ccy"], roll_t)))  # Q4
+                                    ds.fx.to_aud(m.spec["quote_ccy"], roll_t), day))  # K1
             day += dt.timedelta(days=1)
         out.append(t)
     return out
@@ -209,51 +192,63 @@ class Result:
 
 
 def simulate(ds: Dataset, stressed: bool = False) -> Result:
-    """Chronological account: at one instant, rollovers and closes (marks, sizing,
-    end-of-test exits) come first, then open-time fills (H1)."""
+    """Chronological account. At one instant (K1): financing and closes (marks, end-of-test
+    exits), then sizing and the equity point, then open-time fills. Every change in equity is
+    also filed under its K2 date for the daily series."""
     p = ds.params
     stress = STRESS if stressed else 1.0
     trades = build_trades(ds, stress)
     atr = {n: wilder_atr(m, p["atr"]) for n, m in ds.markets.items()}
     close_times = sorted({t for m in ds.markets.values() for t in m.close_t})
 
-    # (time, phase, sequence, kind, trade index, payload)
+    # (time, phase, sequence, kind, trade or market, payload)
     events = []
     for k, t in enumerate(trades):
         m = ds.markets[t.name]
         events.append((m.close_t[t.signal_idx], 2, k, "size", k, None))
-        events.append((t.entry_t, 3, k, "entry", k, None))
-        events.append((t.exit_t, 1 if t.reason == "END_OF_TEST" else 3, k, "exit", k, None))
+        events.append((t.entry_t, 4, k, "entry", k, None))
+        events.append((t.exit_t, 1.5 if t.reason == "END_OF_TEST" else 4, k, "exit", k, None))
         events.extend((r[0], 0, k, "roll", k, r) for r in t.rollovers)
+    for j, (name, m) in enumerate(ds.markets.items()):
+        events.extend((t, 1, j, "close", name, i) for i, t in enumerate(m.close_t))
     # SETTLED M3 (H1 "at the same instant, closes are processed before opens"): a close's
     # equity point comes before an open fill placed at that same instant.
-    events += [(t, 2.5, 0, "mark", -1, None) for t in close_times]
+    events += [(t, 3, 0, "point", -1, None) for t in close_times]
     events.sort(key=lambda e: (e[0], e[1], e[2]))
 
     cash = float(p["start_equity"])
     live: set = set()
+    marks: dict = {}  # trade -> AUD mark at its market's latest close since entry
+    amounts: dict = {}  # K2 date -> change in equity
     equity: list = []
 
-    def account(now: dt.datetime) -> float:
-        total = cash
-        for k in sorted(live):
-            t = trades[k]
-            m = ds.markets[t.name]
-            mark = m.close[m.last_close_at(now)]  # Q6, Q7
-            total += ((mark - t.entry_px) * t.sign * t.lots * m.spec["contract_size"]
-                      * ds.fx.to_aud(m.spec["quote_ccy"], now))
-        return float(total)
+    def book(day: dt.date, value: float) -> None:
+        amounts[day] = amounts.get(day, 0.0) + value
+
+    def account() -> float:
+        return float(cash + sum(marks[k] for k in sorted(marks)))
 
     for now, _, _, kind, k, payload in events:
-        if kind == "mark":
-            equity.append((now, account(now)))
+        if kind == "point":
+            equity.append((now, account()))
+            continue
+        if kind == "close":
+            m = ds.markets[k]
+            for n in sorted(live):
+                t = trades[n]
+                if t.name != k:
+                    continue
+                value = float((m.close[payload] - t.entry_px) * t.sign * t.lots
+                              * m.spec["contract_size"] * ds.fx.to_aud(m.spec["quote_ccy"], now))
+                book(m.day[payload], value - marks.get(n, 0.0))
+                marks[n] = value
             continue
         t = trades[k]
         m = ds.markets[t.name]
         size = m.spec["contract_size"]
         rt_comm = ds.costs[t.name]["commission_aud_rt"] * stress
         if kind == "size":
-            base = p["sizing_equity"] if p["sizing_equity"] is not None else account(now)
+            base = p["sizing_equity"] if p["sizing_equity"] is not None else account()
             dist = p["stop_atr"] * atr[t.name][t.signal_idx]
             per_lot = dist * size * ds.fx.to_aud(m.spec["quote_ccy"], now)  # Q2
             lots = max(base * p["risk_per_trade"], 0.0) / per_lot
@@ -263,40 +258,51 @@ def simulate(ds: Dataset, stressed: bool = False) -> Result:
                 if lots < m.spec["volume_min"] - 1e-12:
                     lots = 0.0
             t.lots, t.risk_aud = float(lots), float(lots * per_lot)
+        elif t.lots == 0:  # skipped: no money, no dates
+            if kind == "roll":
+                t.nights += payload[2]
         elif kind == "entry":
-            half = rt_comm * t.lots / 2.0  # Q8
+            half = rt_comm * t.lots / 2.0  # K1
             cash -= half
             t.commission += half
             live.add(k)
+            book(m.day[t.entry_idx], -half)
         elif kind == "roll":
-            _, price, weight, fx = payload
+            _, price, weight, fx, day = payload
             rate = ds.costs[t.name]["fin_long" if t.sign > 0 else "fin_short"]
             if stressed:
                 rate -= (STRESS - 1.0) * ds.costs[t.name]["fin_markup"]
-            amount = rate / 365.0 * weight * price * size * t.lots * fx  # Q3
+            amount = rate / 365.0 * weight * price * size * t.lots * fx  # K1
             cash += amount
             t.financing += amount
             t.nights += weight
+            book(day, amount)
         else:  # exit
             half = rt_comm * t.lots / 2.0
             t.gross = float((t.exit_px - t.entry_px) * t.sign * t.lots * size
-                            * ds.fx.to_aud(m.spec["quote_ccy"], now))  # Q5
+                            * ds.fx.to_aud(m.spec["quote_ccy"], now))  # K1
             cash += t.gross - half
             t.commission += half
             live.discard(k)
+            book(m.day[t.exit_idx], t.gross - half - marks.pop(k, 0.0))
 
-    daily: dict = {}
-    for when, value in equity:
-        daily[trading_day(when)] = value
-    return Result(trades, equity, sorted(daily.items()))
+    # K2 daily series: every trading date in the test, plus any other date carrying an amount.
+    start = dt.date.fromisoformat(
+        p.get("test_start") or min(m.spec["first_entry_day"] for m in ds.markets.values()))
+    days = {d for m in ds.markets.values() for d in m.day if d >= start} | set(amounts)
+    daily, running = [], float(p["start_equity"])
+    for day in sorted(days):
+        running += amounts.get(day, 0.0)
+        daily.append((day, float(running)))
+    return Result(trades, equity, daily)
 
 
 def stats(ds: Dataset, res: Result) -> dict:
     start = float(ds.params["start_equity"])
     eq = np.array([v for _, v in res.daily])
     path = np.concatenate([[start], eq])
-    ret = path[1:] / path[:-1] - 1.0  # Q11
-    k = len(ret) / ds.params["years"]  # Q12
+    ret = path[1:] / path[:-1] - 1.0  # K2
+    k = len(ret) / ds.params["years"]  # K2
     sd = ret.std(ddof=1)
     sr = float(ret.mean() / sd) if sd > 0 else 0.0
     peak = np.maximum.accumulate(path)
@@ -331,22 +337,21 @@ def deflated_sharpe(st: dict, trial_sharpes: list) -> float:
     sr0 /= np.sqrt(st["k"])
     if ret.std() == 0:
         return 0.0
-    z = (ret - ret.mean()) / ret.std()  # population moments
-    skew, kurt = float(np.mean(z ** 3)), float(np.mean(z ** 4))
+    series = pd.Series(ret)  # K2: bias-corrected G1 and G2 + 3
+    skew, kurt = float(series.skew()), float(series.kurt()) + 3.0
     denom = 1 - skew * sr + (kurt - 1) / 4 * sr ** 2
     return float(NORM.cdf((sr - sr0) * np.sqrt(len(ret) - 1) / np.sqrt(denom)))
 
 
-def year_changes(ds: Dataset, res: Result) -> tuple[dict, dict]:
-    """Year-end equity and the equity at the start of each year with data."""
-    ends: dict = {}
+def period_change(ds: Dataset, res: Result, lo: int, hi: int):
+    """(equity before the period, equity at its last day), or None if it has no day (K2)."""
+    before, last = float(ds.params["start_equity"]), None
     for day, value in res.daily:
-        ends[day.year] = value
-    starts, prev = {}, float(ds.params["start_equity"])
-    for year in sorted(ends):
-        starts[year] = prev
-        prev = ends[year]
-    return starts, ends
+        if day.year < lo:
+            before = value
+        elif day.year <= hi:
+            last = value
+    return None if last is None else (before, last)
 
 
 def criteria(ds: Dataset, base: Result, stress: Result) -> dict:
@@ -361,15 +366,17 @@ def criteria(ds: Dataset, base: Result, stress: Result) -> dict:
     markets_pos = sum(1 for v in per_market.values() if v and np.mean(v) > 0)
     sectors_pos = sum(1 for v in per_sector.values() if np.mean(v) > 0)
 
-    starts, ends = year_changes(ds, base)
-    pnl = {y: ends[y] - starts[y] for y in ends}
+    pnl = []
+    for year in sorted({d.year for d, _ in base.daily}):
+        before, last = period_change(ds, base, year, year)
+        pnl.append(last - before)
     total = base.daily[-1][1] - float(ds.params["start_equity"])
-    without_best = float(total - max(pnl.values()))  # Q15
+    without_best = float(total - max(pnl))  # K2
 
     subs = []
     for lo, hi in SUB_PERIODS:
-        years = [y for y in ends if lo <= y <= hi]
-        subs.append(float(ends[max(years)] / starts[min(years)] - 1.0) if years else 0.0)  # Q16
+        change = period_change(ds, base, lo, hi)  # K2: no day -> NaN, which fails
+        subs.append(float("nan") if change is None else float(change[1] / change[0] - 1.0))
 
     mc = mc_dd_p95(r, ds.params["risk_per_trade"])
     dsr = deflated_sharpe(st, ds.inputs["trial_sharpes"])
@@ -490,9 +497,11 @@ def process(path: Path, out: Path, series: str = "file") -> dict:
 
     # Sanity: once flat, final equity = start + sum of net P&L, in both cost versions.
     for res in (base, stressed):
-        gap = res.equity[-1][1] - ds.params["start_equity"] - sum(t.net for t in res.trades)
-        if abs(gap) > 1e-6:
-            raise AssertionError(f"{path.name}: money does not add up ({gap})")
+        total = sum(t.net for t in res.trades)
+        for label, final in (("equity", res.equity[-1][1]), ("daily", res.daily[-1][1])):
+            gap = final - ds.params["start_equity"] - total
+            if abs(gap) > 1e-6:
+                raise AssertionError(f"{path.name}: {label} P&L does not add up ({gap})")
     return {"trades": len(base.trades),
             "skipped_min_lot": sum(t.lots == 0 for t in base.trades),
             "final": base.equity[-1][1], "go": result["go"]}

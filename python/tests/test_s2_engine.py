@@ -190,38 +190,10 @@ def test_end_of_test_close_pays_full_exit_costs_long_and_short() -> None:
     assert s.exit_px == pytest.approx(dn[-1] + 2 * SP)
 
 
-def test_financing_exact_value_long_and_short() -> None:
-    fl, fs = -0.0365, 0.0146
-    for closes, rate in ((updown(), fl), (downup(), fs)):
-        t = trades_of(go({"A": md(closes=closes)}, costs=_spread_costs(fin_long=fl,
-                                                                       fin_short=fs))).iloc[0]
-        nights = financing_nights(t.entry_day, t.exit_day, "Fri")
-        assert t.nights == nights > 0
-        notional = t.entry_px * t.lots * 1.0 * 2.0                    # AUD per USD = 1/0.5
-        assert t.financing_aud == pytest.approx(rate / 365.0 * nights * notional)
-
-
 def test_commission_per_lot_round_turn() -> None:
     t = trades_of(go({"A": md()}, costs=_spread_costs(commission=4.5))).iloc[0]
     assert t.commission_aud == pytest.approx(4.5 * t.lots)
     assert t.net_aud == pytest.approx(t.gross_aud + t.financing_aud - t.commission_aud)
-
-
-def test_fx_for_fills_is_the_rate_known_at_the_previous_close() -> None:
-    """AUDUSD is 0.5 up to the signal close and 0.25 from the next close on: the entry fill
-    (at the next open) must convert at 0.5, not at the fill bar's close; the exit converts at
-    the rate known at its previous close (0.25)."""
-    b = bars(updown())
-    s = fx_series()
-    sig_t = b.close_utc[9]
-    s["AUDUSD"] = s["AUDUSD"].where(s["AUDUSD"].index <= sig_t, 0.25)
-    fl = -0.0365
-    t = trades_of(go({"A": md()}, fx=PointInTimeFX(s),
-                     costs=_spread_costs(fin_long=fl))).iloc[0]
-    assert t.signal_idx == 9
-    notional_at_entry_rate = t.entry_px * t.lots * 2.0                 # 1 / 0.5
-    assert t.financing_aud == pytest.approx(fl / 365.0 * t.nights * notional_at_entry_rate)
-    assert t.gross_aud == pytest.approx((t.exit_px - t.entry_px) * t.lots * 4.0)   # 1 / 0.25
 
 
 def test_sizing_uses_rate_known_at_decision_time() -> None:
@@ -659,3 +631,149 @@ def test_period_counts_from_entry_days_in_random_runs() -> None:
 def test_mt5_weekday_map_is_mt5_convention() -> None:
     from tradealgo.s2.engine import MT5_WEEKDAY
     assert MT5_WEEKDAY == {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri"}
+
+
+# ---- Addendum K: account mechanics and the daily series ----------------------------------------
+def _nightly(t, b, rate, aud=2.0, off=None):
+    """K1: rate / 365 x weight x that night's real close x lots x size x AUD, nights E..X-1."""
+    days = list(b["day"])
+    tot, d = 0.0, t.entry_day
+    while d < t.exit_day:
+        if d.weekday() < 5:
+            j = max(k for k, x in enumerate(days) if x <= d)
+            real = b.close[j] - (0.0 if off is None else off[j])
+            tot += rate / 365.0 * (3 if d.weekday() == 4 else 1) * real * t.lots * aud
+        d += pd.Timedelta(days=1).to_pytimedelta()
+    return tot
+
+
+def test_financing_is_nightly_on_each_nights_real_close_long_and_short() -> None:
+    fl, fs = -0.0365, 0.0146
+    for closes, rate in ((updown(), fl), (downup(), fs)):
+        b = bars(closes)
+        t = trades_of(go({"A": md(closes=closes)}, costs=_spread_costs(fin_long=fl,
+                                                                       fin_short=fs))).iloc[0]
+        assert t.nights == financing_nights(t.entry_day, t.exit_day, "Fri") > 0
+        assert t.financing_aud == pytest.approx(_nightly(t, b, rate))
+        flat = t.entry_px * t.lots * 2.0 * rate / 365.0 * t.nights
+        assert abs(t.financing_aud - flat) > 1e-6            # not the entry price x nights
+
+
+def test_financing_uses_the_real_price_with_roll_offsets() -> None:
+    b = bars(updown())
+    off = pd.Series(np.linspace(5.0, 0.0, len(b)))
+    md_ = MarketBars(mk("A"), b, date(2015, 1, 1), offsets=off)
+    t = trades_of(go({"A": md_}, costs=_spread_costs(fin_long=-0.05))).iloc[0]
+    adj = b.copy()
+    adj["close"] = b["close"] + off
+    assert t.financing_aud == pytest.approx(_nightly(t, adj, -0.05, off=off.to_numpy()))
+
+
+def test_financing_holiday_night_uses_the_last_close_before_it() -> None:
+    b = bars(updown()).drop(index=15).reset_index(drop=True)       # a weekday holiday
+    t = trades_of(go({"A": MarketBars(mk("A"), b, date(2015, 1, 1))},
+                     costs=_spread_costs(fin_long=-0.05))).iloc[0]
+    assert t.entry_idx < 15 < t.exit_idx
+    assert t.financing_aud == pytest.approx(_nightly(t, b, -0.05))
+
+
+def test_exit_converts_at_the_rate_known_at_the_fill() -> None:
+    """K1/S2: a rate stamped after the previous close but before the exit open is used."""
+    b = bars(updown())
+    t0 = trades_of(go({"A": md()})).iloc[0]
+    s = fx_series()
+    stamp = b.close_utc[t0.exit_idx - 1] + pd.Timedelta(minutes=90)
+    assert stamp < pd.Timestamp(go({"A": md()}).sealed.open_synthetic()["trades"].iloc[0]
+                                .exit_day.isoformat() + " 00:00", tz="UTC")
+    a = s["AUDUSD"]
+    s["AUDUSD"] = pd.concat([a[a.index < stamp], pd.Series([0.25], [stamp]),
+                             a[a.index > stamp].clip(upper=0.25)]).sort_index()
+    t = trades_of(go({"A": md()}, fx=PointInTimeFX(s))).iloc[0]
+    assert t.gross_aud == pytest.approx((t.exit_px - t.entry_px) * t.lots * 4.0)   # 1 / 0.25
+
+
+def test_half_commission_at_each_fill_and_daily_pnl_sums_to_trades() -> None:
+    r = go({"A": md()}, costs=_spread_costs(commission=7.0, fin_long=-0.05),
+           sizing_equity=5000.0)
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"].iloc[0]
+    eq, daily = pay["equity"], pay["daily_equity"]
+    assert t.commission_aud == pytest.approx(7.0 * t.lots)
+    b = bars(updown())
+    before = eq[eq.index < b.close_utc[t.entry_idx]].iloc[-1]
+    entry_day = daily[pd.Timestamp(t.entry_day)] - daily[daily.index < pd.Timestamp(
+        t.entry_day)].iloc[-1]
+    assert before == pytest.approx(5000.0)
+    mark = (b.close[t.entry_idx] - t.entry_px) * t.lots * 2.0
+    night = -0.05 / 365.0 * (3 if t.entry_day.weekday() == 4 else 1) * b.close[t.entry_idx] \
+        * t.lots * 2.0                                             # rollover ending day E
+    assert entry_day == pytest.approx(mark - 3.5 * t.lots + night)   # half paid at entry
+    assert daily.iloc[-1] - 5000.0 == pytest.approx(pay["trades"]["net_aud"].sum(), abs=0.005)
+
+
+def test_daily_series_starts_at_test_start_with_flat_days() -> None:
+    pay = go({"A": md(first=date(2015, 1, 20))}).sealed.open_synthetic()
+    d = pay["daily_equity"]
+    b = bars(updown())
+    want = [pd.Timestamp(x) for x in b["day"] if x >= date(2015, 1, 20)]
+    assert list(d.index) == want and d.iloc[0] == 5000.0
+
+
+def test_old_convention_close_pnl_belongs_to_its_own_trading_day() -> None:
+    """K3: a bar closing at 00:00 UTC the next day keeps its P&L on its own trading date."""
+    b = bars(updown())
+    b["close_utc"] = (pd.to_datetime(b["day"]) + pd.Timedelta(days=1)).dt.tz_localize("UTC")
+    pay = go({"A": MarketBars(mk("A"), b, date(2015, 1, 1))}).sealed.open_synthetic()
+    t, d = pay["trades"].iloc[0], pay["daily_equity"]
+    k = t.entry_idx + 2
+    day_pnl = d[pd.Timestamp(b.day[k])] - d[pd.Timestamp(b.day[k - 1])]
+    assert day_pnl == pytest.approx((b.close[k] - b.close[k - 1]) * t.lots * 2.0)
+
+
+def test_sizing_sees_every_close_at_the_same_instant() -> None:
+    """K1/S5: market B (later in priority) is marked before A sizes at the same close."""
+    a = [100.0] * 25 + list(100 + np.arange(1, 21) * 1.0) + [119.0] * 5
+    bb = updown(40, 10)
+    data = {"A": md("A", closes=a), "B": md("B", closes=bb)}
+    r = go(data, sizing_equity=None, caps={**CAPS, "equity": 1.0, "total": 1.0})
+    pay = r.sealed.open_synthetic()
+    t = pay["trades"]
+    ta, tb = t[t.market == "A"].iloc[0], t[t.market == "B"].iloc[0]
+    assert tb.entry_idx < ta.signal_idx < tb.exit_idx
+    b_b = bars(bb)
+    eq = 5000.0 + (b_b.close[ta.signal_idx] - tb.entry_px) * tb.lots * 2.0
+    per_lot = 3.0 * indicators(bars(a), P).atr[ta.signal_idx] * 2.0
+    assert ta.lots == pytest.approx(0.005 * eq / per_lot)
+
+
+def test_end_of_test_exit_frees_room_for_a_decision_at_the_same_instant() -> None:
+    """K1/S5 with H1 "at or after": B's last bar closes when A signals; A is first in
+    priority but still sees B's room."""
+    bb = updown(40, 0)[:30]
+    a = [100.0] * 26 + list(100 + np.arange(1, 25) * 1.0)
+    data = {"A": md("A", closes=a), "B": md("B", closes=bb)}
+    caps = {**CAPS, "equity": 0.005, "total": 0.005}
+    r = go(data, caps=caps)
+    t = r.sealed.open_synthetic()["trades"]
+    tb = t[t.market == "B"].iloc[0]
+    assert tb.exit_reason == "END_OF_TEST" and tb.exit_idx == 29
+    assert (t.market == "A").any() and t[t.market == "A"].signal_idx.min() == 29
+
+
+def test_stress_replays_the_base_trade_list_without_reapplying_caps() -> None:
+    """K6.3 (independent choice): criterion 5 reprices the same trades at stressed costs."""
+    from tradealgo.s2.engine import ReplayEntries
+    data = {"A": md("A"), "B": md("B", closes=updown(32, 15))}
+    base = trades_of(go(data, costs=_spread_costs("A") .model_copy(update={
+        "spread_points": {"A": 10.0, "B": 10.0}, "commission_aud_rt": {"A": 0.0, "B": 0.0},
+        "fin_long": {"A": 0.0, "B": 0.0}, "fin_short": {"A": 0.0, "B": 0.0},
+        "fin_markup": {"A": 0.0, "B": 0.0}}), caps={**CAPS, "equity": 0.005}))
+    st = trades_of(go(data, entry_policy=ReplayEntries(base), caps={**CAPS, "equity": 0.0}))
+    cols = ["market", "direction", "signal_idx", "entry_idx", "exit_idx"]
+    pd.testing.assert_frame_equal(st[cols].reset_index(drop=True),
+                                  base[cols].reset_index(drop=True))
+
+
+def test_expected_max_sharpe_of_one_trial_is_zero() -> None:
+    from tradealgo.s2.stats import expected_max_sr
+    assert expected_max_sr(1, 0.04) == 0.0 and expected_max_sr(2, 0.04) > 0.0

@@ -2,7 +2,7 @@
 
 This file defines **only** the data formats and the random-number protocol needed to compare two
 implementations. **The rules themselves come from `studies/s2_daily/PREREGISTRATION.md` and its
-addenda (A–J), which are the only authority.** Where this file seems to state a rule, the
+addenda (A–K), which are the only authority.** Where this file seems to state a rule, the
 pre-registration wins. If the pre-registration is silent on something you need, do **not**
 guess: write it in `QUESTIONS.md` next to your code, with your best reading and the alternatives,
 and carry on with your best reading.
@@ -26,7 +26,9 @@ All times are UTC ISO-8601 (`2015-01-05T22:00:00+00:00`). Days are `YYYY-MM-DD`.
  "mode": "research",              # "research" or "realistic"
  "sizing_equity": 5000.0,         # null = size on the account's current equity (see §4b/D5)
  "start_equity": 5000.0,          # account cash at the start (AUD)
- "years": 3.5,                    # the period length used by criteria that need it
+ "years": 3.5,                    # the test period length in years (K2: k = returns / years)
+ "test_start": "2015-03-02",      # first day of the test (K2: the daily series starts on the
+                                  # first trading date on or after it)
  "priority": ["A", "B"]}          # signal priority order (§ caps)
 ```
 
@@ -84,10 +86,12 @@ costs stressed as the pre-registration says.
   `market, direction, signal_idx, entry_idx, exit_idx, entry_px, exit_px, lots, risk_aud,
   gross_aud, financing_aud, commission_aud, net_aud, r, nights, exit_reason`
   (`exit_reason` = `TRAIL_STOP` or `END_OF_TEST`).
-- `equity.csv`: `close_utc, equity_aud`: the account equity (cash + open positions marked at
-  their close) after everything that happens at or before each distinct bar close time of any
-  market, one row per distinct close time, in time order.
-- `daily_equity.csv`: `day, equity_aud` (the daily equity the criteria use).
+- `equity.csv`: `close_utc, equity_aud`: the account equity (cash + marks as K1 defines them)
+  after all closes at each distinct bar close time of any market (K1: before any open fill at
+  that instant), one row per distinct close time, in time order.
+- `daily_equity.csv`: `day, equity_aud`: the daily series the criteria use, exactly as Addendum
+  K2 defines it (one row per day of the series, from the first trading date on or after
+  `test_start` to the last bar date).
 - `stressed_trades_out.csv`: as `trades_out.csv`, with criterion 5 stressed costs.
 - `criteria.json`: `{"metrics": {"n_trades", "sharpe", "max_dd", "mc_dd_p95",
   "sectors_positive", "markets_positive", "net_without_best_year", "pf_stress",

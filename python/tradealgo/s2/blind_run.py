@@ -46,7 +46,8 @@ def blind_counts(variant: int = 1, mode: str = "research", save_dates: bool = Fa
         r = run(data, p, priority=prio, caps=strat.caps, risk_per_trade=strat.risk_per_trade,
                 fx=fx_rates(cfg, pairs), costs=placeholder(list(markets)), mode=mode,
                 sizing_equity=acct, account_aud=acct,
-                synthetic=False, test_end=pd.Timestamp(strat.test_end).date())
+                synthetic=False, test_end=pd.Timestamp(strat.test_end).date(),
+                test_start=pd.Timestamp(strat.test_start).date())
     except Exception as e:
         elog.fail(rid, repr(e))
         raise
@@ -89,7 +90,8 @@ def account_size_counts(variant: int = 1) -> dict[str, Any]:
         r = run(data, p, priority=prio, caps=strat.caps, risk_per_trade=strat.risk_per_trade,
                 fx=fx, costs=placeholder(list(markets)), mode="research",
                 sizing_equity=strat.account_aud, account_aud=strat.account_aud,
-                synthetic=False, test_end=pd.Timestamp(strat.test_end).date())
+                synthetic=False, test_end=pd.Timestamp(strat.test_end).date(),
+                test_start=pd.Timestamp(strat.test_start).date())
     except Exception as e:
         elog.fail(rid, repr(e))
         raise
@@ -147,7 +149,8 @@ def random_entry_validity(direction: str = "random", n_runs: int = 1000, variant
     kw = {"priority": prio, "caps": strat.caps, "risk_per_trade": strat.risk_per_trade,
           "fx": fx_rates(cfg, pairs), "costs": placeholder(list(markets)), "mode": "research",
           "sizing_equity": strat.account_aud, "account_aud": strat.account_aud,
-          "synthetic": False, "test_end": pd.Timestamp(strat.test_end).date()}
+          "synthetic": False, "test_end": pd.Timestamp(strat.test_end).date(),
+          "test_start": pd.Timestamp(strat.test_start).date()}
     strat_run = run(data, p, **kw)
     target = strat_run.counts["trades_per_market"]
     share = calibrate(data, p, target, **kw)

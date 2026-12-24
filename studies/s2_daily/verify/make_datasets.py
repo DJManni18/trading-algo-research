@@ -18,10 +18,11 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
+
 from tradealgo.config import load_base
 from tradealgo.s2 import validation as v
 from tradealgo.s2.costs import Costs
-from tradealgo.s2.engine import MarketBars, run
+from tradealgo.s2.engine import MarketBars, ReplayEntries, run
 from tradealgo.s2.fx import PointInTimeFX
 from tradealgo.s2.random_entries import RandomEntryPolicy, median_ok, valid
 from tradealgo.s2.specs import Market, Params
@@ -48,9 +49,9 @@ def ny_close(days: pd.Series) -> pd.Series:
     return (d + pd.Timedelta(hours=17)).dt.tz_localize("America/New_York").dt.tz_convert("UTC")
 
 
-def make_bars(rng, name, days, old_until):
+def make_bars(rng, name, days, old_until, drift_sd=0.004):
     n = len(days)
-    drift = np.repeat(rng.normal(0, 0.004, n // 60 + 1), 60)[:n]          # trend regimes
+    drift = np.repeat(rng.normal(0, drift_sd, n // 60 + 1), 60)[:n]       # trend regimes
     ret = drift + rng.normal(0, 0.012, n)
     c = BASE_PX[name] * np.exp(np.cumsum(ret))
     gap = rng.normal(0, 0.004, n) * c
@@ -80,8 +81,14 @@ def roll_offsets(rng, b):
     return pd.Series(off)
 
 
-def fx_frame(rng, start, end):
+def fx_frame(rng, start, end, stale=False):
     days = pd.bdate_range(start, end)
+    if stale:                       # FX holidays: rates missing on some days (stale rates used)
+        keep = rng.random(len(days)) > 0.05
+        b0 = int(rng.integers(100, len(days) - 100))
+        keep[b0:b0 + 3] = False                                            # a 3-day block
+        keep[:5] = True
+        days = days[keep]
     t = ny_close(pd.Series(days.date))
     out = {}
     for pair, lvl, vol in (("AUDUSD", 0.72, 0.006), ("USDJPY", 110.0, 0.005),
@@ -96,7 +103,13 @@ def one(k: int, attempt: int = 0) -> None:
     start = date(2013 + k % 7, 1 + (k * 5) % 12, 1)
     n = int(rng.integers(420, 800))
     alldays = pd.bdate_range(start, periods=n + 40).date
-    pick = rng.choice(len(TEMPLATES), size=int(rng.integers(3, 9)), replace=False)
+    special = k >= 24               # K6: 00:00 UTC closes, stale FX, many markets at once
+    if special:
+        force = [0, 2, 7, 8]                                               # US500 HK50 XTI XNG
+        rest = [i for i in range(len(TEMPLATES)) if i not in force]
+        pick = force + list(rng.choice(rest, size=int(rng.integers(3, 6)), replace=False))
+    else:
+        pick = rng.choice(len(TEMPLATES), size=int(rng.integers(3, 9)), replace=False)
     names = [TEMPLATES[i][0] for i in sorted(pick)]
     prm = Params(ema_fast=int(rng.integers(4, 9)), ema_slow=int(rng.integers(10, 20)),
                  breakout=int(rng.integers(5, 15)), atr=int(rng.integers(5, 25)),
@@ -106,16 +119,20 @@ def one(k: int, attempt: int = 0) -> None:
     caps = {"equity": float(rng.choice([0.005, 0.01, 0.015])), "metals": 0.01, "energy": 0.01,
             "usdjpy": 0.005, "total": float(rng.choice([0.01, 0.02, 0.04]))}
     mode = "realistic" if k % 4 == 3 else "research"
-    sizing = None if k % 5 == 4 else 5000.0
+    sizing = None if k % 5 == 4 or (special and k % 2) else 5000.0
     data, mk_json, costs_d = {}, [], {}
     for name in names:
         t = next(x for x in TEMPLATES if x[0] == name)
         hol = rng.random(len(alldays)) < 0.02                              # market holidays
         days = [d for d, h in zip(alldays, hol, strict=True) if not h][:n]
         old = None
-        if name in ("US500", "HK50", "XTIUSD") and k % 3 == 0:
-            old = str(pd.Timestamp(days[len(days) // 2]).date())
-        b = make_bars(rng, name, days, old)
+        if (name in ("US500", "HK50", "XTIUSD") and k % 3 == 0) or (special and name in (
+                "US500", "HK50", "XTIUSD", "XNGUSD")):
+            old = str(pd.Timestamp(days[len(days) // 2 if not special else
+                                        int(len(days) * 0.6)]).date())
+        if special and name == "XTIUSD":                     # ends early (like I1 energy)
+            days = days[: int(len(days) * 0.8)]
+        b = make_bars(rng, name, days, old, 0.0015 if special else 0.004)
         off = roll_offsets(rng, b) if t[7] else pd.Series(np.zeros(len(b)))
         step = 0.01 if mode == "research" or t[5] > 1 else float(rng.choice([0.01, 0.1]))
         m = Market(name=name, symbol=name, kind="index", sector=t[2], cluster=t[1],
@@ -134,7 +151,8 @@ def one(k: int, attempt: int = 0) -> None:
                          "fin_long": float(rng.uniform(-0.09, -0.01)),
                          "fin_short": float(rng.uniform(-0.03, 0.03)),
                          "fin_markup": float(rng.uniform(0.0, 0.03))}
-    fxs = fx_frame(rng, alldays[0] - pd.Timedelta(days=10), alldays[-1] + pd.Timedelta(days=5))
+    fxs = fx_frame(rng, alldays[0] - pd.Timedelta(days=10), alldays[-1] + pd.Timedelta(days=5),
+                   stale=special)
     costs = Costs(label=f"synthetic d{k:02d}", placeholder=False,
                   spread_points={m: c["spread_points"] for m, c in costs_d.items()},
                   slippage_spreads=1.0,
@@ -145,9 +163,13 @@ def one(k: int, attempt: int = 0) -> None:
     prio = list(rng.permutation(names))
     kw = {"priority": prio, "caps": caps, "risk_per_trade": 0.005, "fx": PointInTimeFX(fxs),
           "mode": mode, "sizing_equity": sizing, "account_aud": 5000.0, "synthetic": True}
+    test_start = min(md.first_entry_day for md in data.values())
+    kw["test_start"] = test_start
     r = run(data, prm, costs=costs, **kw)
-    st = run(data, prm, costs=costs.stressed(1.5), **kw)
-    pay, spay = r.sealed.open_synthetic(), st.sealed.open_synthetic()
+    pay = r.sealed.open_synthetic()
+    st = run(data, prm, costs=costs.stressed(1.5), entry_policy=ReplayEntries(pay["trades"]),
+             **kw)
+    spay = st.sealed.open_synthetic()
     tr = pay["trades"]
     if len(tr) < 8:                      # too few trades to compare: redraw this dataset
         if attempt >= 5:
@@ -161,7 +183,8 @@ def one(k: int, attempt: int = 0) -> None:
     years = round(len(alldays) / 252, 4)
     (din / "params.json").write_text(json.dumps({
         **prm.model_dump(), "risk_per_trade": 0.005, "caps": caps, "mode": mode,
-        "sizing_equity": sizing, "start_equity": 5000.0, "years": years, "priority": prio},
+        "sizing_equity": sizing, "start_equity": 5000.0, "years": years, "priority": prio,
+        "test_start": str(test_start)},
         indent=1))
     (din / "markets.json").write_text(json.dumps(mk_json, indent=1))
     for name, md in data.items():
@@ -185,10 +208,10 @@ def one(k: int, attempt: int = 0) -> None:
     sectors = {m["name"]: m["sector"] for m in mk_json}
     rr = list(rng.normal(0.0, 0.1, 1000))
     rin = [x for x in rr if rng.random() < 0.87]
-    w = None if k % 2 else {"sharpe": float(rng.uniform(0, 1)), "pf_stress": float(
+    w = None if k % 2 and not special else {"sharpe": float(rng.uniform(0, 1)), "pf_stress": float(
         rng.uniform(0.8, 1.6)), "sharpe_stress": float(rng.uniform(0, 0.6)),
         "dsr": float(rng.uniform(0.8, 1.0))}
-    rv = None if k % 3 else {"first_day": bool(rng.random() < 0.7),
+    rv = None if k % 3 and not special else {"first_day": bool(rng.random() < 0.7),
                              "last_day": bool(rng.random() < 0.7)}
     trial = list(rng.uniform(0.1, 1.2, int(rng.integers(1, 6))))
     (din / "criteria_inputs.json").write_text(json.dumps({
@@ -214,12 +237,12 @@ def one(k: int, attempt: int = 0) -> None:
     eq = pay["equity"].groupby(level=0).last()
     pd.DataFrame({"close_utc": [x.isoformat() for x in eq.index], "equity_aud": eq.to_numpy()}
                  ).to_csv(dout / "equity.csv", index=False)
-    eqd = v.daily_equity(pay["equity"])
+    eqd = pay["daily_equity"]
     pd.DataFrame({"day": [str(x.date()) for x in eqd.index], "equity_aud": eqd.to_numpy()}
                  ).to_csv(dout / "daily_equity.csv", index=False)
     stressed = {"pf": v.profit_factor(spay["trades"]["net_aud"]),
-                "sharpe": v.sharpe(v.daily_returns(spay["equity"]))}
-    c = v.criteria(trades=tr, equity=pay["equity"], sectors=sectors, trial_sharpes=trial,
+                "sharpe": v.sharpe_of(spay["daily_equity"], 5000.0, years)}
+    c = v.criteria(trades=tr, daily=eqd, sectors=sectors, trial_sharpes=trial,
                    stressed=stressed, random_r=rr, random_r_in_tol=rin, risk=0.005,
                    start_equity=5000.0, years=years, without_hk50=w, roll_variants_go=rv)
     m = c["metrics"]
@@ -246,9 +269,9 @@ def one(k: int, attempt: int = 0) -> None:
                        for x in c7]}, indent=1))
     print(f"d{k:02d}: {len(names)} markets, {len(tr)} trades, mode {mode}, sizing {sizing}, "
           f"cap skips {int((r.decisions.reason_code == 'CLUSTER_CAP').sum())}, "
-          f"end-of-test {int((tr.exit_reason == 'END_OF_TEST').sum())}")
+          f"end-of-test {int((tr.exit_reason == 'END_OF_TEST').sum())}, go {c['go']}")
 
 
 if __name__ == "__main__":
-    for k in range(int(sys.argv[1]) if len(sys.argv) > 1 else 24):
+    for k in range(int(sys.argv[1]) if len(sys.argv) > 1 else 30):
         one(k)

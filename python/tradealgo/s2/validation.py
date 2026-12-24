@@ -15,33 +15,36 @@ import pandas as pd
 
 from tradealgo.s2.stats import dsr_from_moments, sharpe_ci
 
-K = 252                    # daily returns per year
 VAR_FLOOR = 0.15 ** 2      # trial-Sharpe variance floor (§4a, D11)
 SUB_PERIODS = [("2013-01-01", "2015-12-31"), ("2016-01-01", "2018-12-31"),
                ("2019-01-01", "2021-12-31"), ("2022-01-01", "2024-12-31")]
 
 
 # ---- returns and basic metrics ---------------------------------------------------------------
-def daily_equity(equity: pd.Series) -> pd.Series:
-    """Last equity per trading day (J1). Each point belongs to the trading day ending at the next
-    17:00 New York boundary at or after it: a point at exactly 17:00 NY belongs to the day
-    ending then, 1 ns later to the next. Trading days are Monday to Friday, so a point after
-    Friday 17:00 NY (old-convention 00:00 UTC closes of US500/HK50/XTIUSD/XNGUSD) belongs to
-    Monday, not to a Saturday."""
-    idx = (equity.index.tz_convert("America/New_York") - pd.Timedelta(1, "ns")
-           + pd.Timedelta(hours=7)).normalize().tz_localize(None)
-    wd = idx.day_of_week
-    idx = idx + pd.to_timedelta(np.where(wd == 5, 2, np.where(wd == 6, 1, 0)), unit="D")
-    return equity.groupby(idx).last()
+def daily_returns(daily: pd.Series, start_equity: float) -> pd.Series:
+    """K2: one return per day of the daily series (the engine's ``daily_equity``, dated by each
+    bar's own trading date). The first day's return is against the start equity; no placeholder
+    return before it."""
+    prev = daily.shift(1)
+    if len(prev):
+        prev.iloc[0] = start_equity
+    return daily / prev - 1.0
 
 
-def daily_returns(equity: pd.Series) -> pd.Series:
-    return daily_equity(equity).pct_change().dropna()
+def obs_k(r: pd.Series, years: float) -> float:
+    """K2/A3: observed mean number of daily returns per year (returns / test years)."""
+    return len(r) / years
 
 
-def sharpe(r: pd.Series) -> float:
+def sharpe(r: pd.Series, k: float) -> float:
+    """Annualised Sharpe: mean / sd (ddof 1) x sqrt(k) (K2)."""
     sd = r.std(ddof=1)
-    return float(r.mean() / sd * math.sqrt(K)) if sd > 0 else float("nan")
+    return float(r.mean() / sd * math.sqrt(k)) if sd > 0 else float("nan")
+
+
+def sharpe_of(daily: pd.Series, start_equity: float, years: float) -> float:
+    r = daily_returns(daily, start_equity)
+    return sharpe(r, obs_k(r, years))
 
 
 def max_drawdown(eq: pd.Series) -> float:
@@ -101,19 +104,21 @@ def moments(r: pd.Series) -> tuple[float, float]:
     return float(r.skew()), float(r.kurt() + 3.0)
 
 
-def deflated(r: pd.Series, trial_sharpes: list[float], years: float) -> dict[str, float]:
-    sr = sharpe(r)
+def deflated(r: pd.Series, trial_sharpes: list[float], k: float) -> dict[str, float]:
+    """K2: T = number of daily returns, observed k, sample moments (non-excess kurtosis)."""
+    sr = sharpe(r, k)
     skew, kurt = moments(r)
     var = max(float(np.var(trial_sharpes, ddof=1)) if len(trial_sharpes) > 1 else 0.0,
               VAR_FLOOR)
     return {"sharpe": sr, "n_trials": len(trial_sharpes), "var_used": var,
-            "dsr": dsr_from_moments(sr, len(trial_sharpes), var, years, skew, kurt, K)}
+            "dsr": dsr_from_moments(sr, len(trial_sharpes), var, len(r) / k, skew, kurt, k,
+                                    t_obs=len(r))}
 
 
-def sharpe_interval(r: pd.Series) -> dict[str, float]:
+def sharpe_interval(r: pd.Series, k: float) -> dict[str, float]:
     skew, kurt = moments(r)
     sd = r.std(ddof=1)
-    s, lo, hi = sharpe_ci(float(r.mean() / sd), len(r), skew, kurt, K)
+    s, lo, hi = sharpe_ci(float(r.mean() / sd), len(r), skew, kurt, k)
     return {"sharpe": s, "lo95": lo, "hi95": hi, "lag1_autocorr": float(r.autocorr(1))}
 
 
@@ -138,12 +143,14 @@ def breadth(trades: pd.DataFrame, sectors: dict[str, str], eq_daily: pd.Series,
             "net_without_best_year": float(yr.sum() - yr.max()) if len(yr) else float("nan")}
 
 
-def sub_period_returns(eq_daily: pd.Series) -> list[float]:
+def sub_period_returns(eq_daily: pd.Series, start_equity: float) -> list[float]:
+    """K2: equity at the period's last day / equity the day before its first day (start equity
+    if none) - 1; a period with no day is NaN (fails criterion 8)."""
     out = []
     for a, b in SUB_PERIODS:
         e = eq_daily[(eq_daily.index >= a) & (eq_daily.index <= b)]
         prev = eq_daily[eq_daily.index < a]
-        start = prev.iloc[-1] if len(prev) else (e.iloc[0] if len(e) else float("nan"))
+        start = prev.iloc[-1] if len(prev) else start_equity
         out.append(float(e.iloc[-1] / start - 1) if len(e) else float("nan"))
     return out
 
@@ -261,7 +268,7 @@ def go_decision(all_8: bool, e1: dict[int, bool] | None,
     return bool(all_8 and all(e1.values()) and all(roll_variants_go.values()))
 
 
-def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str],
+def criteria(*, trades: pd.DataFrame, daily: pd.Series, sectors: dict[str, str],
              trial_sharpes: list[float], stressed: dict[str, float], random_r: list[float],
              random_r_in_tol: list[float],
              risk: float, start_equity: float, years: float = 12.0,
@@ -270,23 +277,26 @@ def criteria(*, trades: pd.DataFrame, equity: pd.Series, sectors: dict[str, str]
     """The 8 frozen criteria (§4b), tripwires, E1 and the H4 roll condition.
     ``stressed``: {'pf', 'sharpe'} at costs x1.5. ``random_r``: mean net R of each
     random-entry run. ``without_hk50``: {'sharpe', 'pf_stress', 'sharpe_stress', 'dsr'} of the
-    run without HK50 (E1). ``roll_variants_go``: {'first_day': go, 'last_day': go} (H4)."""
-    r = daily_returns(equity)
-    eqd = daily_equity(equity)
-    sr = sharpe(r)
+    run without HK50 (E1). ``roll_variants_go``: {'first_day': go, 'last_day': go} (H4).
+    ``daily``: the K2 daily equity series; ``years``: test length for the observed k."""
+    eqd = daily                                  # K2 daily series (engine ``daily_equity``)
+    r = daily_returns(eqd, start_equity)
+    k = obs_k(r, years)
+    sr = sharpe(r, k)
     mc = mc_trades(trades["r"].to_numpy(), risk, years=years)
     br = breadth(trades, sectors, eqd, start_equity)
-    ds = deflated(r, trial_sharpes, years)
+    ds = deflated(r, trial_sharpes, k)
     m = {"n_trades": len(trades),
          "trades_per_market": trades.groupby("market").size().to_dict(),
-         "n_universe": len(sectors), "sharpe": sr, "max_dd": max_drawdown(eqd),
+         "n_universe": len(sectors), "sharpe": sr,
+         "max_dd": max_drawdown(pd.concat([pd.Series([start_equity]), eqd], ignore_index=True)),
          "mc_dd_p95": mc["dd_p95"], "sectors_positive": br["sectors_positive"],
          "markets_positive": br["markets_positive"],
          "net_without_best_year": br["net_without_best_year"], "pf_stress": stressed["pf"],
          "sharpe_stress": stressed["sharpe"], "dsr": ds["dsr"],
          "expectancy_r": float(trades["r"].mean()), "random_r": random_r,
          "random_r_in_tol": random_r_in_tol,
-         "sub_period_returns": sub_period_returns(eqd)}
+         "sub_period_returns": sub_period_returns(eqd, start_equity), "k": k}
     c = judge(m)
     win = float((trades["net_aud"] > 0).mean())
     out: dict[str, Any] = {"criteria": c, "all_8": all(c.values()), "metrics": m, "mc": mc,

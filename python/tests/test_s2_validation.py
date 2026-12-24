@@ -18,8 +18,8 @@ from tradealgo.s2.stats import dsr_from_moments
 
 
 def _eq(values, start="2015-01-05") -> pd.Series:
-    t = (pd.bdate_range(start, periods=len(values)) + pd.Timedelta(hours=21)).tz_localize("UTC")
-    return pd.Series(values, index=t, dtype=float)
+    """A K2 daily equity series (one row per trading date)."""
+    return pd.Series(values, index=pd.bdate_range(start, periods=len(values)), dtype=float)
 
 
 # ---- basic metrics -------------------------------------------------------------------------------
@@ -28,14 +28,20 @@ def test_max_drawdown_and_profit_factor_known_values() -> None:
     assert v.profit_factor(pd.Series([3.0, -1.0, -2.0])) == pytest.approx(1.0)
 
 
-def test_daily_returns_use_new_york_server_day() -> None:
-    r = v.daily_returns(_eq([100, 101, 102]))
-    assert len(r) == 2 and r.iloc[0] == pytest.approx(0.01)
+def test_daily_returns_one_per_day_first_against_start_equity() -> None:
+    r = v.daily_returns(_eq([100, 101, 102]), 100.0)
+    assert len(r) == 3 and r.iloc[0] == 0.0 and r.iloc[1] == pytest.approx(0.01)
+    r2 = v.daily_returns(_eq([105, 105]), 100.0)                 # day 1 P&L is never dropped
+    assert r2.iloc[0] == pytest.approx(0.05)
 
 
-def test_sharpe_of_known_series() -> None:
-    r = pd.Series([0.01, -0.005] * 100)
-    assert v.sharpe(r) == pytest.approx(r.mean() / r.std(ddof=1) * np.sqrt(252))
+def test_sharpe_of_known_series_with_observed_k() -> None:
+    r = pd.Series([0.01, -0.005] * 130)
+    assert v.obs_k(r, 1.0) == 260
+    assert v.sharpe(r, 260) == pytest.approx(r.mean() / r.std(ddof=1) * np.sqrt(260))
+    d = _eq(list(100 * np.cumprod(1 + r.to_numpy())))
+    rr = v.daily_returns(d, 100.0)
+    assert v.sharpe_of(d, 100.0, 2.0) == pytest.approx(rr.mean() / rr.std(ddof=1) * np.sqrt(130))
 
 
 def test_monte_carlo_extremes_and_edge_halving() -> None:
@@ -78,10 +84,26 @@ def test_block_bootstrap_uses_3_month_blocks_and_10000_draws() -> None:
 def test_deflated_sharpe_uses_variance_floor() -> None:
     rng = np.random.default_rng(3)
     r = pd.Series(rng.normal(0.0005, 0.006, 3000))
-    out = v.deflated(r, [0.50, 0.51, 0.52], years=12)
+    out = v.deflated(r, [0.50, 0.51, 0.52], k=250.0)
     assert out["var_used"] == pytest.approx(v.VAR_FLOOR)
     sk, ku = v.moments(r)
-    assert out["dsr"] == pytest.approx(dsr_from_moments(v.sharpe(r), 3, v.VAR_FLOOR, 12, sk, ku))
+    want = dsr_from_moments(v.sharpe(r, 250.0), 3, v.VAR_FLOOR, 12, sk, ku, 250.0, t_obs=3000)
+    assert out["dsr"] == pytest.approx(want, abs=1e-12)
+
+
+def test_deflated_sharpe_t_is_the_number_of_returns_and_k_is_observed() -> None:
+    """K2: T = number of daily returns (not years x 252); sr0 converts with the same k."""
+    rng = np.random.default_rng(8)
+    r = pd.Series(rng.normal(0.0004, 0.006, 1500))
+    sk, ku = v.moments(r)
+    got = v.deflated(r, [0.2, 0.9], k=260.0)["dsr"]
+    sr = r.mean() / r.std(ddof=1)
+    var = np.var([0.2, 0.9], ddof=1)
+    from tradealgo.s2.stats import N01, expected_max_sr
+    sr0 = expected_max_sr(2, var / 260.0)
+    want = N01.cdf((sr - sr0) * np.sqrt(1500 - 1) / np.sqrt(1 - sk * sr + (ku - 1) / 4 * sr ** 2))
+    assert got == pytest.approx(want, abs=1e-12)
+    assert got != pytest.approx(v.deflated(r, [0.2, 0.9], k=252.0)["dsr"], abs=1e-9)
 
 
 # ---- breadth, stability ------------------------------------------------------------------------
@@ -99,7 +121,8 @@ def test_breadth_uses_mean_r_not_aud_and_best_year_from_daily_pnl() -> None:
 
 def test_sub_periods_from_previous_period_end() -> None:
     idx = pd.to_datetime(["2015-12-31", "2018-12-31", "2021-12-31", "2024-12-31"])
-    sub = v.sub_period_returns(pd.Series([110.0, 99.0, 120.0, 132.0], index=idx))
+    sub = v.sub_period_returns(pd.Series([110.0, 99.0, 120.0, 132.0], index=idx), 100.0)
+    assert sub[0] == pytest.approx(0.1)                    # first period from start equity
     assert sub[1] == pytest.approx(99 / 110 - 1) and sub[3] == pytest.approx(0.1)
 
 
@@ -354,11 +377,11 @@ def test_end_to_end_criteria_on_synthetic_prices() -> None:
     rand = run_all(data, P, r.counts["trades_per_market"], 3, direction="random", processes=1,
                    **_kw(data))
     rand_r = [x["sealed"].open_synthetic()["mean_net_r"] for x in rand["runs"]]
-    out = v.criteria(trades=pay["trades"], equity=pay["equity"],
+    out = v.criteria(trades=pay["trades"], daily=pay["daily_equity"],
                      sectors={"A": "indices", "B": "metals", "C": "energy", "D": "fx"},
                      trial_sharpes=[0.3, 0.4, 0.5], risk=0.005, start_equity=5000.0,
                      stressed={"pf": v.profit_factor(st["trades"]["net_aud"]),
-                               "sharpe": v.sharpe(v.daily_returns(st["equity"]))},
+                               "sharpe": v.sharpe_of(st["daily_equity"], 5000.0, 3.5)},
                      random_r=rand_r, random_r_in_tol=rand_r, years=3.5)
     assert set(out["criteria"]) == set(range(1, 9)) and out["go"] is None
     assert out["criteria"][1] is False                         # < 300 trades on 4 markets
@@ -472,12 +495,6 @@ def test_period_counts_uses_the_four_3_year_periods() -> None:
 
 
 # ---- third (fresh) blind round: tests for its misses (I5) ----------------------------------------
-def test_daily_equity_day_boundary_is_17_00_new_york() -> None:
-    t = pd.DatetimeIndex(["2015-01-05 21:30", "2015-01-05 22:30"], tz="UTC")  # 16:30 / 17:30 NY
-    d = v.daily_equity(pd.Series([1.0, 2.0], index=t))
-    assert list(d.index) == [pd.Timestamp("2015-01-05"), pd.Timestamp("2015-01-06")]
-
-
 def test_market_with_zero_expectancy_is_not_positive() -> None:
     t = pd.DataFrame({"market": ["A", "A", "B"], "r": [1.0, -1.0, 0.5], "net_aud": [1, -1, 1]})
     b = v.breadth(t, {"A": "indices", "B": "fx"}, pd.Series([1.0], index=[pd.Timestamp(
@@ -496,7 +513,7 @@ def test_criteria_drawdown_uses_every_daily_close() -> None:
     eq = _eq([100, 101, 90, 102, 103, 104, 105, 106, 107, 108, 109, 110])   # dip on day 3
     t = pd.DataFrame({"market": ["A"] * 4, "r": [1.0, -1.0, 2.0, 0.5],
                       "net_aud": [5.0, -5.0, 10.0, 2.5], "risk_aud": [5.0] * 4})
-    out = v.criteria(trades=t, equity=eq, sectors={"A": "indices"}, trial_sharpes=[0.1, 0.2],
+    out = v.criteria(trades=t, daily=eq, sectors={"A": "indices"}, trial_sharpes=[0.1, 0.2],
                      stressed={"pf": 1.5, "sharpe": 0.5}, random_r=[0.0] * 20,
                      random_r_in_tol=[0.0] * 20, risk=0.005,
                      start_equity=100.0, years=1.0)
@@ -527,7 +544,7 @@ def test_calibration_share_ignores_days_after_the_last_needed_entry() -> None:
 # ---- own mutation sweep before the final blind round (I5) ----------------------------------------
 def _crit(trades, eq=None, random_r=None, **kw):
     eq = eq if eq is not None else _eq([100, 101, 90, 102, 103, 104, 105, 106, 107, 108])
-    return v.criteria(trades=trades, equity=eq, sectors={"A": "indices"},
+    return v.criteria(trades=trades, daily=eq, sectors={"A": "indices"},
                       trial_sharpes=[0.1, 0.2],
                       stressed=kw.pop("stressed", {"pf": 1.5, "sharpe": 0.5}),
                       random_r=random_r if random_r is not None else [0.0] * 20,
@@ -575,9 +592,9 @@ def test_random_run_mean_r_is_the_mean() -> None:
 
 def test_sharpe_uses_the_mean_and_interval_too() -> None:
     r = pd.Series([0.03, -0.01, -0.01, -0.01, 0.02] * 40)
-    want = r.mean() / r.std(ddof=1) * np.sqrt(252)
-    assert v.sharpe(r) == pytest.approx(want)
-    assert v.sharpe_interval(r)["sharpe"] == pytest.approx(want)
+    want = r.mean() / r.std(ddof=1) * np.sqrt(255)
+    assert v.sharpe(r, 255) == pytest.approx(want)
+    assert v.sharpe_interval(r, 255)["sharpe"] == pytest.approx(want)
 
 
 def test_profit_factor_with_no_losses_is_infinite() -> None:
@@ -612,8 +629,8 @@ def test_sub_period_boundaries_and_first_period_start() -> None:
     eq = pd.Series([100.0, 110.0, 121.0, 133.1, 146.41, 150.0],
                    index=pd.to_datetime(["2013-01-01", "2015-12-31", "2016-01-01",
                                          "2018-12-31", "2019-01-01", "2024-12-31"]))
-    out = v.sub_period_returns(eq)
-    assert out[0] == pytest.approx(0.10)                 # first day of the period is its start
+    out = v.sub_period_returns(eq, 90.0)
+    assert out[0] == pytest.approx(110 / 90 - 1)         # K2: from the start equity
     assert out[1] == pytest.approx(133.1 / 110 - 1)      # from the previous period's end
     assert out[2] == pytest.approx(146.41 / 133.1 - 1)
     assert out[3] == pytest.approx(150.0 / 146.41 - 1)
@@ -637,48 +654,30 @@ def test_calibration_share_counts_the_last_active_day() -> None:
     assert pol2.observed_share()["A"] == pytest.approx(3 / 4)
 
 
-# ---- J1: equity dating ---------------------------------------------------------------------
-def _ny(s):
-    return pd.Timestamp(s, tz="America/New_York").tz_convert("UTC")
-
-
-def test_close_at_exactly_17_00_new_york_belongs_to_that_trading_day() -> None:
-    t = pd.DatetimeIndex([_ny("2015-01-09 17:00"), _ny("2015-07-10 17:00"),   # Fridays, EST/EDT
-                          _ny("2024-12-31 17:00")])
-    d = v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))
-    assert list(d.index) == [pd.Timestamp("2015-01-09"), pd.Timestamp("2015-07-10"),
-                             pd.Timestamp("2024-12-31")]                        # not Saturday
-
-
-def test_open_just_after_17_00_belongs_to_the_next_trading_day() -> None:
-    t = pd.DatetimeIndex([_ny("2015-01-08 17:00"), _ny("2015-01-08 17:00")
-                          + pd.Timedelta(microseconds=1)])
-    d = v.daily_equity(pd.Series([1.0, 2.0], index=t))
-    assert list(d.index) == [pd.Timestamp("2015-01-08"), pd.Timestamp("2015-01-09")]
+# ---- K2: daily series statistics ------------------------------------------------------------
+def test_empty_sub_period_is_nan_and_fails_criterion_8() -> None:
+    eq = pd.Series([100.0, 110.0, 121.0], index=pd.to_datetime(["2013-06-03", "2017-06-01",
+                                                                "2020-06-01"]))
+    out = v.sub_period_returns(eq, 100.0)
+    assert np.isnan(out[3]) and out[0] == pytest.approx(0.0)
+    m = {**base_metrics(), "sub_period_returns": [0.1, 0.1, -0.1, float("nan")]}
+    assert v.judge(m)[8] is False
+    m["sub_period_returns"] = [0.1, 0.1, 0.1, float("nan")]
+    assert v.judge(m)[8] is True
 
 
 def test_last_test_day_stays_in_2024_for_sub_periods_and_years() -> None:
-    t = pd.DatetimeIndex([_ny("2022-01-03 17:00"), _ny("2024-12-31 17:00")])
-    eqd = v.daily_equity(pd.Series([1.0, 2.0], index=t))
-    assert v.sub_period_returns(eqd)[3] == pytest.approx(1.0)
+    eqd = pd.Series([1.0, 2.0], index=pd.to_datetime(["2022-01-03", "2024-12-31"]))
+    assert v.sub_period_returns(eqd, 1.0)[3] == pytest.approx(1.0)
     y = v.yearly_pnl(eqd, 1.0)
     assert list(y.index) == [2022, 2024] and y[2024] == pytest.approx(1.0)
 
 
-def test_first_test_day_is_not_pulled_into_the_next_year() -> None:
-    t = pd.DatetimeIndex([_ny("2012-12-31 17:00"), _ny("2013-01-02 17:00")])
-    y = v.yearly_pnl(v.daily_equity(pd.Series([1.0, 2.0], index=t)), 1.0)
-    assert list(y.index) == [2012, 2013]
-
-
-def test_point_after_friday_17_00_belongs_to_monday() -> None:
-    t = pd.DatetimeIndex([_ny("2015-01-09 17:00"), _ny("2015-01-09 19:00"),    # old 00:00 UTC
-                          _ny("2015-01-12 17:00")])
-    d = v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))
-    assert list(d.index) == [pd.Timestamp("2015-01-09"), pd.Timestamp("2015-01-12")]
-    assert list(d) == [1.0, 3.0]
-    assert (pd.DatetimeIndex(d.index).day_of_week < 5).all()
-
+def test_criteria_use_observed_k_and_report_it() -> None:
+    out = _crit(_skewed_trades(), eq=_eq([100, 101, 90, 102, 103, 104, 105, 106]))
+    assert out["metrics"]["k"] == 8
+    r = v.daily_returns(_eq([100, 101, 90, 102, 103, 104, 105, 106]), 100.0)
+    assert out["metrics"]["sharpe"] == pytest.approx(r.mean() / r.std(ddof=1) * np.sqrt(8))
 
 
 # ---- J2: criterion 7 against all runs AND the within-tolerance runs -----------------------------
@@ -695,12 +694,6 @@ def test_criterion_7_must_beat_both_all_runs_and_within_tolerance_runs() -> None
 
 
 # ---- J3(a): direct tests for the areas missed in round four --------------------------------------
-def test_daily_equity_takes_the_last_point_of_each_day() -> None:
-    t = pd.DatetimeIndex([_ny("2015-01-08 09:00"), _ny("2015-01-08 12:00"),
-                          _ny("2015-01-08 17:00")])
-    assert list(v.daily_equity(pd.Series([1.0, 2.0, 3.0], index=t))) == [3.0]
-
-
 def test_moments_return_raw_kurtosis() -> None:
     r = pd.Series(np.random.default_rng(4).standard_t(5, 2000) / 100)
     skew, kurt = v.moments(r)
