@@ -5,10 +5,16 @@ Must pass before the user is asked to flip ``blind``. It runs on top of the froz
 2. the frozen loader (``load_costs``) accepts the file;
 3. every loaded value lies in the ranges below.
 
-The RANGES are the builder's PROPOSAL (Addendum N3), not yet approved by the user. They are
-wide on purpose: they catch unit and typing errors (a % typed as a fraction, points typed as a
-price, a sign flip, a missing decimal point), not ordinary broker terms. Price-relative checks
-use a reference price per market: the last real close on or before 2024-12-31 (pre-holdout).
+RANGES were approved by the user in Addendum O2 (N3 proposal with the O2 exceptions:
+slippage exactly 1 spread; XTIUSD/XNGUSD swaps -100 % .. +100 %; XNGUSD/XAGUSD spreads
+to 2 %).
+A value outside a range goes to the user for review and is never adjusted to fit. The range of
+rate-difference benchmarks (``*_DIFF``, O4) is DERIVED from the approved fixing range
+(quote - base, each in [-1 %, 10 %], gives [-11 %, 11 %]) and awaits the user's confirmation.
+They are wide on purpose: they catch unit and typing errors (a % typed as a fraction,
+points typed as a price, a sign flip, a missing decimal point), not ordinary broker terms.
+Price-relative checks use a reference price per market: the last real close on or before
+2024-12-31 (pre-holdout).
 
 Usage (from python/): ../.venv/Scripts/python ../studies/s2_daily/verify/cost_sanity.py
 """
@@ -25,9 +31,9 @@ import yaml
 from tradealgo.s2.cost_config import load_costs
 from tradealgo.s2.costs import Costs
 
-# ---- PROPOSED ranges (Addendum N3; awaiting the user's approval) ---------------------------
+# ---- ranges (Addendum N3, approved with the O2 exceptions) ---------------------------------
+SLIPPAGE_SPREADS = 1.0                            # O2: exactly the frozen value (B2)
 RANGES: dict[str, tuple[float, float]] = {
-    "slippage_spreads": (0.5, 3.0),               # B2 fixes 1.0
     "spread_frac_of_price": (0.0, 0.005),         # p90 spread x point / price, > 0
     "commission_per_lot_rt_aud": (0.0, 50.0),     # A$ per lot, round turn equivalent
     "commission_pct_rt": (0.0, 0.001),            # fraction of notional, round turn
@@ -37,6 +43,13 @@ RANGES: dict[str, tuple[float, float]] = {
     "dividend_yield": (0.0, 0.08),
     "dividend_amount_frac": (0.0, 0.03),          # one ex-date amount / price, > 0
     "dividend_share": (0.0, 1.5),
+    "diff_benchmark_fixing": (-0.11, 0.11),       # DERIVED for *_DIFF (O4); to be confirmed
+}
+OVERRIDES: dict[tuple[str, str], tuple[float, float]] = {    # O2, per market
+    ("XTIUSD", "swap_annual"): (-1.0, 1.0),
+    ("XNGUSD", "swap_annual"): (-1.0, 1.0),
+    ("XNGUSD", "spread_frac_of_price"): (0.0, 0.02),
+    ("XAGUSD", "spread_frac_of_price"): (0.0, 0.02),
 }
 
 
@@ -54,8 +67,9 @@ def nonfinite(node: Any, path: str = "") -> list[str]:
     return out
 
 
-def _in(name: str, v: float, what: str, out: list[str], open_low: bool = False) -> None:
-    lo, hi = RANGES[name]
+def _in(name: str, v: float, what: str, out: list[str], open_low: bool = False,
+        market: str = "") -> None:
+    lo, hi = OVERRIDES.get((market, name), RANGES[name])
     bad = not math.isfinite(v) or v > hi or (v <= lo if open_low else v < lo)
     if bad:
         side = "(" if open_low else "["
@@ -65,10 +79,13 @@ def _in(name: str, v: float, what: str, out: list[str], open_low: bool = False) 
 def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> list[str]:
     """Range problems in a loaded cost model (empty = pass)."""
     out: list[str] = []
-    _in("slippage_spreads", c.slippage_spreads, "slippage_spreads", out)
+    if c.slippage_spreads != SLIPPAGE_SPREADS:
+        out.append(f"slippage_spreads = {c.slippage_spreads} (must be exactly "
+                   f"{SLIPPAGE_SPREADS}, the frozen value; O2)")
     for m in c.spread_points:
         px, pt = ref_price[m], point[m]
-        _in("spread_frac_of_price", c.spread_points[m] * pt / px, f"{m} spread", out, True)
+        _in("spread_frac_of_price", c.spread_points[m] * pt / px, f"{m} spread", out, True,
+            m)
         cm = c.commission.get(m)
         if cm is not None:
             rt = cm.value * (2.0 if cm.per == "side" else 1.0)
@@ -80,7 +97,8 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> li
                 conv = 1.0 if f.kind == "annual_pct" else pt * 365.0 / px
                 for side, t in (("long", f.long), ("short", f.short)):
                     for d, v in t:
-                        _in("swap_annual", v * conv, f"{m} {side} swap from {d}", out)
+                        _in("swap_annual", v * conv, f"{m} {side} swap from {d}", out,
+                            market=m)
                 for side, v in (("long", f.markup_long), ("short", f.markup_short)):
                     _in("markup_annual", v * conv, f"{m} markup {side}", out)
             else:
@@ -96,7 +114,8 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float]) -> li
             for d, y in dv.yield_table:
                 _in("dividend_yield", y, f"{m} dividend yield from {d}", out)
     for ccy, t in c.benchmarks.items():
-        lo, hi = RANGES["benchmark_fixing"]
+        lo, hi = RANGES["diff_benchmark_fixing" if ccy.endswith("_DIFF")
+                        else "benchmark_fixing"]
         bad = [(d, v) for d, v in t if not (lo <= v <= hi)]
         if bad:
             out.append(f"benchmark {ccy}: {len(bad)} fixing(s) outside [{lo}, {hi}], first "

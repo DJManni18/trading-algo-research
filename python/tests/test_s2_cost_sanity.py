@@ -45,7 +45,8 @@ def test_infinite_value_is_reported_independently_of_the_loader(tmp_path) -> Non
 
 
 @pytest.mark.parametrize("mutate, key", [
-    (lambda c: c.__setitem__("slippage_spreads", 10.0), "slippage_spreads"),
+    (lambda c: c.__setitem__("slippage_spreads", 1.5), "slippage_spreads"),
+    (lambda c: c.__setitem__("slippage_spreads", 0.9), "slippage_spreads"),
     (lambda c: c["markets"]["A"]["spread"].__setitem__("points", 5000.0), "spread_frac"),
     (lambda c: c["markets"]["B"]["commission"].__setitem__("value", 45.0), "per_lot"),
     (lambda c: c["markets"]["A"]["commission"].__setitem__("value", 0.005), "commission_pct"),

@@ -821,6 +821,9 @@ def _cmd_s2_unblind(args: argparse.Namespace) -> int:
 def _cmd_spread_status(args: argparse.Namespace) -> int:
     from tradealgo.data import spread_status
     print(spread_status.report(args.broker, args.study, args.since))
+    if args.study == "s2":
+        from tradealgo.data import spread_window
+        print(spread_window.report(args.broker, args.study))
     return 0
 
 

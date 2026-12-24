@@ -23,10 +23,26 @@ with the first date on or before 2013-01-01 (one row if the value never changed)
 | 10 | Margin / leverage | none (realistic mode doesn't model margin) | Per symbol leverage for a retail AUD account. Recorded; affects no criterion. |
 | 11 | Roll cost inside commodity financing | none directly: decides how item 5's swaps are read (I2 offsets stay) | Yes/no: does the XTIUSD/XNGUSD swap already include the roll cost? Is there a **separate per-roll fee or price adjustment**? A separate fee isn't supported (item f, not built) and goes to the user. |
 
+| 12 | Swaps for all 10 markets (Addendum O6) | `markets.<M>.financing` (pattern per O4, see `verify/financing_cases.py`) | Per symbol, today's long and short swap **with its date**, in the units below, and the history as dated rows if Fusion has it; the markup if Fusion states it (else markup = −(long + short) / 2 in annual terms, O4). |
+
+**Item 12 units** (MT5 `swap_mode` from `data/specs/fusion_s2.json`, read 2026-12-24 [RAN]):
+
+| Market | MT5 swap units | Point | Contract | Today's demo swap L / S [RAN, demo] |
+|---|---|---|---|---|
+| US500, EUSTX50, HK50, JPN225 | % a year on the current price (mode 5) | 0.01 | 1 | −6.44/+2.02, −4.67/+0.42, −6.46/+1.84, −3.65/−0.55 |
+| XAUUSD | points per lot per night (mode 1) | 0.01 | 100 oz | −56.65 / +26.30 |
+| XAGUSD | points (mode 1) | 0.001 | 5,000 oz | −7.63 / +0.05 |
+| XTIUSD | points (mode 1) | 0.001 | 1,000 bbl | +5.83 / −18.92 |
+| XNGUSD | points (mode 1) | 0.0001 | 10,000 MMBtu | −144.90 / +25.86 |
+| USDJPY, AUDJPY | points (mode 1), in JPY | 0.001 | 100,000 | +6.40/−17.80, +5.24/−12.62 |
+
+One point per night on one contract unit = point × contract size in the quote currency per lot.
+If a markup changed over time and can't be loaded as dated values, the largest is used (O3).
+
 **Note on financing coverage (found while preparing this form).** The loader needs a financing
 spec for **all 10 markets**. Items 3 and 5 cover the indices and energy. XAUUSD, XAGUSD,
 USDJPY and AUDJPY swaps aren't named in any item; they are listed under item 5 above so that
-they get asked. Without them the loader refuses.
+they get asked (now item 12). Without them the loader refuses.
 
 After filling: remove each answered item from `study.yaml` `cost_model_blockers` (the user
 only), run `cost_sanity.py`, then the unblind preconditions.

@@ -38,3 +38,23 @@ gitignored; this record and the script are the reproducible part.
   rejects any gap over 10 days, so it would refuse the JPY file as it stands.
 
 **USD and HKD:** single series, no replacement, no gap over 10 days. They are usable as they are.
+
+
+## Joins and derived files (Addendum O1/O4, 2026-12-24) [RAN]
+Script: `join_benchmarks.py` (run with `-I`); agreement check: `check_joins.py` (PASS).
+- **EUR.csv** (+ `EUR_join.csv`, source per row): EONIA − 0.085 before 2019-10-01 (2,495
+  rows), €STR from 2019-10-01. The exact EONIA − €STR = 0.085 on the 579 common days is by
+  construction (EONIA was defined as €STR + 0.085 from 2019-10-01); earlier values approximate
+  €STR.
+- **JPY_joined.csv** (+ `JPY_filled.csv`): TONA with 6 filled weekdays (2019-04-29..05-03,
+  05-06) at the last published rate (2019-04-26), reason recorded per row. `JPY.csv` (raw) is
+  kept and is still refused by the loader.
+- **AUD.csv:** RBA table F1, "Interbank Overnight Cash Rate" (series FIRMMCRID),
+  https://www.rba.gov.au/statistics/tables/csv/f1-data.csv [FETCHED 2026-12-24, publication
+  date 24-Dec-2026]; 3,542 fixings 2011-01-04..2024-12-31, longest gap 6 days. Raw file in
+  `data/raw/benchmarks/AUD/`.
+- **USDJPY_DIFF.csv, AUDJPY_DIFF.csv** (+ `*_parts.csv`): quote − base (JPY − USD,
+  JPY − AUD) on each date either publishes, each side the latest fixing on or before it. With
+  the frozen benchmark formula this gives long = base − quote − m, short = quote − base − m.
+  Ranges: USDJPY_DIFF −5.406 .. +0.035 %, AUDJPY_DIFF −4.690 .. −0.036 %.
+- The frozen loader accepts USD, EUR, HKD, JPY_joined, AUD and both DIFF files.
