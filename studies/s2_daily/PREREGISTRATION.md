@@ -1008,6 +1008,67 @@ price. The low that day was 7.393.
   - independent confirmation for bad prints in energy.
 - The EIA files end on 2024-04-05, so they won't cover the last ~9 months of the test period.
 
+---
+
+## Addendum D (2026-12-24): cross-check decisions after the Addendum C runs
+
+Recorded and committed before any of these runs. There is still no Study 2 result. Every
+earlier failure stays on record in `DATA.md`.
+
+**D1. AUDJPY (user, verbatim):**
+> CHANGE THRESHOLD: AUDJPY independent source = HistData AUDJPY -> Study 1's cleaned AUDUSD x
+> USDJPY for all years, reason: HistData AUDJPY is nearly empty in 2012 and jumps in 2013.
+
+- The 0.95 threshold is unchanged.
+- The source is loaded through Study 1's holdout guard, up to 2024-12-31. Each D1 close is at
+  17:00 NY.
+
+**D2. HK50 (user, verbatim):**
+> CHANGE THRESHOLD: HK50 cross-check for 2011-2021 = daily close-to-close correlation of at
+> least 0.95 -> (a) HistData's cash-session high and low sit inside Fusion's daily high and low,
+> within 0.25 x ATR(100), on at least 95% of days each year, and (b) correlation of
+> 20-trading-day returns of at least 0.95 over 2011-2021, reason: the sources close about 14
+> hours apart, but the whole cash session falls inside one Fusion bar
+
+**Both (a) and (b) must pass.** Definitions, fixed before running:
+- **(a)** For each Fusion bar, take the HistData M1 bars between the previous and the current
+  real close (C5). A day passes if HistData's high ≤ Fusion high + 0.25 × ATR(100) and HistData's
+  low ≥ Fusion low − 0.25 × ATR(100). Days without HistData bars are excluded.
+- **(b)** Use **non-overlapping** 20-trading-day blocks of Fusion closes, starting at Fusion's
+  first HK50 bar. HistData's close is its last price at or before each block-end real close.
+  The test is the correlation of log returns over all blocks in 2011–2021.
+- The steady price offset is the median of (HistData close ÷ Fusion close − 1) per year.
+- 2022–2024 keep the daily test, which passed. If (a) or (b) fails, stop.
+
+**D3. Cleaning rule for HistData index files used for checking** (SPXUSD, ETXEUR, HKXHKD).
+- It is based only on each file's own prices, never on Fusion's. A day is the 17:00 NY server
+  day (C5).
+- Step 1: remove every M1 bar whose open, high, low or close is more than 10% from that day's
+  median close.
+- Step 2: remove whole days whose median close (after step 1) is more than 15% from the median
+  of the previous 20 clean days' medians.
+- Everything removed is listed. The cross-check is rerun with the threshold unchanged.
+- **JPXJPY is not cleaned**, because it is JPN225's price source, not a checking file. Its data
+  checks already passed for 2015–24.
+
+**D4. EUSTX50 2019:**
+- Try STOXX's official daily data by normal means only.
+- For the seven low-tick bars (2019-10-25, 10-28, 11-25 to 11-29): the official close (and high
+  and low, if available) must sit inside Fusion's range within 0.25 × ATR(100). The same check
+  is shown for the other 2019 bars for comparison.
+- If the data contradicts Fusion, stop. If it agrees or can't be obtained, the 2019 failure stays
+  on record, EUSTX50 stays in the test, and the seven bars are disclosed next to its results.
+
+**D5. Disclosures:**
+- JPN225's cross-check covers 2019–2024 only. **2015–2018 is unchecked.**
+- The correlation check found **4.55 effective independent bets out of 10**. No cap changes.
+
+**D6. XNGUSD** cannot clear the data gate until it has been cross-checked or the user rules on
+it. The EIA files are still open.
+
+**D7.** gate-reviewer runs on the new Study 2 data code after the reruns, planting errors in
+memory only.
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1021,3 +1082,6 @@ price. The low that day was 7.393.
 - 2026-12-24: Addendum C: partial-bar verification and JPN225 start changed by the user's CHANGE
   THRESHOLD lines; real close times; bad-print detection; disclosures. Recorded before the rerun,
   the cross-check and the correlation check.
+- 2026-12-24: Addendum D: AUDJPY independent source and the HK50 cross-check method changed by the
+  user's CHANGE THRESHOLD lines; HistData index cleaning rule; STOXX check; disclosures. Recorded
+  before these runs.
