@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -135,8 +136,9 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float],
 
 def check(path: Path, markets: list[str], *, points: dict[str, float],
           ref_price: dict[str, float], spreads_p90: dict[str, float] | None = None,
-          root: Path | None = None, swap_price: dict[str, float] | None = None) -> list[str]:
-    """All problems (empty list = PASS)."""
+          root: Path | None = None, swap_price: dict[str, float] | None = None,
+          spread_rule: Callable[..., list[str]] | None = None) -> list[str]:
+    """All problems (empty list = PASS). ``spread_rule``: the Q3 rule (``spread_floors``)."""
     if not path.exists():
         return [f"{path}: no cost config yet"]
     probs = nonfinite(yaml.safe_load(path.read_text("utf-8")))
@@ -144,6 +146,8 @@ def check(path: Path, markets: list[str], *, points: dict[str, float],
         c = load_costs(path, markets, points=points, spreads_p90=spreads_p90, root=root)
     except Exception as e:
         return [*probs, f"frozen loader refused: {e}"]
+    if spread_rule is not None:
+        probs += spread_rule(c.spread_points, spreads_p90)
     return probs + ranges(c, ref_price, points, swap_price)
 
 
@@ -160,6 +164,8 @@ def main() -> int:
     pts = {m: s.point for m, s in markets.items()}
     bars = market_bars(cfg, load_strategy(), markets)
     ref = {m: float(md.bars["close"].iloc[-1]) for m, md in bars.items()}   # real, <= 2024
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from spread_floors import problems
     name = {s: m for m, s in cfg.symbols.items()}
     quote = {name[r["symbol"]]: (float(r["bid"]) + float(r["ask"])) / 2.0     # latest entry
              for r in read_rows(log_path("fusion", "s2")) if r["symbol"] in name}
@@ -171,7 +177,8 @@ def main() -> int:
         p90 = None
         print(f"logger p90 not available yet: {e}")
     probs = check(REPO_ROOT / "config" / "studies" / "s2" / "costs.yaml", list(markets),
-                  points=pts, ref_price=ref, spreads_p90=p90, root=REPO_ROOT, swap_price=quote)
+                  points=pts, ref_price=ref, spreads_p90=p90, root=REPO_ROOT, swap_price=quote,
+                  spread_rule=problems)
     print("PASS" if not probs else "FAIL:\n- " + "\n- ".join(probs))
     return 0 if not probs else 1
 

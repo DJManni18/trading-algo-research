@@ -17,6 +17,9 @@ question and is not a cost item.
 
 ## Pending items
 
+**Fusion replied on 2026-12-25.** The current status of each item is under "Status of items 1-12
+after the replies" in the reply log. The table below is the state before the replies.
+
 | # | Item | Status | Support Q | Held now (not a Fusion answer) |
 |---|---|---|---|---|
 | 1 | Commission on index, energy and metal CFDs | PENDING FUSION [UNVERIFIED] | Q1 | Nothing. FX commission A$4.50 RT per lot is from H1 (`docs/COSTS_FUSION.md`). |
@@ -63,6 +66,226 @@ and list what is still unanswered.
 | Date received | Items answered | Items still pending | Notes |
 |---|---|---|---|
 | — | — | 1–10 | Request sent 2026-12-19. No reply yet (2026-12-23). |
+| 2026-12-25 | 1, 4, 8, 9, 10 answered (4, 8, 10 by pointing to the MT5 specification); 2, 3, 5, 6, 11 in part | 7, 12 not answered; see the table below | Two replies, verbatim below [USER-RAN, pasted by the user]. |
+
+### Reply A, received 2026-12-25 (verbatim)
+````text
+Thank you for your email. 
+
+Please be advised that the swap fees are not fixed. These fees are derived from the real-time raw prices supplied by our liquidity providers. 
+
+To check this fee accordingly, you may check it on your MT4/5 platform by following the steps below. 
+
+1. Open your MT4/MT5 terminal. 
+2. Go to Market Watch (usually on the left side). 
+3. Right‑click on any symbol. 
+4. Click “Specification”.
+
+5. In the pop‑up window, you’ll see the trading hours as well as the swap fees at the time and other information for that instrument.
+
+
+
+For your ease, you can also explore the trading calculators that help in calculating the swap fees based on your anticipated duration of holding the trade:  Forex Trading Calculators: Margin, Pip, P&L | Fusion Markets
+````
+
+### Reply B, received 2026-12-25 (verbatim)
+````text
+Thank you for your patience and for providing such a detailed list of questions.
+
+We understand that you're looking for accurate Live account trading conditions and historical information to support your strategy testing. We appreciate the importance of having reliable information for your calculations.
+
+We also acknowledge your request to use this email as the updated version of your previous inquiry.
+
+Please find our responses below.
+
+1. Commission Structure
+
+For our Zero accounts, commissions apply to Forex and Metals, while Indices and Energy CFDs are commission-free.
+
+For an AUD-denominated MT5 Zero account, the standard commission is:
+
+AUD 2.25 per standard lot per side
+AUD 4.50 per standard lot round turn
+
+This means:
+
+Forex (USDJPY, AUDJPY): Commission applies.
+Metals (XAUUSD, XAGUSD): Commission applies.
+Indices (US500, EUSTX50, HK50, JPN225): No separate commission.
+Energy (XTIUSD, XNGUSD): No separate commission.
+
+Please note that spreads and applicable overnight swap charges may still apply.
+
+You can review our commission structure here:
+
+https://fusionmarkets.com/Trading/Trading-conditions
+
+2. Spreads and Demo vs Live Accounts
+
+Our spreads are variable and may fluctuate depending on market conditions, available liquidity, and volatility.
+
+While Demo and Live Zero accounts follow the same general pricing structure, spreads and execution conditions may differ, particularly during periods of reduced liquidity or market reopening.
+
+You can view our latest Live and historical spread information using the following tool:
+
+https://fusionmarkets.com/trading/forex-cfd-spreads
+
+You may also refer to our Trading Conditions page for additional information:
+
+https://fusionmarkets.com/Trading/Trading-conditions
+
+3. Index Swap Calculations
+
+Overnight swap rates vary depending on the trading instrument, position direction, and prevailing market conditions.
+
+You can view the applicable swap rates through MT5 by right-clicking the relevant instrument in Market Watch and selecting Specification.
+
+Alternatively, you can use our Swap Calculator:
+
+https://hub.fusionmarkets.com/public-calculators/swaps
+
+4. Triple Swap Days
+
+Triple swap days are determined by the applicable instrument specifications.
+
+You can check the designated triple swap day for each instrument through MT5:
+
+Open Market Watch.
+Right-click the relevant symbol.
+Select Specification.
+Review the swap information.
+
+5. Oil and Natural Gas Contracts
+
+Fusion Markets offers the following energy Commodity CFDs:
+
+XTIUSD: West Texas Intermediate (US Oil)
+XNGUSD: Natural Gas
+
+Our CFDs are based on spot or cash prices rather than directly reflecting futures prices.
+
+6. Index Dividend Adjustments
+
+Dividend adjustments on Index CFDs are applied to reflect the impact of dividends paid by companies within the underlying index.
+
+Long positions: Receive a dividend adjustment (credit).
+Short positions: Incur a dividend adjustment (debit).
+
+Eligibility: Positions must be open before the ex-dividend date to qualify for the applicable adjustment.
+
+These adjustments are applied as cash adjustments to your trading account.
+
+Please note that dividend amounts and ex-dividend dates are determined by our liquidity providers based on the underlying market. Fusion Markets does not independently determine or modify these amounts.
+
+7. Historical Price Data
+
+Please note that the historical tick data available for backtesting purposes is limited to what is currently retained on our MT5 servers.
+
+Unfortunately, we are unable to extend the available historical data or provide additional historical tick data files beyond what is currently accessible through the platform.
+
+8. Trading Hours and Holiday Closures
+
+Trading hours and scheduled market breaks vary depending on the instrument.
+
+You can view the standard trading sessions directly through MT5 by right-clicking the relevant symbol in Market Watch and selecting Specification.
+
+Please note that trading hours may change during public holidays or other market closures.
+
+9. Price Gaps and Stop Loss Execution
+
+Stop Loss orders are subject to market execution conditions.
+
+If the market gaps beyond your specified Stop Loss level, such as following a weekend closure, the order may be executed at the next available market price rather than the originally requested Stop Loss price.
+
+This is known as slippage and can occur during periods of increased volatility or reduced liquidity.
+
+10. Margin and Leverage Requirements
+
+Margin requirements and applicable leverage may vary depending on the trading instrument, account classification, and regulatory entity.
+
+You can review the available margin information for individual instruments through the Specification section in MT5.
+
+11. Oil and Natural Gas Rollover Costs
+
+Our oil CFDs use a continuous pricing model, meaning they do not expire and do not require conventional futures contract rollovers.
+
+Instead, pricing is calculated using a weighted average of the front-month and back-month futures contracts, with our liquidity providers gradually transitioning between contracts as the front-month contract approaches expiry.
+
+This approach is designed to avoid abrupt price movements and separate price adjustments associated with conventional futures contract rollovers.
+
+Please note that overnight swap charges are applicable based on the instrument's prevailing swap rates, which can be viewed directly through the Specification section in MT5.
+````
+
+### Status of items 1-12 after the replies (Addendum Q, 2026-12-25)
+The guard in `study.yaml` is unchanged; only the user removes blockers.
+
+| # | Item | Status | Basis | What closes it |
+|---|---|---|---|---|
+| 1 | Commission | **Closed** | A$4.50 round turn per lot on XAUUSD, XAGUSD, USDJPY, AUDJPY; none on indices and energy (reply B; the website says the same [FETCHED, 2026-12-25]) | - |
+| 2 | Spreads | **Provisional** | Q3 rule, `verify/spread_floors.py` | January log (from 2027-02-01) and a ruling on AUDJPY |
+| 3 | Index financing | **Provisional** | M3; no markup or benchmark named by Fusion | Demo = live confirmed (or accepted), then the median markup from 4 January |
+| 4 | Triple-swap day | **Closed** | MT5 specification; the PDS agrees for metals (Wed) and indices (Fri); energy and FX from MT5 only | - |
+| 5 | Commodity CFD structure | **Provisional** | Continuous price, weighted average of front and back month; fits I2's gradual rolls. No roll dates or swap history given | Items 11 and 12 |
+| 6 | Dividends | **Provisional** | Longs credited, shorts debited in cash; shares 70 % / 100 % (Q6) | The user approves `DIVIDENDS.md` |
+| 7 | Pre-2020 price history | **Closed by ruling, unanswered** | No source given; HK50 and JPN225 questions not explained. Own cross-checks stand (Q7) | Disclosed in the verdict |
+| 8 | Hours, breaks, holidays | **Closed** | MT5 specification (Q8) | - |
+| 9 | Gap and stop fills | **Closed** | Next available price; matches B1/B2. The PDS agrees | - |
+| 10 | Margin | **Closed** | MT5 specification (Q8); affects no criterion | - |
+| 11 | Roll cost inside energy swaps | **Open** | Not confirmed; Q5 test, `verify/energy_roll_test.py` | A direct answer, or the Q5 test |
+| 12 | Swaps for all 10 markets | **Provisional** | Demo values logged daily; Fusion says swaps "are not fixed" and gave no history | As item 3 |
+
+Blockers the user can remove: **1, 4, 7, 8, 9, 10**. Keep 2, 3, 5, 6, 11. Item 12 has no blocker
+entry in `study.yaml`.
+
+**For the verdict's limitations (Q7):** Fusion gave no source for its price history before 2020 and
+did not explain the HK50 or JPN225 questions. Study 2 relies on its own cross-checks (DATA.md).
+
+### PDS and FSG against our rules (Q4) [FETCHED, 2026-12-25]
+- PDS, December 2026 (the February 2024 one couldn't be fetched; the site now links this one):
+  https://dtokjwo2y5tee.cloudfront.net/ASIC_Product_Disclosure_Statement_December_2026_7c31c68704.pdf
+  (sha256 55b62c32...). FSG, 1 July 2025:
+  https://dtokjwo2y5tee.cloudfront.net/FM_ASIC_FSG_1_Jul_2025_81b655ced4_54fe176d25.pdf
+  (sha256 2f45535e...). Copies in `data/raw/fusion_docs/` (gitignored).
+
+| Point | Documents | Our rule | Result |
+|---|---|---|---|
+| Index long / short rate | Benchmark + mark-up / benchmark - mark-down; a negative short rate is a debit (PDS glossary, "Finance Rate") | M3, same signs | Agrees |
+| When it applies | Only "in the absence of any valid nomination": Fusion may set the rate itself | Constant markup in past years | **Limitation:** past markups can't be known |
+| Benchmark | LIBOR for longs, LIBID for shorts | EFFR, EUR, HKD, JPY overnight rates | Differs by name; separate long and short markups absorb a constant difference |
+| Size of the mark-up | Up to 25 % | Above 10 % goes to the user | No conflict |
+| Day count, indices | Contract value x rate / **360**, closing price (FSG) | `basis` was left open; test examples used 365 for HK50 and JPN225 | **Use 360 for all four indices** (config only) |
+| FX and metals | Swap points x lots x pip value (FSG) | Points, converted at the quote read with the swap | Agrees |
+| Commodities | No formula. A benefit or cost may also be "reflected in the price" for rolled products (PDS 3.15, which doesn't list commodities) | Q5 test | Doesn't settle item 11 |
+| Dividends | Share CFDs only: the gross unfranked dividend, both ways. Silent on index CFDs | Longs 70 %, shorts 100 % | No conflict; suggests longs may get 100 % |
+| Triple day | Metals Wed, indices Fri. FX and commodities: silent | MT5 specification | Agrees |
+| Gapped stops | Filled at the opening level | Next available price | Agrees |
+
+### Spread rule (Q3)
+Published averages are for **one week only, 12-16 October 2026** [FETCHED
+https://fusionmarkets.com/Trading/Trading-conditions, 2026-12-25]: "measured in pips with the
+exception of Indices". Live or demo isn't stated. The pip size of metals and energy isn't stated
+either; it is inferred from the demo's own spreads (`verify/spread_floors.py`).
+
+| Market | Published | In MT5 points | Other floor |
+|---|---|---|---|
+| US500 / EUSTX50 / HK50 / JPN225 | 0.32 / 1.43 / 4.23 / 6.00 | 32 / 143 / 423 / 600 | - |
+| XAUUSD / XAGUSD | 0.78 / 2.57 pips | 7.8 / 25.7 | - |
+| XTIUSD / XNGUSD | 2.86 / 7.14 pips | 28.6 / 71.4 | - |
+| USDJPY | 0.06 pip | 0.6 | **36.32**, Study 1 model, 17:00 New York, largest weekday cell |
+| AUDJPY | 0.47 pip | 4.7 | **None: Study 1 never modelled AUDJPY.** Proposed, not applied: 35.0, from Study 1's USDJPY and AUDUSD cells combined |
+
+Config alone can do it: `logger_p90: true` where the p90 is largest, otherwise `points:`. No code
+change. `cost_sanity.py` now refuses a spread below the rule, and refuses AUDJPY until the ruling.
+
+### Energy roll test (Q5)
+- **Contract prices: no free source that a script may use was found.** EIA stopped the second
+  contract on 2024-04-05. Yahoo's data host and Stooq bar scripts. CME's settlement pages are free
+  to a person and show the last five trade dates, but a CME notice bars automated tools (search
+  excerpt of Chadv23-364).
+- The calculator is ready for hand-typed prices: `data/contracts/s2/front_two.csv`.
+- Choices made before any test day: settlements of the swap's own date; median of the daily
+  ratios implied / gap; days between the two expiries from the study's own expiry rule; missing
+  days make the test incomplete.
 
 ## Fusion readiness of the frozen code (Addendum L4, 2026-12-24) [RAN, fake values only]
 Script: `verify/fusion_ready.py`. The frozen cost model (`s2/costs.py` `Costs`) holds per-market

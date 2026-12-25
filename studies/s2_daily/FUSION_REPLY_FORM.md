@@ -1,5 +1,8 @@
 # Fusion reply form (Study 2, Addendum N6)
 
+**Replies received 2026-12-25.** Status per item, and what is still open: COSTS.md, "Status of
+items 1-12 after the replies".
+
 Fill one row per item from Fusion's dated written reply. Copy the reply verbatim into the
 COSTS.md reply log. Values go into `config/studies/s2/costs.yaml` (new file, outside the hash)
 unless the "Field" column says otherwise. Every value needs a `source:` line (date + who).

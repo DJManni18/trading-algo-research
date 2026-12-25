@@ -14,6 +14,7 @@ as ``m_long`` / ``m_short`` tables. The config patterns per market group are:
 | Group | financing config | long rate | short rate |
 |---|---|---|---|
 | Fusion dated history | `annual_pct` / `points` tables + stated markups | table | table |
+| Indices (M3) | `benchmark: <CCY>`, basis 360 for all four (FSG, Q4) | -(b + m_L) | b - m_S |
 | XAUUSD, XAGUSD | `benchmark: USD`, basis 360, m_L, m_S | -(b_USD + m_L) | b_USD - m_S |
 | USDJPY, AUDJPY | `benchmark: <PAIR>_DIFF`, basis 365 | base - quote - m_L | quote - base - m_S |
 | XTIUSD, XNGUSD, roll in swap | `annual_pct`, long = short = [-m], markups m | -m | -m |
