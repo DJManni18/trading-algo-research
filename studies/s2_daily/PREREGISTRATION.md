@@ -1892,6 +1892,40 @@ performance result is produced.
 - **Q8 (stops).** "gaps fill at the next available price, which matches our assumption. Hours,
   triple days and margin come from the MT5 specification."
 
+## Addendum R (2026-12-25, after Fusion's third reply; user's rulings, verbatim)
+
+Recorded before any change for it. The frozen code doesn't change and no Study 2 performance
+result is produced.
+
+- **R1.** "Record Fusion's third reply (received 2026-12-25) in the COSTS.md log:
+  - Demo swap rates may not be identical to live. They recommend using the live account's rates.
+  - XNGUSD pricing, and whether the energy swaps include the contract price difference: being
+    checked with their team.
+  - Whether index longs receive the same dividend as shorts pay: being checked with their team."
+- **R2 (blockers).** "I approve removing 1, 4, 7, 8, 9 and 10. Make that edit. Keep 2, 3, 5, 6
+  and 11. Add one for item 12, and test that it blocks unblinding."
+- **R3 (demo and live swaps).** "I'll supply readings from Fusion's public swap calculator on 28
+  December, 4 January and 1 February. Compare each with the demo swap closest in time. For each
+  market and side, if live costs more, add the median difference to the cost. If live costs less,
+  change nothing. Items 3 and 12 stay provisional until all three readings are in."
+- **R4 (index financing).** "use the 360-day basis for all four indices. Disclose that Fusion can
+  set the rate itself, so past markups are estimates."
+- **R5 (AUDJPY spread floor).** "35.0 points approved. The larger-of rule still applies. Record
+  how it was built."
+- **R6 (dividend yields).** "table approved, with these changes for estimated figures:
+  - HK50 shorts pay 120%, because the 2013-2020 yields may be too low.
+  - EUSTX50 shorts pay 110%, because most years are estimates.
+  - US500 and JPN225 shorts pay 100%.
+  - Longs receive 70% in all four, unless Fusion confirms otherwise.
+  Disclose that dividends are spread evenly over the year, not paid on real ex-dates. Item 6 stays
+  provisional until Fusion answers."
+- **R7 (roll cost in energy swaps).** "no price collection for now. Wait for Fusion's answer.
+  Without downloading anything new, tell me which two gas contracts you compared, when each
+  expires, and which contract Fusion should have been pricing that day under our roll windows. If
+  the pair was wrong, say so. Keep the gas mismatch on record even if Fusion says the roll cost is
+  included. If there's no clear answer by 4 January, remind me and I'll decide on weekly manual
+  prices."
+
 ## Changelog
 
 - 2026-12-19: frozen on user approval (D1–D12), before any Study 2 data, code or backtest.
@@ -1952,3 +1986,7 @@ performance result is produced.
   published average, plus the Study 1 FX model; PDS/FSG check; energy roll-in-swap test and its
   pass rule; dividend shares 100 % short / 70 % long; price-history disclosure; stops). Recorded
   before any fetch or change.
+- 2026-12-25: Addendum R: rulings on Fusion's third reply (blockers 1, 4, 7, 8, 9, 10 removed, item
+  12 added; live swap readings on three dates, median extra cost added; indices on 360 days;
+  AUDJPY floor 35.0 points; dividend yields approved with 120 % / 110 % short shares; energy roll
+  prices not collected for now). Recorded before any change.
