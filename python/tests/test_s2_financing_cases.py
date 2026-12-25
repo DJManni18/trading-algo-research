@@ -54,7 +54,7 @@ def config(tmp: Path, energy_roll_in_swap: bool) -> Path:
               else bench_fin("USD", 360))
     fins = {
         "US500": bench_fin("USD", 360), "EUSTX50": bench_fin("EUR", 360),
-        "HK50": bench_fin("HKD", 365), "JPN225": bench_fin("JPY", 365),
+        "HK50": bench_fin("HKD", 360), "JPN225": bench_fin("JPY", 360),
         # Fusion's own dated swap history (points, changed in 2016 and 2020) + stated markup
         "XAUUSD": {"kind": "points", "long": [[E, -40.0], [date(2016, 1, 4), -50.0],
                                               [date(2020, 3, 2), -30.0]],
@@ -97,7 +97,7 @@ def test_every_case_loads_through_config_alone_with_the_right_signs(tmp_path, ro
             assert rate(c, m, -1, 360) == pytest.approx(usd - MS)
     # indices on their own currency's benchmark
     assert rate(c, "EUSTX50", 1, 360) == pytest.approx(-(0.02 + M))
-    assert rate(c, "JPN225", -1, 365) == pytest.approx(0.0 - MS)
+    assert rate(c, "JPN225", -1, 360) == pytest.approx(0.0 - MS)
     # Fusion dated history in points: the 2016 row applies on D
     pts = c.financing_night("XAUUSD", D, 1, 100.0, 1.0, 1.0, 0.01, 1.0, 1)
     assert pts == pytest.approx(-50.0 * 0.01)

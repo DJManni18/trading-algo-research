@@ -32,22 +32,18 @@ old_close_utc_until:
   XTIUSD: 2013-04-19
   XNGUSD: 2014-05-09
 
-# Fusion cost items (studies/s2_daily/COSTS.md). PENDING FUSION, [UNVERIFIED]. While any item is
+# Fusion cost items (studies/s2_daily/COSTS.md). Items 1, 4, 7, 8, 9 and 10 were removed and item 12
+# added on the user's approval (Addendum R2, 2026-12-25). [UNVERIFIED] items remain. While any item is
 # listed: the Study 2 cost model cannot be frozen, nothing can be unblinded, and the holdout
 # cannot be opened. Remove an item only when it is resolved — by Fusion's dated reply, or by a
 # pessimistic fallback the user approved before any Study 2 result — and documented in COSTS.md.
 cost_model_blockers:
-  1: "Commission on index, energy and metal CFDs (Zero, AUD) — PENDING FUSION"
-  2: "Typical spreads per symbol and session; demo vs live — PENDING FUSION"
-  3: "Index financing: benchmark per index and markup — PENDING FUSION"
-  4: "Triple-swap weekday for indices, energy and metals — PENDING FUSION"
-  5: "Commodity CFD structure, roll method and dates, swap updates/history — PENDING FUSION"
-  6: "Dividend adjustments on index CFDs — PENDING FUSION"
-  7: "Provenance and roll method of pre-2020 MT5 D1 history — PENDING FUSION"
-  8: "Trading hours, breaks and holidays per symbol — PENDING FUSION"
-  9: "Gap and stop fills; guaranteed stops — PENDING FUSION"
-  10: "Margin / leverage per symbol, retail AUD — PENDING FUSION"
+  2: "Spreads: January log (from 2027-02-01), then the Q3 larger-of rule — PENDING FUSION / LOG"
+  3: "Index financing: live swap readings of 28 Dec, 4 Jan and 1 Feb (R3), median markup — PENDING FUSION"
+  5: "Commodity CFD structure, XNGUSD pricing, swap history — PENDING FUSION"
+  6: "Dividends: whether index longs receive what shorts pay — PENDING FUSION"
   11: "Whether XTIUSD/XNGUSD financing already includes roll cost (H4: not counted twice) — PENDING FUSION"
+  12: "Swaps for all 10 markets: demo may differ from live; three live readings (R3) — PENDING FUSION"
 
 # Study 2's holdout checklist (pre-registration D10). H1's news blockers do not apply.
 # The holdout guard also refuses while cost_model_blockers is not empty.

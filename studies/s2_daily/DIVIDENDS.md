@@ -1,8 +1,15 @@
-# Index dividend yields, 2013-2024: PROPOSED, NOT IN THE CONFIG (Addendum Q6)
+# Index dividend yields, 2013-2024: APPROVED 2026-12-25 (Addendum R6)
 
-For the user's review. Nothing here is loaded. All sources read 2026-12-25 (Perth).
-Use: `dividends: {kind: annual_yield, basis: 365, share_long: 0.70, share_short: 1.00}`, one row
-per year from 1 January. Longs are credited 70 %, shorts debited 100 %.
+In `config/studies/s2/costs.yaml` (`annual_yield`, basis 365, one row per year from 1 January); a
+test compares it with this table. All sources read 2026-12-25 (Perth).
+
+| | US500 | EUSTX50 | HK50 | JPN225 |
+|---|---|---|---|---|
+| Longs receive | 70 % | 70 % | 70 % | 70 % |
+| Shorts pay | 100 % | **110 %** (most years are estimates) | **120 %** (2013-2020 may be too low) | 100 % |
+
+Provisional (item 6) until Fusion says whether longs receive what shorts pay. **Disclosure:**
+dividends are spread evenly over the year, not paid on real ex-dates.
 
 | Year | US500 % | EUSTX50 % (proposed) | EUSTX50 net % (derived) | HK50 % (proposed) | HK50 % (printed yield) | JPN225 % |
 |---|---|---|---|---|---|---|

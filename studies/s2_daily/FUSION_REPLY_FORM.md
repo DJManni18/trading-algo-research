@@ -41,9 +41,9 @@ with the first date on or before 2013-01-01 (one row if the value never changed)
 
 One point per night on one contract unit = point × contract size in the quote currency per lot.
 If a markup changed over time and can't be loaded as dated values, the largest is used (O3).
-If demo swaps match live but there is no history, the median markup over the days logged from
-2027-01-04 is used (daily swap log, `data/swaps/fusion/s2/swaps.csv`); if live is more
-expensive, live is used (P1).
+With no history, the median markup over the days logged from 2027-01-04 is used (daily swap log,
+`data/swaps/fusion/s2/swaps.csv`). If live is more expensive, the median difference of the three
+live readings is added (R3, `verify/live_swaps.py`).
 
 **Note on financing coverage (found while preparing this form).** The loader needs a financing
 spec for **all 10 markets**. Items 3 and 5 cover the indices and energy. XAUUSD, XAGUSD,

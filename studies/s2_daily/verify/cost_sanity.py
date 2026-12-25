@@ -47,6 +47,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "dividend_share": (0.0, 1.5),
     "diff_benchmark_fixing": (-0.07, 0.01),       # *_DIFF, quote - base (P4)
 }
+INDICES, INDEX_BASIS = ("US500", "EUSTX50", "HK50", "JPN225"), 360          # R4
 OVERRIDES: dict[tuple[str, str], tuple[float, float]] = {    # O2, per market
     ("XTIUSD", "swap_annual"): (-1.0, 1.0),
     ("XNGUSD", "swap_annual"): (-1.0, 1.0),
@@ -97,6 +98,8 @@ def ranges(c: Costs, ref_price: dict[str, float], point: dict[str, float],
             _in(name, rt, f"{m} commission ({cm.kind}, round turn)", out)
         f = c.financing.get(m)
         if f is not None:
+            if m in INDICES and f.basis != INDEX_BASIS:
+                out.append(f"{m} financing basis {f.basis}: indices use {INDEX_BASIS} days (R4)")
             if f.kind in ("annual_pct", "points"):
                 sp = (swap_price or {}).get(m)
                 if f.kind == "annual_pct":

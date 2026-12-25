@@ -40,7 +40,9 @@ def test_a_spread_below_the_rule_is_refused() -> None:
     assert F.problems({"US500": 32.0}, {"US500": 30.0}) == []
     assert any("US500" in p for p in F.problems({"US500": 31.0}, {"US500": 30.0}))
     assert any("US500" in p for p in F.problems({"US500": 32.0}, {"US500": 40.0}))
-    assert any("ruling" in p for p in F.problems({"AUDJPY": 99.0}, None))
+    assert any("AUDJPY" in p for p in F.problems({"AUDJPY": 34.9}, {"AUDJPY": 10.0}))   # R5
+    assert F.problems({"AUDJPY": 35.0}, {"AUDJPY": 10.0}) == []
+    assert any("AUDJPY" in p for p in F.problems({"AUDJPY": 35.0}, {"AUDJPY": 40.0}))
 
 
 def test_fusions_answers_load_through_config_alone(tmp_path) -> None:

@@ -1,8 +1,8 @@
 # Study 2 cost model — status: NOT FROZEN (Fusion answers pending)
 
 Rules (pre-registration Addendum A, 2026-12-23):
-- All 10 items below are **PENDING FUSION** and **[UNVERIFIED]**. No value is filled from memory
-  or guessed.
+- All items started as **PENDING FUSION** and **[UNVERIFIED]**; the table shows which still are.
+  No value is filled from memory or guessed.
 - While any item is pending, the cost model cannot be frozen, nothing is unblinded and the
   holdout stays shut. The guard is `config/studies/s2/study.yaml` `cost_model_blockers`,
   enforced by `tradealgo.studies` and tested in `python/tests/test_studies.py`.
@@ -18,21 +18,23 @@ question and is not a cost item.
 ## Pending items
 
 **Fusion replied on 2026-12-25.** The current status of each item is under "Status of items 1-12
-after the replies" in the reply log. The table below is the state before the replies.
+after the replies" in the reply log. In the table below, only the Status column has been updated
+(Addendum R2); the other columns are the state before the replies.
 
 | # | Item | Status | Support Q | Held now (not a Fusion answer) |
 |---|---|---|---|---|
-| 1 | Commission on index, energy and metal CFDs | PENDING FUSION [UNVERIFIED] | Q1 | Nothing. FX commission A$4.50 RT per lot is from H1 (`docs/COSTS_FUSION.md`). |
+| 1 | Commission on index, energy and metal CFDs | CLOSED 2026-12-25 | Q1 | Nothing. FX commission A$4.50 RT per lot is from H1 (`docs/COSTS_FUSION.md`). |
 | 2 | Typical spreads per symbol and session; demo vs live | PENDING FUSION [UNVERIFIED] | Q2 | Nothing for the 10 symbols. Demo FX quotes bid = ask [RAN, H1]. |
 | 3 | Index financing: benchmark per index and markup | PENDING FUSION [UNVERIFIED] | Q3 | MT5 demo swap fields read 2026-12-19 [RAN]: US indices −6.44%/yr long, +2.02%/yr short; JPN225 −3.39 long, −0.81 short. Demo values, not confirmed as live. |
-| 4 | Triple-swap weekday for indices, energy, metals | PENDING FUSION [UNVERIFIED] | Q4 | MT5 `swap_rollover3days` [RAN 2026-12-24]: Friday for the indices, XTIUSD and XNGUSD; Wednesday for the metals and FX. Sets the financing weights (pre-registration B3). |
+| 4 | Triple-swap weekday for indices, energy, metals | CLOSED 2026-12-25 | Q4 | MT5 `swap_rollover3days` [RAN 2026-12-24]: Friday for the indices, XTIUSD and XNGUSD; Wednesday for the metals and FX. Sets the financing weights (pre-registration B3). |
 | 5 | Commodity CFD structure, roll method and dates, swap updates and history | PENDING FUSION [UNVERIFIED] | Q5 | MT5 demo XTIUSD long swap +25.78 points, read 2026-12-19 [RAN]. H1 found no gaps at WTI expiries in Fusion H1 data (`docs/DATA_FINDINGS.md` §4) [RAN, H1]. |
 | 6 | Dividend adjustments on index CFDs | PENDING FUSION [UNVERIFIED] | Q6 | Nothing. |
-| 7 | Provenance and roll method of pre-2020 MT5 D1 history | PENDING FUSION [UNVERIFIED] | Q7 | D1 depth per symbol, read 2026-12-19 [RAN] (pre-registration §3). |
-| 8 | Trading hours, breaks, holidays per symbol | PENDING FUSION [UNVERIFIED] | Q9 | Daily reopen hours measured from H1 bars, 2023–24 [RAN 2026-12-24] (pre-registration B2). Pre-2020 hours can't be measured. |
-| 9 | Gap and stop fills; guaranteed stops | PENDING FUSION [UNVERIFIED] | Q10 | Since B1/B2, research uses no stop orders: exits are market fills at the next D1 open, gaps taken in full. Relevant only to a live disaster stop. |
-| 10 | Margin / leverage per symbol, retail AUD | PENDING FUSION [UNVERIFIED] | Q10 | ASIC caps [FETCHED Explanatory Statement to Instrument 2020/986, legislation.gov.au, 2026-12-24]: USDJPY, AUDJPY 30:1; US500, EUSTX50, JPN225, XAUUSD 20:1; **HK50 10:1** (Hang Seng is not a listed major index); XAGUSD, XTIUSD, XNGUSD 10:1. Fusion's own figures still pending. |
+| 7 | Provenance and roll method of pre-2020 MT5 D1 history | CLOSED 2026-12-25 (by ruling, unanswered) | Q7 | D1 depth per symbol, read 2026-12-19 [RAN] (pre-registration §3). |
+| 8 | Trading hours, breaks, holidays per symbol | CLOSED 2026-12-25 | Q9 | Daily reopen hours measured from H1 bars, 2023–24 [RAN 2026-12-24] (pre-registration B2). Pre-2020 hours can't be measured. |
+| 9 | Gap and stop fills; guaranteed stops | CLOSED 2026-12-25 | Q10 | Since B1/B2, research uses no stop orders: exits are market fills at the next D1 open, gaps taken in full. Relevant only to a live disaster stop. |
+| 10 | Margin / leverage per symbol, retail AUD | CLOSED 2026-12-25 | Q10 | ASIC caps [FETCHED Explanatory Statement to Instrument 2020/986, legislation.gov.au, 2026-12-24]: USDJPY, AUDJPY 30:1; US500, EUSTX50, JPN225, XAUUSD 20:1; **HK50 10:1** (Hang Seng is not a listed major index); XAGUSD, XTIUSD, XNGUSD 10:1. Fusion's own figures still pending. |
 | 11 | Whether XTIUSD/XNGUSD financing already includes the cost of contract rolls | PENDING FUSION [UNVERIFIED] | (new, H4) | The H4 roll adjustment removes each roll gap from P&L. If Fusion's financing already prices the roll, counting both would double it. Not counted twice; flagged until Fusion answers. Added 2026-12-24 (Addendum H4). |
+| 12 | Swaps for all 10 markets; demo may differ from live | PENDING FUSION [UNVERIFIED] | (new, O6) | Demo swaps logged daily (P1). Live readings on 28 December, 4 January and 1 February (R3). Blocker added 2026-12-25 (R2). |
 
 ## Proposed pessimistic fallbacks — NOT APPROVED
 
@@ -67,6 +69,7 @@ and list what is still unanswered.
 |---|---|---|---|
 | — | — | 1–10 | Request sent 2026-12-19. No reply yet (2026-12-23). |
 | 2026-12-25 | 1, 4, 8, 9, 10 answered (4, 8, 10 by pointing to the MT5 specification); 2, 3, 5, 6, 11 in part | 7, 12 not answered; see the table below | Two replies, verbatim below [USER-RAN, pasted by the user]. |
+| 2026-12-25 (third) | None; 12 in part | 2, 3, 5, 6, 11, 12 | Reply C, summarised by the user [USER-RAN]; the wording of the email itself is not recorded here. |
 
 ### Reply A, received 2026-12-25 (verbatim)
 ````text
@@ -216,29 +219,89 @@ This approach is designed to avoid abrupt price movements and separate price adj
 Please note that overnight swap charges are applicable based on the instrument's prevailing swap rates, which can be viewed directly through the Specification section in MT5.
 ````
 
-### Status of items 1-12 after the replies (Addendum Q, 2026-12-25)
-The guard in `study.yaml` is unchanged; only the user removes blockers.
+### Reply C, received 2026-12-25 (the user's summary, Addendum R1)
+- Demo swap rates may not be identical to live. They recommend using the live account's rates.
+- XNGUSD pricing, and whether the energy swaps include the contract price difference: being checked
+  with their team.
+- Whether index longs receive the same dividend as shorts pay: being checked with their team.
+
+### Status of items 1-12 after the replies (Addenda Q and R, 2026-12-25)
+The user removed blockers 1, 4, 7, 8, 9 and 10 and added item 12 (R2). Only the user removes
+blockers.
 
 | # | Item | Status | Basis | What closes it |
 |---|---|---|---|---|
 | 1 | Commission | **Closed** | A$4.50 round turn per lot on XAUUSD, XAGUSD, USDJPY, AUDJPY; none on indices and energy (reply B; the website says the same [FETCHED, 2026-12-25]) | - |
-| 2 | Spreads | **Provisional** | Q3 rule, `verify/spread_floors.py` | January log (from 2027-02-01) and a ruling on AUDJPY |
-| 3 | Index financing | **Provisional** | M3; no markup or benchmark named by Fusion | Demo = live confirmed (or accepted), then the median markup from 4 January |
+| 2 | Spreads | **Provisional** | Q3 rule, `verify/spread_floors.py` | January log (from 2027-02-01) |
+| 3 | Index financing | **Provisional** | M3 on a 360-day basis (R4); no markup or benchmark named by Fusion | All three live readings (R3), then the median markup from 4 January |
 | 4 | Triple-swap day | **Closed** | MT5 specification; the PDS agrees for metals (Wed) and indices (Fri); energy and FX from MT5 only | - |
-| 5 | Commodity CFD structure | **Provisional** | Continuous price, weighted average of front and back month; fits I2's gradual rolls. No roll dates or swap history given | Items 11 and 12 |
-| 6 | Dividends | **Provisional** | Longs credited, shorts debited in cash; shares 70 % / 100 % (Q6) | The user approves `DIVIDENDS.md` |
+| 5 | Commodity CFD structure | **Provisional** | Continuous price, weighted average of front and back month; fits I2's gradual rolls. No roll dates or swap history given | Fusion's answer on XNGUSD pricing; items 11 and 12 |
+| 6 | Dividends | **Provisional** | Yields approved and in `costs.yaml` (R6): longs 70 %; shorts 100 %, EUSTX50 110 %, HK50 120 % | Fusion says whether longs receive what shorts pay |
 | 7 | Pre-2020 price history | **Closed by ruling, unanswered** | No source given; HK50 and JPN225 questions not explained. Own cross-checks stand (Q7) | Disclosed in the verdict |
 | 8 | Hours, breaks, holidays | **Closed** | MT5 specification (Q8) | - |
 | 9 | Gap and stop fills | **Closed** | Next available price; matches B1/B2. The PDS agrees | - |
 | 10 | Margin | **Closed** | MT5 specification (Q8); affects no criterion | - |
-| 11 | Roll cost inside energy swaps | **Open** | Not confirmed; Q5 test, `verify/energy_roll_test.py` | A direct answer, or the Q5 test |
-| 12 | Swaps for all 10 markets | **Provisional** | Demo values logged daily; Fusion says swaps "are not fixed" and gave no history | As item 3 |
+| 11 | Roll cost inside energy swaps | **Open** | Being checked by Fusion; no prices collected for now (R7) | A direct answer; if none by 4 January, the user decides on weekly manual prices |
+| 12 | Swaps for all 10 markets | **Provisional** | Demo values logged daily; Fusion says demo may differ from live and gave no history | As item 3 |
 
-Blockers the user can remove: **1, 4, 7, 8, 9, 10**. Keep 2, 3, 5, 6, 11. Item 12 has no blocker
-entry in `study.yaml`.
+Blockers in `study.yaml`: **2, 3, 5, 6, 11, 12**. A test shows that item 12 alone refuses
+unblinding, the cost freeze and the holdout.
 
-**For the verdict's limitations (Q7):** Fusion gave no source for its price history before 2020 and
-did not explain the HK50 or JPN225 questions. Study 2 relies on its own cross-checks (DATA.md).
+**For the verdict's limitations:**
+- **Price history (Q7).** Fusion gave no source for its price history before 2020 and did not
+  explain the HK50 or JPN225 questions. Study 2 relies on its own cross-checks (DATA.md).
+- **Index financing (R4).** Fusion can set the financing rate itself, so the markups used for past
+  years are estimates.
+- **Dividends (R6).** They are spread evenly over each year, not paid on the real ex-dates. Most
+  EUSTX50 yields are estimates and the 2013-2020 HK50 yields may be too low; shorts pay 110 % and
+  120 % to allow for it.
+- **Gas swap against the futures curve (R7).** See "Gas mismatch" below. It stays on record even if
+  Fusion says the roll cost is included.
+
+### Live against demo swaps (R3)
+Script: `verify/live_swaps.py`; readings go in `data/swaps/fusion/s2/live_readings.csv`.
+- Extra cost = demo swap - live swap, against the demo entry closest in time, per market and side.
+- The median of the three is added to that side's markup if positive; otherwise nothing changes. The
+  addition comes after the P3 floor at 0, so it is never absorbed by a negative demo markup.
+- Points are converted at the quote stored with the demo entry (P2), on the market's day basis.
+- No result until all 30 readings (3 dates x 10 markets) are in. A markup above 10 % goes to the user.
+
+### AUDJPY spread floor: 35.0 points (R5, approved 2026-12-25)
+Study 1 never modelled AUDJPY. AUDJPY = AUDUSD x USDJPY, so its spread is taken as
+AUDUSD x (USDJPY spread) + USDJPY x (AUDUSD spread), from Study 1's 17:00 New York cells at the
+2026-12-24 14:36 UTC demo quotes (AUDUSD implied 0.6523, USDJPY 161.88) [RAN]:
+
+| Day | USDJPY, points | AUDUSD, points of 0.00001 | AUDJPY, points |
+|---|---|---|---|
+| Mon / Tue / Wed / Thu | 25.93 / 23.29 / 24.47 / 25.55 | 7.13 / 7.39 / 7.62 / 7.57 | 28.5 / 27.2 / 28.3 / 28.9 |
+| **Sun** | 36.32 | 7.00 | **35.02, approved as 35.0** |
+
+It costs both legs in full, so it is likely above a direct quote. The larger-of rule still applies:
+a p90 above 35.0 replaces it.
+
+### Gas mismatch (R7) [RAN, from figures already on this machine; nothing downloaded]
+One day only: 23 December 2026 settlements against the 24 December demo swap.
+
+| | Pair compared | Pair our roll windows give |
+|---|---|---|
+| Contracts | January and February 2027 | **February and March 2027** |
+| Expiries (study's rule) | 29 December 2026; 27 January 2027 | 27 January 2027; 24 February 2027 |
+| Annualised gap | -129 % | **-332 %** |
+| Implied by the swaps | +93 % | +93 % |
+| Same sign? | No | **No** |
+
+- **The pair was wrong under our windows.** Gas rolls 19 to 10 business days before expiry (all-years
+  median, also used for 2021-2024). The January contract's window ran from 1 to 14 December, and the
+  next one starts on 29 December. So on 23 and 24 December the price should have been the February
+  contract alone, with March next.
+- The right pair doesn't remove the mismatch; it makes it larger.
+- **Fusion's own price didn't look like February alone.** At the early close on 24 December the demo
+  mid was 3.4185, against 3.126 for the February future (CME page, last trade), 9 % higher. January
+  had settled at 3.543 and February at 3.181 the day before, so the quote lay between the two. Our
+  windows come from 2010-2024 prices, with only 3 classifiable gas rolls after 2020. They may not
+  describe how XNGUSD is priced now. One day proves nothing; it fits Fusion checking XNGUSD pricing.
+- `energy_roll_test.py` has the same weakness: it takes the nearest two unexpired contracts, which
+  is the wrong pair after a window ends. To be settled with the user before any use.
 
 ### PDS and FSG against our rules (Q4) [FETCHED, 2026-12-25]
 - PDS, December 2026 (the February 2024 one couldn't be fetched; the site now links this one):
@@ -272,12 +335,12 @@ either; it is inferred from the demo's own spreads (`verify/spread_floors.py`).
 | XAUUSD / XAGUSD | 0.78 / 2.57 pips | 7.8 / 25.7 | - |
 | XTIUSD / XNGUSD | 2.86 / 7.14 pips | 28.6 / 71.4 | - |
 | USDJPY | 0.06 pip | 0.6 | **36.32**, Study 1 model, 17:00 New York, largest weekday cell |
-| AUDJPY | 0.47 pip | 4.7 | **None: Study 1 never modelled AUDJPY.** Proposed, not applied: 35.0, from Study 1's USDJPY and AUDUSD cells combined |
+| AUDJPY | 0.47 pip | 4.7 | **35.0**, Study 1's USDJPY and AUDUSD cells combined (R5, above) |
 
 Config alone can do it: `logger_p90: true` where the p90 is largest, otherwise `points:`. No code
-change. `cost_sanity.py` now refuses a spread below the rule, and refuses AUDJPY until the ruling.
+change. `cost_sanity.py` refuses a spread below the rule.
 
-### Energy roll test (Q5)
+### Energy roll test (Q5): PAUSED, no prices collected for now (R7)
 - **Contract prices: no free source that a script may use was found.** EIA stopped the second
   contract on 2024-04-05. Yahoo's data host and Stooq bar scripts. CME's settlement pages are free
   to a person and show the last five trade dates, but a CME notice bars automated tools (search

@@ -1,7 +1,7 @@
 """Addendum Q3: a market's spread is the largest of (outside the hash)
 - the logger's p90 of the opening hour (M2),
 - Fusion's published average spread (read 2026-12-25, averages of 12-16 October 2026),
-- for USDJPY and AUDJPY, Study 1's conservative FX model.
+- for USDJPY and AUDJPY, Study 1's conservative FX model (AUDJPY: 35.0 points, R5).
 
 Config alone can apply it: ``logger_p90: true`` when the p90 is the largest, otherwise
 ``points: <floor>`` with its source. ``cost_sanity.py`` refuses a config below the rule.
@@ -26,8 +26,10 @@ PUBLISHED: dict[str, tuple[float, float, float]] = {
 }
 # Study 1 model (data/spreads/fusion/cost_model.parquet) in the 17:00 New York hour, the hour
 # Study 2 fills FX in: the largest weekday cell (Sunday evening).
-STUDY1_FX_POINTS = {"USDJPY": 36.32}
-STUDY1_FX_MISSING = {"AUDJPY"}              # Study 1 never modelled it: the user must rule
+# AUDJPY (approved in R5): Study 1 never modelled it, so its USDJPY and AUDUSD cells are combined,
+# AUDUSD x USDJPY spread + USDJPY x AUDUSD spread, at the 2026-12-24 demo quotes. Sunday is again
+# the largest: 0.6523 x 36.32 + 161.88 x 0.0700 = 35.02, approved as 35.0. Other days: 27 to 29.
+STUDY1_FX_POINTS = {"USDJPY": 36.32, "AUDJPY": 35.0}
 
 
 def published_points(market: str) -> float:
@@ -56,6 +58,4 @@ def problems(spread_points: dict[str, float], p90: dict[str, float] | None) -> l
         need = max(floor_points(m), (p90 or {}).get(m, 0.0))
         if v < need - 1e-3:
             out.append(f"{m} spread {v:.6g} points is below the Q3 rule ({need:.6g})")
-        if m in STUDY1_FX_MISSING:
-            out.append(f"{m} spread: Study 1 has no FX model for it; needs the user's ruling (Q3)")
     return out

@@ -16,6 +16,10 @@ on at least 80 % of days AND the median of the daily ratios implied / gap is wit
 contract prices makes the test INCOMPLETE; nothing is filled in. Fusion's direct answer overrides
 the test.
 
+PAUSED (R7): no prices are collected for now. Known weakness, for the user before any use: "nearest
+two not yet expired" is the wrong pair between the end of a roll window and that contract's
+expiry, when the study's windows say the price has already moved to the second contract.
+
 Usage: .venv/Scripts/python studies/s2_daily/verify/energy_roll_test.py
 """
 
