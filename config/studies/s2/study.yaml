@@ -54,3 +54,5 @@ holdout_open_blockers:
   - "Fusion cost answers (studies/s2_daily/COSTS.md) in the cost model."
   - "H4 roll data for the holdout: NYMEX CL/NG hourly, nearest three contracts, 2025-01-01 to
     2026-11-30, at Fusion's close time (requested only once the holdout may open)."
+  - "Gas (XNGUSD) roll timing for 2025-26 must be measured, not assumed from the 2013-2024 windows
+    (user, 2026-12-26; studies/s2_daily/COSTS.md, Gas mismatch)."

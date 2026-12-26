@@ -69,7 +69,7 @@ and list what is still unanswered.
 |---|---|---|---|
 | — | — | 1–10 | Request sent 2026-12-19. No reply yet (2026-12-23). |
 | 2026-12-25 | 1, 4, 8, 9, 10 answered (4, 8, 10 by pointing to the MT5 specification); 2, 3, 5, 6, 11 in part | 7, 12 not answered; see the table below | Two replies, verbatim below [USER-RAN, pasted by the user]. |
-| 2026-12-25 (third) | None; 12 in part | 2, 3, 5, 6, 11, 12 | Reply C, summarised by the user [USER-RAN]; the wording of the email itself is not recorded here. |
+| 2026-12-25 (third) | None; 12 in part | 2, 3, 5, 6, 11, 12 | Reply C, verbatim below [USER-RAN, pasted by the user on 2026-12-26; replaces the earlier summary]. |
 
 ### Reply A, received 2026-12-25 (verbatim)
 ````text
@@ -219,11 +219,22 @@ This approach is designed to avoid abrupt price movements and separate price adj
 Please note that overnight swap charges are applicable based on the instrument's prevailing swap rates, which can be viewed directly through the Specification section in MT5.
 ````
 
-### Reply C, received 2026-12-25 (the user's summary, Addendum R1)
-- Demo swap rates may not be identical to live. They recommend using the live account's rates.
-- XNGUSD pricing, and whether the energy swaps include the contract price difference: being checked
-  with their team.
-- Whether index longs receive the same dividend as shorts pay: being checked with their team.
+### Reply C, received 2026-12-25 (verbatim)
+````text
+1. Demo vs. Live Account Swap Rates
+Please note that swap rates displayed on demo accounts may not always be identical to those applied to live trading accounts.
+Demo and live accounts operate under different trading environments, and the conditions displayed on a demo account may not always fully reflect those available on a live account. Therefore, we recommend referring to the swap rates displayed on your live trading account for the most accurate applicable rates.
+
+2. XNGUSD Pricing and Swap Rates
+Regarding whether XNGUSD follows the same weighted-average pricing methodology as XTIUSD, and whether the swap rates for both instruments account for the price differences between the front and back-month contracts, we will need to verify these details with our relevant team to ensure we provide you with accurate information.
+
+3. Index Dividends and Withholding Tax
+Please note that Fusion Markets does not charge taxes on your trading profits. Any tax obligations depend on your country of residence and its local regulations.
+We also do not automatically report account openings or trading activity to tax authorities.
+Regarding your specific question about whether long index positions receive the same dividend adjustment amount that is deducted from short positions, or whether withholding tax is applied to long positions, we will need to confirm this with our relevant team.
+Please note that we cannot provide tax advice. If you require guidance on your personal tax obligations, we recommend consulting a qualified tax accountant or adviser who can advise you based on your circumstances.
+We appreciate your thoughtful questions and will follow up on the outstanding pricing-related queries once we receive confirmation from our relevant team. Allow 1 business day for them to check on this.
+````
 
 ### Status of items 1-12 after the replies (Addenda Q and R, 2026-12-25)
 The user removed blockers 1, 4, 7, 8, 9 and 10 and added item 12 (R2). Only the user removes
@@ -300,8 +311,16 @@ One day only: 23 December 2026 settlements against the 24 December demo swap.
   had settled at 3.543 and February at 3.181 the day before, so the quote lay between the two. Our
   windows come from 2010-2024 prices, with only 3 classifiable gas rolls after 2020. They may not
   describe how XNGUSD is priced now. One day proves nothing; it fits Fusion checking XNGUSD pricing.
-- `energy_roll_test.py` has the same weakness: it takes the nearest two unexpired contracts, which
-  is the wrong pair after a window ends. To be settled with the user before any use.
+- **On record (user, 2026-12-26):** on 24 December 2026 XNGUSD sat between the January and February
+  contracts, although our windows say the January roll had finished on 14 December. One day only.
+- **Holdout blocker added (user, 2026-12-26):** gas roll timing for 2025-26 must be measured, not
+  assumed from the 2013-2024 windows (`holdout_open_blockers` in `study.yaml`).
+- **Known flaw in `energy_roll_test.py`: wrong contract pair. Not fixed (user, 2026-12-26).** It
+  always takes the nearest two unexpired contracts. Once a roll window has ended, the price should
+  already be on the second of them, so the right pair is the second and third. For gas that is
+  wrong from the end of the window to expiry, about 10 business days a month; for WTI, about 9.
+  On 23 December it would take January and February, not February and March. The test is needed
+  only if Fusion gives no clear answer on item 11, and **must not be used before this is fixed**.
 
 ### PDS and FSG against our rules (Q4) [FETCHED, 2026-12-25]
 - PDS, December 2026 (the February 2024 one couldn't be fetched; the site now links this one):
